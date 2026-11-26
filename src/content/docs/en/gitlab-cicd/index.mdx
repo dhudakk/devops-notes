@@ -1,0 +1,31 @@
+---
+title: GitLab CI/CD
+description: Four-day GitLab CI/CD course (instructor Anton). From the SDLC, DevOps, and CI/CD terms, through a first pipeline and your own GitLab Runner, to cache, artifacts, and the keywords that control when and where a job runs.
+kind: overview
+sidebar:
+  order: 0
+  label: Course overview
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+import ChapterList from '../../../../components/ChapterList.astro';
+
+## Chapters
+
+<ChapterList course="gitlab-cicd" />
+
+## For revision
+
+<CardGrid>
+  <LinkCard title="Cheat sheet" description="A .gitlab-ci.yml skeleton, job keywords, gitlab-runner commands, and traps on one page." href="/devops-notes/en/gitlab-cicd/tahak/" />
+  <LinkCard title="Sources" description="Which chapter came from which part of the recording, what is from the slides, and corrections to the lecture." href="/devops-notes/en/gitlab-cicd/zdroje/" />
+</CardGrid>
+
+## Course outline
+
+1. **Day 1** — the SDLC, DevOps, CI and CD, why GitLab. The terms pipeline, stage, job, runner, variables, artifact, and cache. An account on gitlab.com, a first pipeline in the Pipeline editor, turning CI/CD off and `[skip ci]`. GitLab + Runner architecture, installing and registering your own runner, `tags`. A pipeline for a C program: `cache`, `artifacts`, `when`, `only`/`except`, `before_script`/`after_script`, a per-job `image`, hidden jobs, and `include`.
+2. **Day 2** — no notes yet.
+
+:::note[Experiment: notes from a video]
+These notes were made from the lecture recording only (a transcript and screenshots). The slides weren't available as a file, so slide text is copied from the recording and marked "from the slides".
+:::

@@ -1,0 +1,354 @@
+---
+title: Cache and artifacts
+description: A pipeline for a calculator in C (syntax, build, test, deploy), why the test didn't find the binary, cache and artifacts, Windows line endings and dos2unix, when to use cache and when an artifact.
+kind: chapter
+day: 1
+sidebar:
+  order: 4
+  label: 04 · Cache and artifacts
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- Jobs are **independent** — a file created in `compile` is **not** in the `testing` job. Without passing it between jobs, the test fails.
+- **`cache: paths:`** — the cache is restored before the job (*Restoring cache*) and created after it (*Creating cache*). It's for speed and survives into later pipelines.
+- **`artifacts: paths:`** — a job's result that you **download from GitLab** (*Download*, *Browse*). Jobs in later stages get it automatically.
+- A job **fails** when it ends with an exit code **≠ 0**. Later stages then don't run.
+- A script copied through Windows has `\r\n` line endings and bash chokes on it (`$'\r': command not found`). `dos2unix` fixes it.
+</KeyPoints>
+
+## A sample project in C
+
+A simple calculator that adds two numbers from its input. It simulates a software project: the code has to be checked, compiled, tested, and "deployed". The files in the repository (a new project, e.g. `labx02`):
+
+```c title="calc.c"
+#include <stdio.h>
+
+int main(void) {
+    int a, b, c;
+    scanf("%d", &a);
+    scanf("%d", &b);
+    c = a + b;
+    printf("%d", c);
+    return 0;
+}
+```
+
+A Bash test sends `3`, Enter, `4`, Enter to the calculator and checks that the result is 7. In practice this would be JUnit, pytest, and so on; the principle is the same:
+
+```bash title="test.sh"
+VYS=$(echo -e "3\n4\n" | ./calc)
+
+if test $VYS -eq 7
+then
+    exit 0
+else
+    exit 1
+fi
+```
+
+`echo -e` turns `\n` into a newline. The output of `./calc` goes into `VYS` (Slovak for "result"). `exit 0` = success, `exit 1` = failure — and **any non-zero exit code means the job failed**.
+
+## The first version of the pipeline
+
+Four stages: `syntax` (a syntax check — no point compiling broken code), `build`, `test`, `deploy`. The `ubuntu` image — Docker images are minimal, so `gcc` has to be installed:
+
+```yaml title=".gitlab-ci.yml"
+image: ubuntu
+
+stages:
+  - syntax
+  - build
+  - test
+  - deploy
+
+check:
+  stage: syntax
+  script:
+    - apt update && apt install -y gcc
+    - gcc -fsyntax-only calc.c
+
+compile:
+  stage: build
+  script:
+    - apt update && apt install -y gcc   # again — jobs don't know about each other
+    - gcc -o calc calc.c
+
+testing:
+  stage: test
+  script:
+    - bash test.sh
+
+upload:
+  stage: deploy
+  script:
+    - echo "upload to server...."
+```
+
+- `gcc -fsyntax-only calc.c` — only checks the syntax, creates nothing,
+- `gcc -o calc calc.c` — compiles into the `calc` binary.
+
+`check` and `compile` pass, **`testing` fails**:
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/pipeline-failed.webp" alt="Pipeline graph: the syntax stage with the check job and the build stage with the compile job passed; in the test stage the testing job failed (Failed – script failure); the upload job in the deploy stage didn't run." width="980" height="100" loading="lazy" />
+  <figcaption>testing didn't find ./calc, so upload never ran. Recording 04:12:20.</figcaption>
+</figure>
+
+`testing` runs in a new container that only has the cloned repository. The `calc` binary from the `compile` job isn't there. We could compile again, but in practice projects take hours to compile — and in the cloud you pay for it. The result has to be **passed on** to the next job.
+
+## cache
+
+`cache` tells GitLab: save these files or folders after the job and restore them in the next job. It can be set globally or per job. On the course, per job — in `compile` (creates it) and in `testing` (uses it):
+
+```yaml
+compile:
+  stage: build
+  script:
+    - apt update && apt install -y gcc
+    - gcc -o calc calc.c
+  cache:
+    paths:
+      - ./calc
+
+testing:
+  stage: test
+  script:
+    - bash test.sh
+  cache:
+    paths:
+      - ./calc
+```
+
+`cache` must contain a `paths:` key with a list. With wrong indentation the editor reports *This GitLab CI configuration is invalid: jobs:compile:cache config should be a hash*.
+
+The `testing` log then shows both phases:
+
+```text
+Restoring cache
+...
+$ bash test.sh
+Saving cache for successful job
+Creating cache default-protected...
+./calc: found 1 matching artifact files and directories
+Created cache
+Job succeeded
+```
+
+Before the job runs, the cache is **restored** if it exists. If it doesn't, the job carries on. At the end of the job the cache is **created** from `paths` — single files as well as whole folders.
+
+From the slides: cache speeds up builds — it stores files and folders **between jobs and between different pipeline runs**:
+
+```yaml
+build:
+  cache:
+    paths:
+      - binaries/*.apk
+      - .config
+```
+
+## Windows line endings and dos2unix
+
+The test passed straight away for the instructor; for students on Windows, `testing` ended with **exit code 2**. Copying through Windows puts invisible `\r` characters into the file (`\r\n` line endings) and bash doesn't understand them:
+
+```text
+test.sh: line 2: $'\r': command not found
+test.sh: line 9: syntax error: unexpected end of file
+```
+
+A quick fix in the pipeline — install `dos2unix` and convert the script before running it:
+
+```yaml
+testing:
+  stage: test
+  script:
+    - apt update && apt install -y dos2unix
+    - dos2unix -O test.sh | bash
+  cache:
+    paths:
+      - ./calc
+```
+
+`-O` (capital O, `--to-stdout`) writes the converted file to standard output and `| bash` runs it right away. The file in the repository doesn't change.
+
+:::tip[For good (beyond the lecture)]
+Better to have LF line endings in the repository in the first place — e.g. in your editor (VS Code: *CRLF → LF* in the status bar) or with a `.gitattributes` line `*.sh text eol=lf`.
+:::
+
+## artifacts
+
+Artifacts are another way to get a result out of a job. They're recommended when you actually want to **get hold of** the result — download the built program and try it yourself. The syntax is like cache:
+
+```yaml
+testing:
+  stage: test
+  script:
+    - apt update && apt install -y dos2unix
+    - dos2unix -O test.sh | bash
+  cache:
+    paths:
+      - ./calc
+  artifacts:
+    paths:
+      - ./calc
+```
+
+On the `testing` job page, the right panel has a **Job artifacts** section with **Keep**, **Download**, and **Browse** buttons. *Download* fetches `artifacts.zip` containing `calc`. The `compile` job only has a cache — no artifact there.
+
+The job log gains:
+
+```text
+Uploading artifacts for successful job
+Uploading artifacts...
+./calc: found 1 matching artifact files and directories
+Uploading artifacts as "archive" to coordinator... 201 Created
+```
+
+From the slides — `artifacts` defines the files and folders attached to a job after it succeeds. `name` names the archive:
+
+```yaml
+package:
+  artifacts:
+    name: cool_project_name
+    paths:
+      - public/
+      - tests/*.html
+```
+
+## Cache or artifact?
+
+| | cache | artifacts |
+| --- | --- | --- |
+| for | speed — dependencies, intermediate results | a job's result (a binary, a report) |
+| download from GitLab | no | yes — *Download*, *Browse* |
+| later stages of the same pipeline | if it's restored | get it automatically |
+| later pipelines | yes, until someone clears it | no, it belongs to the job; expires after a while |
+| guaranteed | no — "best effort" | yes |
+
+On the course the instructor passed the binary on through the cache. According to GitLab's documentation, build results are passed between stages with **artifacts** — the cache may not be available (e.g. on another runner). See [exercise 4.2](#42--artifacts-only).
+
+When a pipeline behaves oddly because of a stale cache, *Build → Pipelines* has a **Clear runner caches** button — "Mr. Proper".
+
+## Questions from the course
+
+- **Who started a job?** A pipeline has its ID and author (*Created by*). Each job has its own ID — the job page shows *Started … by* with the name of whoever started it at the top (also for a manual job).
+- **Does the Pipeline editor only edit `.gitlab-ci.yml`?** Yes. Other files are added through *Code → Repository → + → New file* or Git.
+- **Versioning:** when the pipeline breaks, the history of `.gitlab-ci.yml` is in Git — *Code → Commits*, *Compare revisions*.
+
+## Test yourself
+
+<Question q="Why didn't the `testing` job find `./calc` even though `compile` passed?">
+Every job runs in a new container with a clean clone of the repository. Files from another job aren't there unless you pass them on with cache or artifacts.
+</Question>
+
+<Question q="When is the cache restored and when is it created?">
+It's restored before the job's script runs (if it exists) and created at the end of the job from the `paths` list.
+</Question>
+
+<Question q="What's the main difference between cache and an artifact?">
+An artifact is a job's result that you download from GitLab and that later stages get automatically. Cache is for speed (dependencies), isn't guaranteed, and lives across pipelines.
+</Question>
+
+<Question q="When does GitLab consider a job failed?">
+When a command in `script` ends with a non-zero exit code.
+</Question>
+
+<Question q="The test ended with `$'\r': command not found`. What happened and how do you fix it?">
+The file has Windows line endings (`\r\n`). In the pipeline `dos2unix -O test.sh | bash`; for good, save the file with LF.
+</Question>
+
+<Question q="What does `gcc -fsyntax-only` do?">
+It only checks the source code's syntax; it compiles and creates nothing.
+</Question>
+
+<Question q="Why is `apt install -y gcc` in both the `check` and `compile` jobs?">
+Jobs are independent and each runs in a new container from the `ubuntu` image, which has no `gcc`.
+</Question>
+
+## Exercises
+
+### 4.1 · The calculator
+
+Create a project with `calc.c` and `test.sh` and a pipeline with the stages `syntax`, `build`, `test`, `deploy` so that `testing` passes and the `calc` binary can be downloaded from the `testing` job.
+
+<p class="practises">Practises: `stages`, `cache`, `artifacts`, `dos2unix`.</p>
+
+<Solution variant="hint">
+Both `compile` and `testing` need a `cache` with `./calc`, and `testing` also needs `artifacts`. If the test fails with exit code 2, look at the line endings.
+</Solution>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+image: ubuntu
+
+stages:
+  - syntax
+  - build
+  - test
+  - deploy
+
+check:
+  stage: syntax
+  script:
+    - apt update && apt install -y gcc
+    - gcc -fsyntax-only calc.c
+
+compile:
+  stage: build
+  script:
+    - apt update && apt install -y gcc
+    - gcc -o calc calc.c
+  cache:
+    paths:
+      - ./calc
+
+testing:
+  stage: test
+  script:
+    - apt update && apt install -y dos2unix
+    - dos2unix -O test.sh | bash
+  cache:
+    paths:
+      - ./calc
+  artifacts:
+    paths:
+      - ./calc
+
+upload:
+  stage: deploy
+  script:
+    - echo "upload to server...."
+```
+
+This is the state from the course. `calc.c` and `test.sh` were tested locally (gcc): the test returns 0, and the `\r\n` version ends with code 2 as on the course.
+</Solution>
+
+### 4.2 · Artifacts only
+
+Change the pipeline from 4.1 so that the binary reaches `testing` through an artifact from `compile`, not the cache.
+
+<p class="practises">Practises: `artifacts`, passing results between stages.</p>
+
+<Solution>
+```yaml
+compile:
+  stage: build
+  script:
+    - apt update && apt install -y gcc
+    - gcc -o calc calc.c
+  artifacts:
+    paths:
+      - ./calc
+
+testing:
+  stage: test
+  script:
+    - apt update && apt install -y dos2unix
+    - dos2unix -O test.sh | bash
+```
+
+Jobs in later stages download the artifacts from earlier stages automatically, so `testing` has `./calc`. On top of that, the binary can be downloaded from the `compile` job.
+</Solution>

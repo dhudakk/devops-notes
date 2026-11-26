@@ -1,0 +1,266 @@
+---
+title: Runners
+description: GitLab and GitLab Runner architecture, shared, project, and group runners, installing gitlab-runner on Ubuntu, registering it with the Docker executor, tags in a job, and config.toml.
+kind: chapter
+day: 1
+sidebar:
+  order: 3
+  label: 03 · Runners
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- **GitLab** manages projects and pipelines, **GitLab Runner** executes jobs. Running a pipeline needs at least one GitLab and one runner.
+- The runner **connects to GitLab itself** over **HTTPS (443)** — it can sit behind NAT or a firewall.
+- Types: **shared** (*instance*, for everyone), **project** (*specific*), **group**.
+- Your own runner: *Settings → CI/CD → Runners → Create project runner*, then `gitlab-runner register` on the machine (executor `docker`). As **root** it runs as a service; as a normal user only while `gitlab-runner run` is running.
+- Send a job to your runner with **`tags`**. The runner must have **all** of the job's tags.
+</KeyPoints>
+
+## Architecture
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/architecture.webp" alt="A GitLab server (1 GitLab process) connected to a runner server and to a laptop, each with 0 to n runner processes." width="482" height="314" loading="lazy" />
+  <figcaption>One GitLab server, runners on servers and on a laptop. From the slides, recording 01:36:33.</figcaption>
+</figure>
+
+- **GitLab** — a web application with an API that keeps its state in a database. It manages projects and builds and has the user interface. GitLab CI/CD is part of it.
+- **GitLab Runner** — a separate application that processes jobs. It can be deployed separately and talks to GitLab through the API.
+
+What happens on a commit: GitLab notices the change in the repository, **picks a free runner** by its internal metrics, the runner starts a container from the `image`, **clones the repository into it**, and runs the job's `script`. Two jobs in one stage may get two different runners and run at the same time — one finishes before the other. The next stage starts only when **all** jobs of the previous one have passed.
+
+The job page shows where it ran — in the right panel under *Runner*. gitlab.com's shared runners run in Kubernetes, e.g. `k8s.saas-linux-small-amd64.runners-manager.gitlab.com/default`.
+
+A project's runners are in *Settings → CI/CD → Runners* — tabs *Assigned project runners*, *Other available project runners*, *Group*, and *Instance*. **Instance** runners are the shared runners GitLab provides (or a company GitLab's admin sets up at installation).
+
+## Why your own runner
+
+- **security** — you don't want builds on shared infrastructure you don't control,
+- **platform or hardware** — the shared runners don't have what you need (e.g. Apple ARM), or special hardware can't be rented,
+- **cost and speed** — on your own machine you don't spend credits, and it may be faster.
+
+The runner is written in **Go** and runs on Linux, macOS, Windows, and FreeBSD. From the slides — a runner can:
+
+- run **several jobs at once**, use several tokens with several servers, limit the number of concurrent jobs,
+- run jobs **locally** (shell), in **Docker containers**, in Docker over SSH, in Docker with autoscaling in the cloud, or on a remote SSH server.
+
+The course uses the **Docker executor** — every job in a clean container.
+
+## Communication over HTTPS
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/runner-https.webp" alt="The GitLab runner opens an HTTPS connection through the firewall (allowed traffic) to GitLab, where GitLab CI lives." width="526" height="354" loading="lazy" />
+  <figcaption>The runner opens the connection towards GitLab. From the slides, recording 01:42:16.</figcaption>
+</figure>
+
+The runner talks to GitLab over **HTTPS, port 443**. The **runner opens the connection**, not GitLab — the runner "checks in" and asks for work. So it can sit at home behind NAT or a firewall; it only needs to reach GitLab (a public GitLab over the internet, a company one on the local network).
+
+## Runner types
+
+From the slides:
+
+| Type | For |
+| --- | --- |
+| **shared** (*instance*) | jobs with similar requirements across projects. One or a few common runners instead of one per project |
+| **specific** (*project*) | jobs with special requirements, or projects with specific demand |
+| **group** | several projects in one group; all projects in the group can use its runners |
+
+## Installing on Ubuntu
+
+On the course we installed the runner on a lab machine running Ubuntu (AWS EC2). As root:
+
+```bash
+sudo -s
+docker run hello-world          # is Docker running? The Docker executor needs it
+```
+
+If Docker is missing, install it. The instructor used `snap install docker` on their VM; the slides give the install script:
+
+```bash
+curl -fsSL https://get.docker.com -o get-docker.sh
+sh get-docker.sh
+```
+
+The `gitlab-runner` package in Ubuntu's repository may be old, so use **GitLab's own repository**:
+
+```bash
+wget -qO - https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh | sudo bash
+sudo apt install -y gitlab-runner      # about 550 MB, takes a while
+gitlab-runner --version
+```
+
+## Registering the runner
+
+1. In the project, *Settings → CI/CD → Runners → Create project runner*.
+2. **Tags** — labels used to pick the runner, e.g. `devops,skolenie`. Ideally something unique.
+3. **Runner description** — e.g. `runner skolenie`. *Create runner*.
+4. **Platform** *Linux*. GitLab shows a command with a token:
+
+```bash
+gitlab-runner register --url https://gitlab.com --token <RUNNER_TOKEN>
+```
+
+The token (`glrt-…`) is shown **only briefly**. After registration it's stored in `config.toml` and can't be read from the UI again. It's a secret — whoever has it can register a runner to your project.
+
+The command asks:
+
+```text
+Enter the GitLab instance URL (for example, https://gitlab.com/):
+[https://gitlab.com/]                       ← Enter, keep the default
+Enter a name for the runner. This is stored only in the local config.toml file:
+[osboxes]: skolenie                         ← machine name; shown in the job log
+Enter an executor: kubernetes, parallels, shell, ssh, virtualbox, custom, instance, docker, docker-windows, docker-autoscaler, docker+machine:
+docker
+Enter the default Docker image (for example, ruby:3.3):
+busybox                                     ← when a job has no image
+Runner registered successfully. Feel free to start it, but if it's running already the config should be automatically reloaded!
+
+Configuration (with the authentication token) was saved in "/etc/gitlab-runner/config.toml"
+```
+
+Check the connection:
+
+```bash
+gitlab-runner verify
+# Running in system-mode.
+# Verifying runner... is valid    runner=<ID> runner_name=skolenie
+gitlab-runner status            # is the service running?
+```
+
+At the bottom of the GitLab page, *View runners* — the runner is under *Assigned project runners* with the status **online**, its description, and tags.
+
+### root vs. a normal user
+
+| You register as | The runner runs | Configuration |
+| --- | --- | --- |
+| **root** | as a **service** (*system-mode*), also after a reboot | `/etc/gitlab-runner/config.toml` |
+| a normal user | only while **`gitlab-runner run`** is running in a terminal | `~/.gitlab-runner/config.toml` |
+
+A student who registered without `sudo` had the runner stuck **offline** in GitLab. `gitlab-runner run` helped — and leaving it running. Stop it and the runner is offline again.
+
+### When the runner doesn't work
+
+- **offline** — `gitlab-runner verify`, `gitlab-runner restart`, refresh the page. If it doesn't run as a service, `gitlab-runner run`.
+- **the pipeline hangs in *pending*** — no available runner has the job's tags. The job waits until such a runner appears; there's no time limit on the wait.
+- **the job fails with network/Docker errors** — Docker is missing on the machine. Check `docker run hello-world`. (One student was on the VM from the Kubernetes course, which had no Docker.)
+
+`gitlab-runner` without arguments lists all commands — `list`, `verify`, `register`, `unregister`, `run`, `start`, `stop`, `restart`, `status`…
+
+## tags — sending a job to my runner
+
+Send a job to your runner with the **`tags`** keyword:
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+welcome:
+  script:
+    - echo "Compiling the code..."
+    - echo "Compile complete."
+  tags:
+    - skolenie
+```
+
+The job log then shows `Running with gitlab-runner 19.5.1 … on skolenie …` — the name you entered when registering.
+
+- A runner tagged `devops, skolenie` takes a job tagged `skolenie` — **one** of its tags is **enough**.
+- When the **job** has several tags, the runner must have **all** of them (AND, not OR).
+- When several runners have the same tag, GitLab picks one by its metrics.
+- Shared runners have tags and a platform description too. E.g. the tag `saas-macos-large-m2pro` sends the job to macOS on an M2 Pro.
+
+On the course, `tags` was written on every job. The instructor tried a top-level `tags` and GitLab rejected it. Common tags for all jobs can still be set with `default:` — see [Sources → Corrections](/devops-notes/en/gitlab-cicd/zdroje/#corrections).
+
+## One runner, several projects
+
+You don't need to register a runner for each project. In a new project: *Settings → CI/CD → Runners → Other available project runners* → **Assign to project** next to the runner. It's the same runner with the same tags.
+
+Several runners on **one** machine don't make much sense — one runner can run several jobs at once. That's set by `concurrent` in `config.toml`:
+
+```toml title="/etc/gitlab-runner/config.toml (excerpt)"
+concurrent = 1                 # how many jobs at once; restart the service after a change
+
+[[runners]]
+  name = "skolenie"
+  url = "https://gitlab.com"
+  token = "<RUNNER_TOKEN>"
+  executor = "docker"
+  [runners.docker]
+    image = "busybox"
+    privileged = false
+    volumes = ["/cache"]
+```
+
+Another runner makes sense on **another machine** — more power or a different platform. There you install `gitlab-runner` and register it again.
+
+## Test yourself
+
+<Question q="Who opens the connection — GitLab to the runner, or the runner to GitLab? Why does it matter?">
+The runner to GitLab over HTTPS (443). So the runner can sit behind NAT or a firewall; it only needs access to GitLab.
+</Question>
+
+<Question q="Which three runner types do you know?">
+Shared (instance) for all projects, project (specific) for one project, and group runners for the projects in a group.
+</Question>
+
+<Question q="Give two reasons for your own runner.">
+Security (builds don't go to shared infrastructure), a specific platform or hardware (e.g. Apple ARM), saving credits, speed.
+</Question>
+
+<Question q="The runner was registered without `sudo` and shows offline in GitLab. What now?">
+Run `gitlab-runner run` and leave it running — as a normal user the runner doesn't run as a service. Or register it as root; then it runs as a service, also after a reboot.
+</Question>
+
+<Question q="A job has `tags: [docker, linux]`, the runner has the tag `docker`. Will the job run on it?">
+No. The runner must have all of the job's tags. The job stays pending until a runner with both tags appears.
+</Question>
+
+<Question q="Where is the runner token stored, and why don't you put it in notes?">
+In `config.toml` (`/etc/gitlab-runner/` for root). It's a secret — whoever has it can pose as your runner.
+</Question>
+
+<Question q="What does `concurrent` in `config.toml` set?">
+How many jobs the runner can process at once.
+</Question>
+
+<Question q="How do you use an already registered runner in another project?">
+*Settings → CI/CD → Runners → Other available project runners → Assign to project*.
+</Question>
+
+## Exercises
+
+### 3.1 · Your own runner
+
+On Linux with Docker (a VM, a server), install `gitlab-runner`, register it to the project from [exercise 2.1](/devops-notes/en/gitlab-cicd/prva-pipeline/#21--hello-world) with the Docker executor and a tag of your choice, and send the `welcome` job to it. Check in the job log that it ran on your runner.
+
+<p class="practises">Practises: `gitlab-runner register`, `verify`, `tags`.</p>
+
+<Solution variant="hint">
+The order: Docker → GitLab's repository and `apt install gitlab-runner` → *Create project runner* → `gitlab-runner register` as root → `verify` → `tags` in the job.
+</Solution>
+
+<Solution>
+```bash
+sudo -s
+docker run hello-world
+wget -qO - https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh | bash
+apt install -y gitlab-runner
+gitlab-runner register --url https://gitlab.com --token <RUNNER_TOKEN>
+#   URL: Enter, name: skolenie, executor: docker, image: busybox
+gitlab-runner verify
+```
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+welcome:
+  script:
+    - echo "Ahoj svet"
+  tags:
+    - skolenie
+```
+
+The job log shows `Running with gitlab-runner … on skolenie …`. If the job hangs in *pending*, check that the runner is online and has the tag `skolenie`.
+</Solution>

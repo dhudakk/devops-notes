@@ -1,0 +1,226 @@
+---
+title: Prvá pipeline
+description: Pojmy pipeline, stage, job, runner, premenné, artefakt a cache. Projekt na gitlab.com, .gitlab-ci.yml v Pipeline editore, beh pipeline a log jobu, vypnutie CI/CD a [skip ci].
+kind: chapter
+day: 1
+sidebar:
+  order: 2
+  label: 02 · Prvá pipeline
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Pipeline je opísaná v súbore **`.gitlab-ci.yml`** v koreni repozitára. Je to YAML — **záleží na odsadení**.
+- **Pipeline** → **stage** (poradie) → **joby** (čo sa má urobiť). Joby v jednej stage bežia **paralelne** a **nič o sebe nevedia**.
+- Každý job musí mať **`script`**. Bez `stage` patrí do stage `test`.
+- Každý job beží v **čistom Docker kontajneri** z obrazu `image`, do ktorého sa naklonuje repozitár.
+- Pipeline sa spustí pri každom commite. Preskočíš ju cez `[skip ci]` v commit správe; úplne ju vypneš v *Settings → General → Visibility, project features, permissions → CI/CD*.
+</KeyPoints>
+
+## Pojmy
+
+| Pojem | Význam |
+| --- | --- |
+| **pipeline** | všetko, čo sa má pri zmene v repozitári automaticky urobiť. Nemusí to byť iba softvér — napr. generovanie dokumentácie z Markdownu do PDF/HTML |
+| **stage** | väčší celok pipeline, „adresár“ jobov: `build`, `test`, `deploy`… **Poradie** stage určuje poradie behu |
+| **job** | najmenšia jednotka — čo sa má urobiť: skopírovať súbor, `pip3 install`, skompilovať… |
+| **build** | výsledok pipeline — `.exe`, JAR, Docker obraz |
+| **runner** | stroj (počítač, virtuálka), na ktorom sa joby spúšťajú |
+| **premenné** | ako premenné prostredia v shelli; GitLab má veľa preddefinovaných (meno jobu, vetva, commit) a vlastné (napr. meno a heslo) |
+| **artefakt** | výsledok jobu, ktorý si stiahneš z webového rozhrania GitLabu |
+| **cache** | dočasné úložisko, cez ktoré si joby odovzdávajú medzivýsledky, aby sa nerobili dvakrát |
+
+Čo je dôležité a lektor to zopakoval viackrát: **joby v rovnakej stage bežia paralelne a navzájom o sebe nič nevedia**. Ak sú `test1` a `test2` v jednej stage, nesmú na sebe závisieť.
+
+Zo slajdov:
+
+- ak všetky joby v stage prejdú, pipeline pokračuje ďalšou stage; ak niektorý zlyhá, ďalšia stage sa (zvyčajne) nespustí,
+- meno jobu je ľubovoľné, ale nesmie byť rezervované slovo: `image`, `services`, `stages`, `types`, `before_script`, `after_script`, `variables`, `cache`,
+- preddefinované premenné obsahujú napr. čísla issues, mená používateľov, vetiev, ID pipeline a commitu.
+
+Najlepší zdroj je [dokumentácia GitLab CI/CD ↗](https://docs.gitlab.com/ee/ci/) a [CI/CD YAML syntax reference ↗](https://docs.gitlab.com/ee/ci/yaml/) — GitLab sa vyvíja rýchlo, knihy nestíhajú.
+
+## Účet a projekt
+
+Na kurze sme boli všetci na **gitlab.com** (nie na firemnom GitLabe), aby mali všetci rovnaké prostredie. Lektor odporúča registrovať sa **e-mailom**, nie cez Google či inú tretiu stranu — inak bývajú problémy s autentifikáciou.
+
+Pred prvou pipeline chce gitlab.com overiť účet — **telefónne číslo (SMS) aj obrázkovú úlohu**. Bráni sa tak zneužitiu výpočtového výkonu, ktorý niekto platí. Je to jednorazové.
+
+Nový projekt:
+
+1. *Projects → New project → Create blank project*,
+2. **Project name** napr. `labx01`, **namespace** tvoj používateľ (neskôr aj skupiny),
+3. **Visibility** *Private*, zaškrtnuté *Initialize repository with a README*,
+4. *Create project*.
+
+Je to to isté ako `git init` — vznikne repozitár, GitLab doň navyše pridá `README.md`.
+
+## Pipeline editor
+
+Najjednoduchšie miesto na úpravu pipeline je *Build → Pipeline editor*. Ponúkne šablóny z katalógu, alebo vlastnú pipeline — GitLab do nej vloží kostru:
+
+```yaml title=".gitlab-ci.yml (kostra od GitLabu)"
+stages:          # List of stages for jobs, and their order of execution
+  - build
+  - test
+  - deploy
+
+build-job:       # This job runs in the build stage, which runs first.
+  stage: build
+  script:
+    - echo "Compiling the code..."
+    - echo "Compile complete."
+
+unit-test-job:   # This job runs in the test stage.
+  stage: test    # It only starts when the job in the build stage completes successfully.
+  script:
+    - echo "Running unit tests... This will take about 60 seconds."
+    - sleep 60
+    - echo "Code coverage is 90%"
+
+lint-test-job:   # This job also runs in the test stage.
+  stage: test    # It can run at the same time as unit-test-job (in parallel).
+  script:
+    - echo "Linting code... This will take about 10 seconds."
+    - sleep 10
+    - echo "No lint issues found."
+
+deploy-job:      # This job runs in the deploy stage.
+  stage: deploy  # It only runs when *both* jobs in the test stage complete successfully.
+  environment: production
+  script:
+    - echo "Deploying application..."
+    - echo "Application successfully deployed."
+```
+
+- `stages` — zoznam stage v poradí behu: najprv `build`, potom oba joby `test`, nakoniec `deploy`,
+- `build-job:` — meno jobu, pod ním odsadené vlastnosti (ako bloky v Pythone),
+- `stage` — do ktorej stage job patrí,
+- `script` — príkazy, ktoré sa vykonajú, zvyčajne v shelli Linuxu. **Povinné** — každý job musí niečo robiť, aj keby to bolo iba `echo`.
+
+Každý job sa spúšťa ako **samostatný Docker kontajner**. Je dobré povedať, z akého obrazu — inak sa použije predvolený obraz runnera. Najmenší je `busybox`:
+
+```yaml
+image: busybox
+```
+
+Do čistého kontajnera sa naklonuje repozitár a v ňom sa vykonajú príkazy jobu.
+
+Záložky editora:
+
+- **Edit** — editor s kontrolou syntaxe za behu („Pipeline syntax is correct“). Kontroluje syntax, nie význam. Zlé odsadenie hneď nahlási,
+- **Visualize** — graf stage a jobov; overíš, že je poradie správne,
+- **Validate** — simulácia pipeline s podrobnejšou spätnou väzbou,
+- **Full configuration** — výsledná konfigurácia (napr. po `include`).
+
+Pod editorom je **commit message** a **vetva** (na kurze `main`). *Commit changes* uloží `.gitlab-ci.yml` do repozitára — a tým sa pipeline spustí.
+
+:::tip[Píš ručne]
+Lektor odporúča písať pipeline zo začiatku ručne, nie kopírovať. Ako pri cudzom jazyku — pasívne všetkému rozumieš, ale aktívne to napísať je iné. AI pomôže, ale všetko over: „aktuálne som mu dal niečo spraviť a urobil úplnú hlúposť.“
+:::
+
+## Beh pipeline a log jobu
+
+*Build → Pipelines* ukáže stav každej pipeline (beží, prešla, zlyhala), jej ID, commit a vetvu. Kliknutím na pipeline vidíš stage a joby, kliknutím na job jeho **log**:
+
+```text
+Running with gitlab-runner 19.5.1 (f411f264)
+Preparing the "docker" executor
+Using Docker executor with image busybox ...
+Pulling docker image busybox ...
+Getting source from Git repository
+Fetching changes with git depth set to 20...
+Checking out 28dfb22f as detached HEAD (ref is main)...
+Executing "step_script" stage of the job script
+$ echo "Compiling the code..."
+Compiling the code...
+$ echo "Compile complete."
+Compile complete.
+Job succeeded
+```
+
+Na gitlab.com bežia joby na **zdieľaných runneroch** (*instance runners*), ktoré GitLab poskytuje všetkým. Používatelia sa navzájom neovplyvňujú, lebo každý job beží v čistom kontajneri. Beh trvá raz dlhšie, raz kratšie — podľa vyťaženia.
+
+## Vypnutie a preskočenie pipeline
+
+- **Vypnúť úplne:** *Settings → General → Visibility, project features, permissions → CI/CD*. GitLab potom `.gitlab-ci.yml` ignoruje.
+- **Preskočiť jednu pipeline:** do commit správy daj `[skip ci]` alebo `[ci skip]`. Z príkazového riadku `git push -o ci.skip`.
+
+V pipeline zoznamu je potom pipeline so stavom *skipped*. Hodí sa to pri inicializácii projektu: keď nahrávaš 100 súborov 100 commitmi, nechceš 100 pipeline — a pipeline možno ešte nie je hotová, takže by aj tak zlyhala.
+
+## Otestuj sa
+
+<Question q="Ako sa volá súbor s pipeline a kde je?">
+`.gitlab-ci.yml` v koreni repozitára.
+</Question>
+
+<Question q="V akom poradí sa spúšťajú joby a čo platí pre joby v jednej stage?">
+Podľa poradia stage v `stages`. Joby v jednej stage bežia paralelne a navzájom o sebe nič nevedia.
+</Question>
+
+<Question q="Ktorá vlastnosť jobu je povinná?">
+`script` — job musí mať aspoň jeden príkaz.
+</Question>
+
+<Question q="V akej stage skončí job, ktorý nemá `stage`?">
+V `test` — to je predvolená stage.
+</Question>
+
+<Question q="Prečo je dobré nastaviť `image`?">
+Každý job beží v novom Docker kontajneri. Bez `image` sa použije predvolený obraz runnera, ktorý nemusí obsahovať, čo potrebuješ.
+</Question>
+
+<Question q="Čo kontroluje Pipeline editor a čo nie?">
+Syntax YAML a konfigurácie (napr. zlé odsadenie, neznáme kľúčové slovo). Nekontroluje, či má pipeline zmysel a či príkazy prejdú.
+</Question>
+
+<Question q="Ako spravíš commit bez spustenia pipeline?">
+`[skip ci]` alebo `[ci skip]` v commit správe, alebo `git push -o ci.skip`.
+</Question>
+
+<Question q="Prečo sa joby rôznych používateľov na zdieľaných runneroch neovplyvňujú?">
+Každý job beží v čistom, izolovanom Docker kontajneri.
+</Question>
+
+## Cvičenia
+
+### 2.1 · Ahoj svet
+
+Zo slajdov (Lab): vytvor nový projekt a v ňom `.gitlab-ci.yml`:
+
+- použi Docker obraz `busybox`,
+- job sa volá `welcome`,
+- skript vypíše `echo "Ahoj svet"`.
+
+Commitni a pozri sa na výsledok pipeline a log jobu.
+
+<p class="practises">Precvičíš: `.gitlab-ci.yml`, `image`, `script`, Pipeline editor.</p>
+
+<Solution variant="hint">
+Stačí `image` a jeden job so `script`. `stages` nepotrebuješ.
+</Solution>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+welcome:
+  script:
+    - echo "Ahoj svet"
+```
+
+Job nemá `stage`, takže je v stage `test`. V *Build → Pipelines* klikni na pipeline a na job `welcome` — v logu je `$ echo "Ahoj svet"` a pod ním `Ahoj svet`.
+</Solution>
+
+### 2.2 · Commit bez pipeline
+
+Uprav `README.md` tak, aby sa pipeline nespustila. Over v *Build → Pipelines*.
+
+<p class="practises">Precvičíš: `[skip ci]`.</p>
+
+<Solution>
+Do commit správy napíš napr. `Update README [skip ci]`. V zozname pipeline pribudne pipeline so stavom *skipped*.
+</Solution>

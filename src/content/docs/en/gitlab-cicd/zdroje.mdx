@@ -1,0 +1,52 @@
+---
+title: Sources
+description: Which chapter of the GitLab CI/CD course came from which part of the recording, what is from the slides, what's deliberately missing, and corrections to the lecture.
+kind: sources
+sidebar:
+  order: 99
+---
+
+The **GitLab CI/CD** course (four days) is taught by Anton. The day 1 notes were made **from the recording only** — from a transcript of the audio and screenshots. Neither the slides nor the lab document were available as files. Code the instructor typed on screen is copied from the recording. Text that was only on the slides and wasn't said by the instructor is marked "from the slides".
+
+:::note[What's deliberately missing]
+The runner token (`glrt-…`) was on screen several times — the notes use `<RUNNER_TOKEN>`. Participants' names and faces from the video call, lab machine addresses, project URLs with the instructor's name, and screens shared by participants are not in the notes. Screenshots are cropped to the slide or graph content only.
+:::
+
+:::caution[The pipelines were not run]
+No GitLab Runner or Docker was available while writing the notes. The pipelines are copied from the recording, where they passed on the course. `calc.c`, `test.sh`, and the scripts of lab 5.1 were tested locally with gcc and bash, and the YAML was checked with a parser.
+:::
+
+## Materials
+
+| Material | Content |
+| --- | --- |
+| day 1 recording (5 h 50 min) | audio transcript (Soniox), screenshots |
+| *GitLab CI/CD* slides (Google Slides, only in the video) | CI/CD intro, definitions, config, architecture, runners, using pipelines |
+| shared document with code | `calc.c`, `test.sh`, pipeline states during the day |
+| the *Pipelines* task | the end-of-day lab ([exercise 5.1](/devops-notes/en/gitlab-cicd/riadenie-jobov/#51--pipelines-end-of-day-lab)) |
+| [GitLab CI/CD ↗](https://docs.gitlab.com/ee/ci/), [CI/CD YAML syntax reference ↗](https://docs.gitlab.com/ee/ci/yaml/) | documentation the instructor pointed to |
+| [Install GitLab Runner manually ↗](https://docs.gitlab.com/runner/install/linux-manually.html), [lindevs: Install GitLab Runner on Ubuntu ↗](https://lindevs.com/install-gitlab-runner-on-ubuntu/) | runner install guides from the slide notes |
+
+## Which chapter came from what
+
+| Chapter | Source |
+| --- | --- |
+| [01 · CI/CD and DevOps](/devops-notes/en/gitlab-cicd/ci-cd-a-devops/) | recording 00:00–00:20 (SDLC, DevOps, CI, CD, principles, why GitLab); slides *SDLC*, *CI/CD workflow*, *Principles*, *Features* |
+| [02 · A first pipeline](/devops-notes/en/gitlab-cicd/prva-pipeline/) | recording 00:20–00:45 (account, terms), 01:02–01:34 (Pipeline editor, run, skip, Hello World lab); slides *Definitions*, *Lab* |
+| [03 · Runners](/devops-notes/en/gitlab-cicd/runnery/) | recording 01:34–02:29 and 03:50–03:56 (architecture, install, registration, tags, `config.toml`); slides *Architecture*, *GitLab Runner*, *Types of Runners*, *Demo* |
+| [04 · Cache and artifacts](/devops-notes/en/gitlab-cicd/cache-a-artefakty/) | recording 03:56–04:35 (calculator in C, cache, `dos2unix`, artifacts, questions); slides *Sample*, *cache*, *artifacts* |
+| [05 · Controlling jobs](/devops-notes/en/gitlab-cicd/riadenie-jobov/) | recording 04:35–04:56 (`tags`, `when`, `only`/`except`, `before_script`, `image`, hidden jobs, `include`), 05:15 (the *Pipelines* lab); slides *when*, *only and except*, *Syntax*, *Hide jobs*, *Include* |
+
+Screenshots of slides are marked "from the slides"; the pipeline graphs are from GitLab in the recording. Each has its time in the recording.
+
+## Corrections
+
+Compared with the lecture, according to GitLab's documentation:
+
+- **Default stage** — a job without `stage` is in the `test` stage (the instructor wasn't sure whether it's `test` or `default`).
+- **Tags for all jobs** — the instructor said they can only be set on each job (GitLab rejected a top-level `tags`). Common tags are set with `default:` → `tags:`.
+- **Cache across pipelines** — answering a question on the course, both cache and artifacts were said to apply to one pipeline only. The cache **lives on into later pipelines** (the *cache* slide says so too); that's why *Clear runner caches* exists. Artifacts belong to the job, and later stages of the same pipeline get them automatically.
+- **Passing the binary between stages** — on the course, through `cache`. The documentation recommends `artifacts` for build results; the cache is only "best effort" (it may not exist on another runner). See [exercise 4.2](/devops-notes/en/gitlab-cicd/cache-a-artefakty/#42--artifacts-only).
+- **`only`/`except`** — not just branch names, also tags and other conditions. Today they're replaced by `rules`.
+- **`when: delayed`** needs `start_in` (not on the slide).
+- **Continuous delivery vs. deployment** — the instructor described CD generally as deployment. The difference (manual vs. automatic deployment to production) is from the *What is CD vs CD?* slide.

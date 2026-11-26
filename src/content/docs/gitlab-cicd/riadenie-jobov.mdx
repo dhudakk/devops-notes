@@ -1,0 +1,384 @@
+---
+title: Riadenie jobov
+description: Kľúčové slová when (manual, on_failure…), only a except, before_script a after_script, image pre konkrétny job, skryté joby s bodkou a include šablón. Záverečný labák dňa.
+kind: chapter
+day: 1
+sidebar:
+  order: 5
+  label: 05 · Riadenie jobov
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **`when`** — kedy sa job spustí: `on_success` (predvolené), `on_failure`, `always`, `manual`, `delayed`.
+- **`only` / `except`** — job iba na vybraných vetvách / okrem nich (názov alebo regulárny výraz).
+- **`before_script` / `after_script`** na najvyššej úrovni bežia pred / po skripte **každého** jobu.
+- **`image`** sa dá dať globálne aj **pre job** — hotový obraz (`gcc`) ušetrí inštaláciu a zrýchli pipeline.
+- Job vypneš **bodkou** pred menom (`.testing:`). Spoločné časti pripojíš z iného súboru cez **`include`**.
+</KeyPoints>
+
+## tags
+
+`tags` určuje, na ktorom runneri job pobeží — podrobne v kapitole [Runnery](/devops-notes/gitlab-cicd/runnery/#tags--job-na-mojom-runneri). Zo slajdov: job sa spustí iba na runneroch, ktoré majú rovnaké tagy.
+
+## when
+
+`when` hovorí, **kedy** sa job vykoná (zo slajdov):
+
+| Hodnota | Job sa spustí |
+| --- | --- |
+| `on_success` | **predvolené** — keď prešli všetky joby predchádzajúcich stage |
+| `on_failure` | iba keď **aspoň jeden** skorší job zlyhal |
+| `always` | vždy, pri úspechu aj zlyhaní |
+| `manual` | iba **ručne** — tlačidlom ▶ v GitLabe |
+| `delayed` | s oneskorením (dĺžku určuje `start_in`, napr. `start_in: 30 minutes`) |
+
+Na kurze: `upload` „na server“ sa spúšťa ručne a `clean` upratuje, iba keď niečo zlyhalo:
+
+```yaml
+upload:
+  stage: deploy
+  script:
+    - echo "upload to server...."
+  when: manual
+
+clean:
+  stage: deploy
+  script:
+    - echo "mazem vsetko"
+  when: on_failure
+```
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/pipeline-manual.webp" alt="Graf pipeline: check, compile a testing prešli. V stage deploy je job clean preskočený a job upload prešiel; pri ňom je tlačidlo na ručné spustenie." width="980" height="114" loading="lazy" />
+  <figcaption>clean je preskočený (nič nezlyhalo), upload bol spustený ručne tlačidlom ▶. Záznam 04:40:44.</figcaption>
+</figure>
+
+Pipeline so samými úspešnými jobmi preskočí `clean` (*skipped*). `upload` čaká na kliknutie a až potom dobehne.
+
+## only a except
+
+`only` a `except` viažu job na **vetvu**, na ktorej pipeline beží. Hodnota je názov alebo regulárny výraz:
+
+```yaml
+upload:
+  stage: deploy
+  script:
+    - echo "upload to server...."
+  when: manual
+  only:
+    - main          # iba na vetve main
+
+clean:
+  stage: deploy
+  script:
+    - echo "mazem vsetko"
+  when: on_failure
+  except:
+    - main          # všade okrem main
+```
+
+Zo slajdov — regulárny výraz je medzi lomkami:
+
+```yaml
+job:
+  only:
+    - /^iss-.*$/    # vetvy začínajúce na iss-
+    - main
+  except:
+    - master
+```
+
+:::note[Mimo prednášky]
+`only`/`except` dnes v dokumentácii nahrádza `rules` (napr. `rules: - if: $CI_COMMIT_BRANCH == "main"`). Staré kľúčové slová stále fungujú.
+:::
+
+## before_script a after_script
+
+V pipeline sa opakuje `apt update`. `before_script` na najvyššej úrovni sa vykoná **pred skriptom každého jobu**, `after_script` **po** ňom:
+
+```yaml
+before_script:
+  - apt update
+
+after_script:
+  - echo "po skonceni jobu"
+
+check:
+  stage: syntax
+  script:
+    - apt install -y gcc
+    - gcc -fsyntax-only calc.c
+```
+
+V logu každého jobu je potom najprv `$ apt update` a až potom príkazy jobu.
+
+## image pre konkrétny job
+
+Celá pipeline beží na `ubuntu`, ktorý nie je malý, a inštalácia `gcc` v každom jobe trvá. Rýchlejšie je použiť **hotový obraz** — pre joby, ktoré kompilujú, rovno `gcc`, a inštalácia odpadne:
+
+```yaml
+check:
+  image: gcc
+  stage: syntax
+  script:
+    - gcc -fsyntax-only calc.c
+
+compile:
+  image: gcc
+  stage: build
+  script:
+    - gcc -o calc calc.c
+  cache:
+    paths:
+      - ./calc
+```
+
+Pozor na spoločný `before_script`: keď joby používajú rôzne obrazy, nevieš, z čoho je ktorý postavený (či v ňom je `apt`). Lektor preto globálny `before_script` zmazal a `apt update` vrátil iba do jobu, ktorý ho potrebuje (`testing` na `ubuntu`).
+
+Použiť sa dá **ľubovoľný obraz z Docker Hubu** — GitLab vlastný zoznam nemá. Závisí to od Docker infraštruktúry runnera (iný register by mal napr. Podman).
+
+## Skrytý job
+
+Jeden riadok vypneš komentárom `#`. Celý job vypneš **bodkou pred menom** — GitLab ho nespustí a vo *Visualize* ho nevidno:
+
+```yaml
+.testing:          # skrytý job — nespustí sa
+  stage: test
+  script:
+    - bash test.sh
+```
+
+Hodí sa, keď je job rozrobený alebo neotestovaný. Zo slajdov — dve možnosti:
+
+```yaml
+#hidden_job:
+#  script:
+#    - run test
+
+.hidden_job:
+  script:
+    - run test
+```
+
+## include
+
+Otestované časti pipeline sa dajú dať do **šablóny** v samostatnom súbore — aby do nich nikto nezasahoval — a pripojiť ju cez `include`. Zvyšok pipeline je potom tvoj. Príklad zo slajdov:
+
+```yaml title="templates/.before-script-template.yml"
+default:
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq sqlite3 libsqlite3-dev nodejs
+    - gem install bundler --no-document
+    - bundle install --jobs $(nproc) "${FLAGS[@]}"
+```
+
+```yaml title=".gitlab-ci.yml"
+include: '/templates/.before-script-template.yml'
+
+rspec1:
+  script:
+    - bundle exec rspec
+
+rspec2:
+  script:
+    - bundle exec rspec
+```
+
+Výslednú konfiguráciu po `include` ukáže *Pipeline editor → Full configuration*. Viac v [dokumentácii include ↗](https://docs.gitlab.com/ee/ci/yaml/#include).
+
+## Pipeline na konci dňa
+
+Stav pipeline kalkulačky po všetkých úpravách:
+
+```yaml title=".gitlab-ci.yml"
+image: ubuntu
+
+stages:
+  - syntax
+  - build
+  - test
+  - deploy
+
+after_script:
+  - echo "po skonceni jobu"
+
+check:
+  image: gcc
+  stage: syntax
+  script:
+    - gcc -fsyntax-only calc.c
+
+compile:
+  image: gcc
+  stage: build
+  script:
+    - gcc -o calc calc.c
+  cache:
+    paths:
+      - ./calc
+
+testing:
+  stage: test
+  script:
+    - apt update && apt install -y dos2unix
+    - dos2unix -O test.sh | bash
+  cache:
+    paths:
+      - ./calc
+  artifacts:
+    paths:
+      - ./calc
+
+upload:
+  stage: deploy
+  script:
+    - echo "upload to server...."
+  when: manual
+  only:
+    - main
+
+clean:
+  stage: deploy
+  script:
+    - echo "mazem vsetko"
+  when: on_failure
+  except:
+    - main
+```
+
+## Otestuj sa
+
+<Question q="Aká je predvolená hodnota `when`?">
+`on_success` — job sa spustí, keď prešli všetky joby predchádzajúcich stage.
+</Question>
+
+<Question q="Pipeline prešla bez chyby. Čo sa stane s jobom `when: on_failure`?">
+Preskočí sa (stav skipped).
+</Question>
+
+<Question q="Ako spustíš job s `when: manual`?">
+V grafe pipeline alebo v zozname jobov tlačidlom ▶ (play).
+</Question>
+
+<Question q="Čo urobí `except: - main`?">
+Job sa vytvorí na všetkých vetvách okrem `main`.
+</Question>
+
+<Question q="Kedy sa vykoná `before_script` na najvyššej úrovni súboru?">
+Pred skriptom každého jobu.
+</Question>
+
+<Question q="Prečo je job s `image: gcc` rýchlejší ako na `ubuntu` s `apt install gcc`?">
+Obraz `gcc` už kompilátor obsahuje, takže odpadne aktualizácia repozitárov a inštalácia.
+</Question>
+
+<Question q="Ako dočasne vypneš celý job bez mazania?">
+Bodkou pred menom: `.testing:`. Skrytý job sa nespustí.
+</Question>
+
+<Question q="Na čo slúži `include`?">
+Pripojí konfiguráciu z iného súboru (šablóny), napr. spoločný `before_script`, do `.gitlab-ci.yml`.
+</Question>
+
+## Cvičenia
+
+### 5.1 · Pipelines (labák na konci dňa)
+
+Zadanie z dokumentu lektora:
+
+1. Vytvor nový projekt.
+2. Vytvor stage `build`, `test`, `deploy`.
+3. Pred všetkým spusti `apt update`.
+4. Použi Docker obraz `ubuntu`.
+5. V stage `build` vytvor job `compiling`, ktorý skompiluje `gcc -o ./binary/demo demo.c`.
+   - Do repozitára daj „vtipný“ program `demo.c`:
+
+     ```c title="demo.c"
+     #include <stdio.h>
+
+     int main(void) {
+         printf("Hello World\n");
+         return 0;
+     }
+     ```
+
+   - Nainštaluj balík `gcc` (`apt update; apt install -y gcc`).
+6. V stage `test` vytvor job `testing_file`, ktorý otestuje, či existuje súbor `./binary/demo`:
+
+   ```bash
+   if test -f ./binary/demo
+   then
+       exit 0
+   else
+       exit 1
+   fi
+   ```
+
+7. V stage `deploy` vytvor job `uploading`, ktorý uloží výsledky buildu do artefaktov.
+8. Vytvor job, ktorý pri akejkoľvek chybe zmaže adresár s binárkou, stage `deploy`.
+
+<p class="practises">Precvičíš: `stages`, `before_script`, `artifacts`, `when: on_failure`.</p>
+
+<Solution variant="hint">
+`gcc -o ./binary/demo` adresár `binary/` nevytvorí — treba `mkdir -p binary`. Binárku do `testing_file` dostaneš artefaktom z `compiling`. Upratovací job má `when: on_failure`.
+</Solution>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+image: ubuntu
+
+stages:
+  - build
+  - test
+  - deploy
+
+before_script:
+  - apt update
+
+compiling:
+  stage: build
+  script:
+    - apt install -y gcc
+    - mkdir -p binary
+    - gcc -o ./binary/demo demo.c
+  artifacts:
+    paths:
+      - binary/
+
+testing_file:
+  stage: test
+  script:
+    - |
+      if test -f ./binary/demo
+      then
+          exit 0
+      else
+          exit 1
+      fi
+
+uploading:
+  stage: deploy
+  script:
+    - echo "uploading ./binary/demo"
+  artifacts:
+    paths:
+      - binary/
+
+cleanup:
+  stage: deploy
+  script:
+    - rm -rf ./binary
+  when: on_failure
+```
+
+- `mkdir -p binary` — bez neho `gcc` skončí chybou, lebo výstupný adresár neexistuje (overené lokálne).
+- `testing_file` a `uploading` dostanú `binary/` automaticky ako artefakt z `compiling`. `uploading` ho znova uloží ako svoj artefakt na stiahnutie.
+- `- |` je viacriadkový príkaz v YAML. Kratšia verzia testu je `- test -f ./binary/demo` — `test` sám vráti 0 alebo 1.
+- `cleanup` beží iba pri chybe. Keď je všetko v poriadku, je *skipped*.
+
+Skript buildu a testu je odskúšaný lokálne, YAML je overený parserom. Na GitLabe pipeline spustená nebola.
+</Solution>

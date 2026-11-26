@@ -1,0 +1,31 @@
+---
+title: GitLab CI/CD
+description: Štvordňový kurz GitLab CI/CD (lektor Anton). Od SDLC, DevOps a pojmov CI/CD cez prvú pipeline a vlastný GitLab Runner až po cache, artefakty a kľúčové slová, ktoré riadia, kedy a kde sa job spustí.
+kind: overview
+sidebar:
+  order: 0
+  label: Prehľad kurzu
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+import ChapterList from '../../../components/ChapterList.astro';
+
+## Kapitoly
+
+<ChapterList course="gitlab-cicd" />
+
+## Na opakovanie
+
+<CardGrid>
+  <LinkCard title="Ťahák" description="Kostra .gitlab-ci.yml, kľúčové slová, príkazy gitlab-runner a pasce na jednej stránke." href="/devops-notes/gitlab-cicd/tahak/" />
+  <LinkCard title="Zdroje" description="Z čoho vznikla ktorá kapitola, čo je zo slajdov a opravy oproti prednáške." href="/devops-notes/gitlab-cicd/zdroje/" />
+</CardGrid>
+
+## Priebeh kurzu
+
+1. **Deň 1** — SDLC, DevOps, CI a CD, prečo GitLab. Pojmy pipeline, stage, job, runner, premenné, artefakt a cache. Účet na gitlab.com, prvá pipeline v Pipeline editore, vypnutie CI/CD a `[skip ci]`. Architektúra GitLab + Runner, inštalácia a registrácia vlastného runnera, `tags`. Pipeline pre program v C: `cache`, `artifacts`, `when`, `only`/`except`, `before_script`/`after_script`, `image` pre job, skryté joby a `include`.
+2. **Deň 2** — zatiaľ bez poznámok.
+
+:::note[Pokus: poznámky z videa]
+Tieto poznámky vznikli iba zo záznamu prednášky (prepis a snímky obrazovky). Slajdy ako súbor k dispozícii neboli, takže text zo slajdov je prepísaný zo záznamu a označený „zo slajdov“.
+:::

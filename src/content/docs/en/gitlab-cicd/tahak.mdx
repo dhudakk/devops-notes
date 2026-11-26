@@ -1,0 +1,146 @@
+---
+title: Cheat sheet
+description: A .gitlab-ci.yml skeleton, job keywords, gitlab-runner commands, where to find things in GitLab, and the traps of the GitLab CI/CD course on one page.
+kind: cheatsheet
+sidebar:
+  order: 90
+---
+
+## .gitlab-ci.yml
+
+<div class="sheet-grid">
+
+```yaml title="Skeleton" wrap
+image: ubuntu                 # global image
+
+stages:                       # execution order
+  - build
+  - test
+  - deploy
+
+before_script:                # before every job's script
+  - apt update
+after_script:                 # after every job's script
+  - echo "po skonceni jobu"
+
+compile:                      # job name
+  image: gcc                  # image for this job only
+  stage: build                # no stage → test
+  script:                     # required
+    - gcc -o calc calc.c
+  artifacts:                  # downloadable result, later stages get it
+    paths:
+      - ./calc
+```
+
+```yaml title="Job keywords" wrap
+cache:
+  paths:
+    - ./calc                  # restored before the job, saved after it
+artifacts:
+  name: cool_project_name
+  paths:
+    - public/
+tags:
+  - skolenie                  # the runner must have all the job's tags
+when: manual                  # on_success | on_failure | always | manual | delayed
+only:
+  - main                      # only on a branch (also /^iss-.*$/)
+except:
+  - main                      # everywhere except a branch
+```
+
+```yaml title="Hidden job and include" wrap
+.testing:                     # dot = the job doesn't run
+  script:
+    - bash test.sh
+
+include: '/templates/.before-script-template.yml'
+```
+
+```text title="Commit without a pipeline" wrap
+[skip ci]  or  [ci skip]   in the commit message
+git push -o ci.skip
+```
+
+</div>
+
+## GitLab Runner
+
+<div class="sheet-grid">
+
+```bash title="Install on Ubuntu (as root)" wrap
+docker run hello-world        # Docker must be running
+wget -qO - https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh | sudo bash
+sudo apt install -y gitlab-runner
+gitlab-runner --version
+```
+
+```bash title="Register and manage" wrap
+gitlab-runner register --url https://gitlab.com --token <RUNNER_TOKEN>
+#   URL: Enter · name: skolenie · executor: docker · image: busybox
+gitlab-runner verify          # connection to GitLab
+gitlab-runner status          # is the service running?
+gitlab-runner restart
+gitlab-runner run             # without a service (normal user) — keep it running
+gitlab-runner list
+```
+
+```toml title="/etc/gitlab-runner/config.toml" wrap
+concurrent = 1                # how many jobs at once
+[[runners]]
+  name = "skolenie"
+  executor = "docker"
+  [runners.docker]
+    image = "busybox"         # when a job has no image
+```
+
+</div>
+
+## Where things are in GitLab
+
+| What | Where |
+| --- | --- |
+| edit the pipeline, Visualize, Validate | *Build → Pipeline editor* |
+| pipeline runs, job log | *Build → Pipelines* → pipeline → job |
+| download an artifact | job page → *Job artifacts* → *Download* / *Browse* |
+| clear the cache | *Build → Pipelines* → *Clear runner caches* |
+| project runners, new runner | *Settings → CI/CD → Runners* → *Create project runner* |
+| a runner from another project | *Runners → Other available project runners → Assign to project* |
+| turn CI/CD off | *Settings → General → Visibility, project features, permissions → CI/CD* |
+| a new file in the repository | project page → *+* → *New file* |
+
+## Terms
+
+| Term | Meaning |
+| --- | --- |
+| pipeline | everything that happens automatically when the repository changes |
+| stage | a group of jobs; the order in `stages` = execution order |
+| job | the smallest unit of work; needs a `script` |
+| runner | a machine that executes jobs (shared/instance, project, group) |
+| executor | how the runner runs a job — `docker` on the course |
+| artifact | a job's downloadable result, passed on to later stages |
+| cache | for speed, intermediate results across jobs and pipelines, not guaranteed |
+| CI | every change is automatically built and tested |
+| CD | delivery — ready to deploy; deployment — deployed automatically |
+
+## Exam traps
+
+| Trap | Correct |
+| --- | --- |
+| a file from `compile` is in `testing` | jobs are independent — `artifacts` or `cache` |
+| jobs in one stage run one after another | they run in parallel and know nothing about each other |
+| a job without `stage` is in the first stage | it's in the `test` stage |
+| a job without `script` | `script` is required |
+| a runner with one of the job's tags takes it | the runner must have all the job's tags |
+| a runner registered without sudo runs by itself | it runs only with `gitlab-runner run` |
+| the pipeline hangs in *pending* | no online runner has the job's tags |
+| GitLab connects to the runner | the runner connects to GitLab (HTTPS 443) |
+| cache belongs to one pipeline only | it lives on into later pipelines; an artifact belongs to its job |
+| build output through the cache | properly through `artifacts`; the cache isn't guaranteed |
+| `$'\r': command not found` | Windows line endings → `dos2unix` |
+| `gcc -o ./binary/demo` creates the folder | it doesn't — `mkdir -p binary` |
+| `tags` can't be set for all jobs | `default: tags: [...]` |
+| a `when: on_failure` job always runs | only when something earlier failed, otherwise *skipped* |
+| `#` before a job name turns it off | a dot `.job:` turns off the whole job; `#` only a line |
+| the runner token in notes/the repo | it's a secret — only in `config.toml` |

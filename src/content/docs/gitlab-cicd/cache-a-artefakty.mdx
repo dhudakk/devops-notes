@@ -1,0 +1,354 @@
+---
+title: Cache a artefakty
+description: Pipeline pre kalkulačku v C (syntax, build, test, deploy), prečo test nenašiel binárku, cache a artefakty, Windows konce riadkov a dos2unix, kedy cache a kedy artefakt.
+kind: chapter
+day: 1
+sidebar:
+  order: 4
+  label: 04 · Cache a artefakty
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Joby sú **nezávislé** — súbor vytvorený v `compile` v jobe `testing` **nie je**. Bez odovzdania medzi jobmi test zlyhá.
+- **`cache: paths:`** — pred jobom sa cache obnoví (*Restoring cache*), po jobe sa vytvorí (*Creating cache*). Slúži na zrýchlenie, prežije aj do ďalších pipeline.
+- **`artifacts: paths:`** — výsledok jobu, ktorý si **stiahneš z GitLabu** (*Download*, *Browse*). Joby v ďalších stage ho dostanú automaticky.
+- Job **zlyhá**, keď skončí s návratovou hodnotou **≠ 0**. Ďalšie stage sa potom nespustia.
+- Skript skopírovaný cez Windows má konce riadkov `\r\n` a bash na ňom padá (`$'\r': command not found`). Pomôže `dos2unix`.
+</KeyPoints>
+
+## Ukážkový projekt v C
+
+Jednoduchá kalkulačka, ktorá sčíta dve čísla zo vstupu. Simuluje softvérový projekt: kód treba skontrolovať, skompilovať, otestovať a „nasadiť“. Súbory v repozitári (nový projekt, napr. `labx02`):
+
+```c title="calc.c"
+#include <stdio.h>
+
+int main(void) {
+    int a, b, c;
+    scanf("%d", &a);
+    scanf("%d", &b);
+    c = a + b;
+    printf("%d", c);
+    return 0;
+}
+```
+
+Test v Bashi pošle do kalkulačky `3`, Enter, `4`, Enter a skontroluje, či vyšlo 7. V praxi by tu bol JUnit, pytest a pod., princíp je rovnaký:
+
+```bash title="test.sh"
+VYS=$(echo -e "3\n4\n" | ./calc)
+
+if test $VYS -eq 7
+then
+    exit 0
+else
+    exit 1
+fi
+```
+
+`echo -e` spracuje `\n` ako nový riadok. Výsledok `./calc` sa uloží do `VYS`. `exit 0` = úspech, `exit 1` = chyba — a **akákoľvek nenulová návratová hodnota znamená, že job zlyhal**.
+
+## Prvá verzia pipeline
+
+Štyri stage: `syntax` (kontrola syntaxe, nemá zmysel kompilovať chybný kód), `build`, `test`, `deploy`. Obraz `ubuntu` — Docker obrazy sú minimalistické, takže `gcc` treba doinštalovať:
+
+```yaml title=".gitlab-ci.yml"
+image: ubuntu
+
+stages:
+  - syntax
+  - build
+  - test
+  - deploy
+
+check:
+  stage: syntax
+  script:
+    - apt update && apt install -y gcc
+    - gcc -fsyntax-only calc.c
+
+compile:
+  stage: build
+  script:
+    - apt update && apt install -y gcc   # znova — joby o sebe nevedia
+    - gcc -o calc calc.c
+
+testing:
+  stage: test
+  script:
+    - bash test.sh
+
+upload:
+  stage: deploy
+  script:
+    - echo "upload to server...."
+```
+
+- `gcc -fsyntax-only calc.c` — iba kontrola syntaxe, nič nevytvorí,
+- `gcc -o calc calc.c` — skompiluje do binárky `calc`.
+
+`check` a `compile` prejdú, **`testing` zlyhá**:
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/pipeline-failed.webp" alt="Graf pipeline: stage syntax s jobom check a build s jobom compile prešli, v stage test zlyhal job testing (Failed – script failure), job upload v stage deploy sa nespustil." width="980" height="100" loading="lazy" />
+  <figcaption>testing nenašiel ./calc, upload sa už nespustil. Záznam 04:12:20.</figcaption>
+</figure>
+
+`testing` beží v novom kontajneri, kde je iba naklonovaný repozitár. Binárka `calc` z jobu `compile` tam nie je. Kompiláciu by sme mohli zopakovať, ale v praxi sa projekty kompilujú aj hodiny — a v cloude za to platíš. Výsledok treba **odovzdať** ďalšiemu jobu.
+
+## cache
+
+`cache` povie GitLabu: tieto súbory alebo adresáre si po jobe ulož a v ďalšom jobe ich obnov. Dá sa nastaviť globálne alebo pre job. Na kurze pre job — v `compile` (vytvorí) aj v `testing` (použije):
+
+```yaml
+compile:
+  stage: build
+  script:
+    - apt update && apt install -y gcc
+    - gcc -o calc calc.c
+  cache:
+    paths:
+      - ./calc
+
+testing:
+  stage: test
+  script:
+    - bash test.sh
+  cache:
+    paths:
+      - ./calc
+```
+
+`cache` musí obsahovať kľúč `paths:` so zoznamom. Pri zlom odsadení editor hlási *This GitLab CI configuration is invalid: jobs:compile:cache config should be a hash*.
+
+V logu `testing` je potom vidieť obe fázy:
+
+```text
+Restoring cache
+...
+$ bash test.sh
+Saving cache for successful job
+Creating cache default-protected...
+./calc: found 1 matching artifact files and directories
+Created cache
+Job succeeded
+```
+
+Pred spustením jobu sa cache **obnoví**, ak existuje. Ak neexistuje, job pokračuje. Na konci jobu sa cache **vytvorí** z `paths` — jednotlivé súbory aj celé adresáre.
+
+Zo slajdov: cache zrýchľuje build — ukladá súbory a adresáre **medzi jobmi a medzi rôznymi behmi pipeline**:
+
+```yaml
+build:
+  cache:
+    paths:
+      - binaries/*.apk
+      - .config
+```
+
+## Windows konce riadkov a dos2unix
+
+Lektorovi test prešiel hneď, študentom na Windows `testing` skončil s **exit kódom 2**. Pri kopírovaní cez Windows sa do súboru dostanú neviditeľné znaky `\r` (konce riadkov `\r\n`) a bash im nerozumie:
+
+```text
+test.sh: line 2: $'\r': command not found
+test.sh: line 9: syntax error: unexpected end of file
+```
+
+Rýchla oprava v pipeline — nainštalovať `dos2unix` a skript previesť pred spustením:
+
+```yaml
+testing:
+  stage: test
+  script:
+    - apt update && apt install -y dos2unix
+    - dos2unix -O test.sh | bash
+  cache:
+    paths:
+      - ./calc
+```
+
+`-O` (veľké O, `--to-stdout`) zapíše prevedený súbor na štandardný výstup a `| bash` ho rovno spustí. Súbor v repozitári sa nezmení.
+
+:::tip[Natrvalo (mimo prednášky)]
+Lepšie je mať v repozitári rovno konce riadkov LF — napr. v editore (VS Code: *CRLF → LF* v stavovom riadku) alebo cez `.gitattributes` s riadkom `*.sh text eol=lf`.
+:::
+
+## artifacts
+
+Artefakty sú ďalší spôsob, ako dostať výsledok z jobu. Odporúča sa, keď sa k výsledku chceš **reálne dostať** — stiahnuť si zbuildovaný program a vyskúšať ho u seba. Syntax je ako pri cache:
+
+```yaml
+testing:
+  stage: test
+  script:
+    - apt update && apt install -y dos2unix
+    - dos2unix -O test.sh | bash
+  cache:
+    paths:
+      - ./calc
+  artifacts:
+    paths:
+      - ./calc
+```
+
+Na stránke jobu `testing` je v pravom paneli sekcia **Job artifacts** s tlačidlami **Keep**, **Download** a **Browse**. *Download* stiahne `artifacts.zip` a v ňom je `calc`. Job `compile` má iba cache — artefakt v ňom nie je.
+
+V logu jobu pribudne:
+
+```text
+Uploading artifacts for successful job
+Uploading artifacts...
+./calc: found 1 matching artifact files and directories
+Uploading artifacts as "archive" to coordinator... 201 Created
+```
+
+Zo slajdov — `artifacts` definuje súbory a adresáre, ktoré sa pripoja k jobu po úspechu. `name` pomenuje archív:
+
+```yaml
+package:
+  artifacts:
+    name: cool_project_name
+    paths:
+      - public/
+      - tests/*.html
+```
+
+## Cache, alebo artefakt?
+
+| | cache | artifacts |
+| --- | --- | --- |
+| na čo | zrýchlenie — závislosti, medzivýsledky | výsledok jobu (binárka, report) |
+| stiahnuť z GitLabu | nie | áno — *Download*, *Browse* |
+| ďalšie stage tej istej pipeline | ak sa obnoví | dostanú ho automaticky |
+| ďalšie pipeline | áno, kým ho niekto nezmaže | nie, patrí k jobu; po čase expiruje |
+| zaručené | nie — „best effort“ | áno |
+
+Lektor na kurze odovzdával binárku cez cache. Podľa dokumentácie GitLabu sa výsledky buildu medzi stage odovzdávajú **artefaktmi** — cache nemusí byť k dispozícii (napr. na inom runneri). Pozri [cvičenie 4.2](#42--iba-artefakty).
+
+Keď sa pipeline správa divne kvôli starej cache, v *Build → Pipelines* je tlačidlo **Clear runner caches** — „Mr. Proper“.
+
+## Otázky z kurzu
+
+- **Kto spustil job?** Pipeline má svoje ID a autora (*Created by*). Každý job má vlastné ID — na stránke jobu je hore *Started … by* s menom toho, kto ho spustil (aj pri ručnom jobe).
+- **Pipeline editor upravuje iba `.gitlab-ci.yml`?** Áno. Ostatné súbory sa pridávajú cez *Code → Repository → + → New file* alebo Git.
+- **Verziovanie:** keď sa pipeline pokazí, história `.gitlab-ci.yml` je v Gite — *Code → Commits*, *Compare revisions*.
+
+## Otestuj sa
+
+<Question q="Prečo job `testing` nenašiel `./calc`, hoci `compile` prešiel?">
+Každý job beží v novom kontajneri s čistým klonom repozitára. Súbory z iného jobu tam nie sú, ak ich neodovzdáš cez cache alebo artefakty.
+</Question>
+
+<Question q="Kedy sa cache obnovuje a kedy vytvára?">
+Obnovuje sa pred spustením skriptu jobu (ak existuje), vytvára sa na konci jobu zo zoznamu `paths`.
+</Question>
+
+<Question q="Aký je hlavný rozdiel medzi cache a artefaktom?">
+Artefakt je výsledok jobu, ktorý si stiahneš z GitLabu a ktorý ďalšie stage dostanú automaticky. Cache slúži na zrýchlenie (závislosti), nie je zaručená a prežíva medzi pipeline.
+</Question>
+
+<Question q="Kedy GitLab považuje job za zlyhaný?">
+Keď príkaz v `script` skončí s nenulovou návratovou hodnotou.
+</Question>
+
+<Question q="Test skončil chybou `$'\r': command not found`. Čo sa stalo a ako to opravíš?">
+Súbor má Windows konce riadkov (`\r\n`). V pipeline `dos2unix -O test.sh | bash`, natrvalo uložiť súbor s LF.
+</Question>
+
+<Question q="Čo robí `gcc -fsyntax-only`?">
+Iba skontroluje syntax zdrojového kódu, nič neskompiluje ani nevytvorí.
+</Question>
+
+<Question q="Prečo je `apt install -y gcc` v jobe `check` aj v `compile`?">
+Joby sú nezávislé a každý beží v novom kontajneri z obrazu `ubuntu`, kde `gcc` nie je.
+</Question>
+
+## Cvičenia
+
+### 4.1 · Kalkulačka
+
+Vytvor projekt s `calc.c` a `test.sh` a pipeline so stage `syntax`, `build`, `test`, `deploy` tak, aby `testing` prešiel a binárka `calc` sa dala stiahnuť z jobu `testing`.
+
+<p class="practises">Precvičíš: `stages`, `cache`, `artifacts`, `dos2unix`.</p>
+
+<Solution variant="hint">
+`compile` aj `testing` potrebujú `cache` s `./calc`, `testing` navyše `artifacts`. Ak test padá s exit kódom 2, pozri konce riadkov.
+</Solution>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+image: ubuntu
+
+stages:
+  - syntax
+  - build
+  - test
+  - deploy
+
+check:
+  stage: syntax
+  script:
+    - apt update && apt install -y gcc
+    - gcc -fsyntax-only calc.c
+
+compile:
+  stage: build
+  script:
+    - apt update && apt install -y gcc
+    - gcc -o calc calc.c
+  cache:
+    paths:
+      - ./calc
+
+testing:
+  stage: test
+  script:
+    - apt update && apt install -y dos2unix
+    - dos2unix -O test.sh | bash
+  cache:
+    paths:
+      - ./calc
+  artifacts:
+    paths:
+      - ./calc
+
+upload:
+  stage: deploy
+  script:
+    - echo "upload to server...."
+```
+
+Toto je stav z kurzu. `calc.c` a `test.sh` sú odskúšané lokálne (gcc): test vráti 0, verzia s `\r\n` skončí s kódom 2 ako na kurze.
+</Solution>
+
+### 4.2 · Iba artefakty
+
+Uprav pipeline z 4.1 tak, aby binárku do `testing` neodovzdávala cache, ale artefakt z `compile`.
+
+<p class="practises">Precvičíš: `artifacts`, odovzdávanie medzi stage.</p>
+
+<Solution>
+```yaml
+compile:
+  stage: build
+  script:
+    - apt update && apt install -y gcc
+    - gcc -o calc calc.c
+  artifacts:
+    paths:
+      - ./calc
+
+testing:
+  stage: test
+  script:
+    - apt update && apt install -y dos2unix
+    - dos2unix -O test.sh | bash
+```
+
+Joby v neskorších stage si artefakty z predchádzajúcich stage stiahnu automaticky, `testing` teda `./calc` má. Binárka je navyše na stiahnutie v jobe `compile`.
+</Solution>

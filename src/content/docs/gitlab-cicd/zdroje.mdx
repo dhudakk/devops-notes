@@ -1,0 +1,52 @@
+---
+title: Zdroje
+description: Z čoho vznikla ktorá kapitola kurzu GitLab CI/CD, čo je zo slajdov, čo v poznámkach chýba a opravy oproti prednáške.
+kind: sources
+sidebar:
+  order: 99
+---
+
+Kurz **GitLab CI/CD** (štyri dni) vedie Anton. Poznámky k 1. dňu vznikli **iba zo záznamu** — z prepisu zvuku a zo snímok obrazovky. Slajdy ani dokument s labákmi ako súbor k dispozícii neboli. Kód, ktorý lektor písal na obrazovke, je prepísaný zo záznamu. Text, ktorý bol iba na slajdoch a lektor ho nepovedal, je označený „zo slajdov“.
+
+:::note[Čo v poznámkach zámerne chýba]
+Token runnera (`glrt-…`) bol na obrazovke niekoľkokrát — v poznámkach je `<RUNNER_TOKEN>`. Mená a tváre účastníkov z videohovoru, adresy laboratórnych strojov, URL projektov s menom lektora a obrazovky zdieľané účastníkmi v poznámkach nie sú. Snímky sú orezané iba na obsah slajdu alebo grafu.
+:::
+
+:::caution[Pipeline neboli spustené]
+Pri písaní poznámok nebol k dispozícii GitLab Runner ani Docker. Pipeline sú prepísané zo záznamu, kde na kurze prešli. `calc.c`, `test.sh` a skripty labáku 5.1 sú odskúšané lokálne s gcc a bashom, YAML je overený parserom.
+:::
+
+## Materiály
+
+| Materiál | Obsah |
+| --- | --- |
+| záznam 1. dňa (5 h 50 min) | prepis zvuku (Soniox), snímky obrazovky |
+| slajdy *GitLab CI/CD* (Google Slides, iba vo videu) | úvod CI/CD, definície, config, architektúra, runnery, using pipelines |
+| zdieľaný dokument s kódom | `calc.c`, `test.sh`, stavy pipeline počas dňa |
+| zadanie *Pipelines* | záverečný labák ([cvičenie 5.1](/devops-notes/gitlab-cicd/riadenie-jobov/#51--pipelines-labák-na-konci-dňa)) |
+| [GitLab CI/CD ↗](https://docs.gitlab.com/ee/ci/), [CI/CD YAML syntax reference ↗](https://docs.gitlab.com/ee/ci/yaml/) | dokumentácia, na ktorú lektor odkazoval |
+| [Install GitLab Runner manually ↗](https://docs.gitlab.com/runner/install/linux-manually.html), [lindevs: Install GitLab Runner on Ubuntu ↗](https://lindevs.com/install-gitlab-runner-on-ubuntu/) | návody na inštaláciu runnera z poznámok k slajdom |
+
+## Z čoho je ktorá kapitola
+
+| Kapitola | Zdroj |
+| --- | --- |
+| [01 · CI/CD a DevOps](/devops-notes/gitlab-cicd/ci-cd-a-devops/) | záznam 00:00–00:20 (SDLC, DevOps, CI, CD, princípy, prečo GitLab); slajdy *SDLC*, *CI/CD workflow*, *Principles*, *Features* |
+| [02 · Prvá pipeline](/devops-notes/gitlab-cicd/prva-pipeline/) | záznam 00:20–00:45 (účet, pojmy), 01:02–01:34 (Pipeline editor, beh, skip, labák Hello World); slajdy *Definitions*, *Lab* |
+| [03 · Runnery](/devops-notes/gitlab-cicd/runnery/) | záznam 01:34–02:29 a 03:50–03:56 (architektúra, inštalácia, registrácia, tags, `config.toml`); slajdy *Architecture*, *GitLab Runner*, *Types of Runners*, *Demo* |
+| [04 · Cache a artefakty](/devops-notes/gitlab-cicd/cache-a-artefakty/) | záznam 03:56–04:35 (kalkulačka v C, cache, `dos2unix`, artefakty, otázky); slajdy *Sample*, *cache*, *artifacts* |
+| [05 · Riadenie jobov](/devops-notes/gitlab-cicd/riadenie-jobov/) | záznam 04:35–04:56 (`tags`, `when`, `only`/`except`, `before_script`, `image`, skryté joby, `include`), 05:15 (labák *Pipelines*); slajdy *when*, *only and except*, *Syntax*, *Hide jobs*, *Include* |
+
+Snímky zo slajdov sú označené „zo slajdov“, grafy pipeline sú z GitLabu na zázname. Pri každej je čas v zázname.
+
+## Opravy
+
+Oproti prednáške, podľa dokumentácie GitLabu:
+
+- **Predvolená stage** — job bez `stage` je v stage `test` (lektor si nebol istý, či `test` alebo `default`).
+- **Tagy pre všetky joby** — lektor povedal, že sa dajú iba pri každom jobe zvlášť (`tags` na najvyššej úrovni GitLab neprijal). Spoločné tagy sa nastavia cez `default:` → `tags:`.
+- **Cache medzi pipeline** — na otázku z kurzu zaznelo, že cache aj artefakt platia iba pre jednu pipeline. Cache **prežíva aj do ďalších pipeline** (tak to uvádza aj slajd *cache*); preto existuje *Clear runner caches*. Artefakty patria k jobu a ďalšie stage tej istej pipeline ich dostanú automaticky.
+- **Odovzdanie binárky medzi stage** — na kurze cez `cache`. Dokumentácia odporúča na výsledky buildu `artifacts`, cache je iba „best effort“ (na inom runneri nemusí byť). Pozri [cvičenie 4.2](/devops-notes/gitlab-cicd/cache-a-artefakty/#42--iba-artefakty).
+- **`only`/`except`** — nie iba názvy vetiev, ale aj tagy a ďalšie podmienky. Dnes ich nahrádza `rules`.
+- **`when: delayed`** potrebuje `start_in` (na slajde nie je).
+- **Continuous delivery vs. deployment** — lektor CD opísal všeobecne ako nasadzovanie. Rozdiel (ručné vs. automatické nasadenie do produkcie) je zo slajdu *What is CD vs CD?*.

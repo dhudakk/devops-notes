@@ -1,0 +1,384 @@
+---
+title: Controlling jobs
+description: The keywords when (manual, on_failure…), only and except, before_script and after_script, an image for one job, hidden jobs with a dot, and including templates. The end-of-day lab.
+kind: chapter
+day: 1
+sidebar:
+  order: 5
+  label: 05 · Controlling jobs
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- **`when`** — when a job runs: `on_success` (default), `on_failure`, `always`, `manual`, `delayed`.
+- **`only` / `except`** — a job only on chosen branches / on all but them (a name or a regular expression).
+- Top-level **`before_script` / `after_script`** run before / after the script of **every** job.
+- **`image`** can be set globally and **per job** — a ready-made image (`gcc`) saves the install and speeds the pipeline up.
+- Turn a job off with a **dot** before its name (`.testing:`). Pull shared parts in from another file with **`include`**.
+</KeyPoints>
+
+## tags
+
+`tags` decides which runner a job runs on — see the [Runners](/devops-notes/en/gitlab-cicd/runnery/#tags--sending-a-job-to-my-runner) chapter. From the slides: a job runs only on runners that have the same tags.
+
+## when
+
+`when` says **when** a job runs (from the slides):
+
+| Value | The job runs |
+| --- | --- |
+| `on_success` | **default** — when all jobs of the earlier stages passed |
+| `on_failure` | only when **at least one** earlier job failed |
+| `always` | always, on success and on failure |
+| `manual` | only **by hand** — with the ▶ button in GitLab |
+| `delayed` | after a delay (the length is set by `start_in`, e.g. `start_in: 30 minutes`) |
+
+On the course: `upload` "to the server" is started by hand, and `clean` tidies up only when something failed:
+
+```yaml
+upload:
+  stage: deploy
+  script:
+    - echo "upload to server...."
+  when: manual
+
+clean:
+  stage: deploy
+  script:
+    - echo "mazem vsetko"     # "deleting everything"
+  when: on_failure
+```
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/pipeline-manual.webp" alt="Pipeline graph: check, compile, and testing passed. In the deploy stage the clean job is skipped and the upload job passed; it has a button for starting it by hand." width="980" height="114" loading="lazy" />
+  <figcaption>clean is skipped (nothing failed), upload was started by hand with ▶. Recording 04:40:44.</figcaption>
+</figure>
+
+A pipeline where every job succeeded skips `clean` (*skipped*). `upload` waits for a click and only then runs.
+
+## only and except
+
+`only` and `except` tie a job to the **branch** the pipeline runs on. The value is a name or a regular expression:
+
+```yaml
+upload:
+  stage: deploy
+  script:
+    - echo "upload to server...."
+  when: manual
+  only:
+    - main          # only on the main branch
+
+clean:
+  stage: deploy
+  script:
+    - echo "mazem vsetko"
+  when: on_failure
+  except:
+    - main          # everywhere except main
+```
+
+From the slides — a regular expression goes between slashes:
+
+```yaml
+job:
+  only:
+    - /^iss-.*$/    # branches starting with iss-
+    - main
+  except:
+    - master
+```
+
+:::note[Beyond the lecture]
+In the documentation, `only`/`except` are now replaced by `rules` (e.g. `rules: - if: $CI_COMMIT_BRANCH == "main"`). The old keywords still work.
+:::
+
+## before_script and after_script
+
+`apt update` keeps repeating in the pipeline. A top-level `before_script` runs **before every job's script**, `after_script` **after** it:
+
+```yaml
+before_script:
+  - apt update
+
+after_script:
+  - echo "po skonceni jobu"     # "after the job"
+
+check:
+  stage: syntax
+  script:
+    - apt install -y gcc
+    - gcc -fsyntax-only calc.c
+```
+
+Every job's log then shows `$ apt update` first and the job's own commands after it.
+
+## An image for one job
+
+The whole pipeline runs on `ubuntu`, which isn't small, and installing `gcc` in every job takes time. It's faster to use a **ready-made image** — `gcc` straight away for the jobs that compile, and the install disappears:
+
+```yaml
+check:
+  image: gcc
+  stage: syntax
+  script:
+    - gcc -fsyntax-only calc.c
+
+compile:
+  image: gcc
+  stage: build
+  script:
+    - gcc -o calc calc.c
+  cache:
+    paths:
+      - ./calc
+```
+
+Watch out for a shared `before_script`: when jobs use different images, you don't know what each one is built from (whether it has `apt`). So the instructor deleted the global `before_script` and put `apt update` back only into the job that needs it (`testing` on `ubuntu`).
+
+You can use **any image from Docker Hub** — GitLab has no list of its own. It depends on the runner's Docker setup (Podman, for example, could use a different registry).
+
+## A hidden job
+
+You turn off a single line with a `#` comment. To turn off a whole job, put a **dot before its name** — GitLab won't run it and it doesn't show in *Visualize*:
+
+```yaml
+.testing:          # hidden job — doesn't run
+  stage: test
+  script:
+    - bash test.sh
+```
+
+Handy when a job is unfinished or untested. From the slides — two options:
+
+```yaml
+#hidden_job:
+#  script:
+#    - run test
+
+.hidden_job:
+  script:
+    - run test
+```
+
+## include
+
+Tested parts of a pipeline can go into a **template** in a separate file — so nobody meddles with them — and be pulled in with `include`. The rest of the pipeline is then yours. An example from the slides:
+
+```yaml title="templates/.before-script-template.yml"
+default:
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq sqlite3 libsqlite3-dev nodejs
+    - gem install bundler --no-document
+    - bundle install --jobs $(nproc) "${FLAGS[@]}"
+```
+
+```yaml title=".gitlab-ci.yml"
+include: '/templates/.before-script-template.yml'
+
+rspec1:
+  script:
+    - bundle exec rspec
+
+rspec2:
+  script:
+    - bundle exec rspec
+```
+
+*Pipeline editor → Full configuration* shows the resulting configuration after `include`. More in the [include documentation ↗](https://docs.gitlab.com/ee/ci/yaml/#include).
+
+## The pipeline at the end of the day
+
+The calculator pipeline after all the changes:
+
+```yaml title=".gitlab-ci.yml"
+image: ubuntu
+
+stages:
+  - syntax
+  - build
+  - test
+  - deploy
+
+after_script:
+  - echo "po skonceni jobu"
+
+check:
+  image: gcc
+  stage: syntax
+  script:
+    - gcc -fsyntax-only calc.c
+
+compile:
+  image: gcc
+  stage: build
+  script:
+    - gcc -o calc calc.c
+  cache:
+    paths:
+      - ./calc
+
+testing:
+  stage: test
+  script:
+    - apt update && apt install -y dos2unix
+    - dos2unix -O test.sh | bash
+  cache:
+    paths:
+      - ./calc
+  artifacts:
+    paths:
+      - ./calc
+
+upload:
+  stage: deploy
+  script:
+    - echo "upload to server...."
+  when: manual
+  only:
+    - main
+
+clean:
+  stage: deploy
+  script:
+    - echo "mazem vsetko"
+  when: on_failure
+  except:
+    - main
+```
+
+## Test yourself
+
+<Question q="What is the default value of `when`?">
+`on_success` — the job runs when all jobs of the earlier stages passed.
+</Question>
+
+<Question q="The pipeline passed without errors. What happens to a `when: on_failure` job?">
+It's skipped (status skipped).
+</Question>
+
+<Question q="How do you start a `when: manual` job?">
+With the ▶ (play) button in the pipeline graph or the job list.
+</Question>
+
+<Question q="What does `except: - main` do?">
+The job is created on every branch except `main`.
+</Question>
+
+<Question q="When does a top-level `before_script` run?">
+Before the script of every job.
+</Question>
+
+<Question q="Why is a job with `image: gcc` faster than one on `ubuntu` with `apt install gcc`?">
+The `gcc` image already contains the compiler, so updating the package lists and installing go away.
+</Question>
+
+<Question q="How do you temporarily turn off a whole job without deleting it?">
+With a dot before its name: `.testing:`. A hidden job doesn't run.
+</Question>
+
+<Question q="What is `include` for?">
+It pulls configuration from another file (a template), e.g. a shared `before_script`, into `.gitlab-ci.yml`.
+</Question>
+
+## Exercises
+
+### 5.1 · Pipelines (end-of-day lab)
+
+The task from the instructor's document:
+
+1. Create a new project.
+2. Create the stages `build`, `test`, `deploy`.
+3. Before anything, run `apt update`.
+4. Use the Docker image `ubuntu`.
+5. In the `build` stage, create a job `compiling` that compiles `gcc -o ./binary/demo demo.c`.
+   - Put a "funny" `demo.c` program in the repository:
+
+     ```c title="demo.c"
+     #include <stdio.h>
+
+     int main(void) {
+         printf("Hello World\n");
+         return 0;
+     }
+     ```
+
+   - Install the `gcc` package (`apt update; apt install -y gcc`).
+6. In the `test` stage, create a job `testing_file` that tests whether the file `./binary/demo` exists:
+
+   ```bash
+   if test -f ./binary/demo
+   then
+       exit 0
+   else
+       exit 1
+   fi
+   ```
+
+7. In the `deploy` stage, create a job `uploading` that saves the build results into artifacts.
+8. Create a job that deletes the binary folder on any error, stage `deploy`.
+
+<p class="practises">Practises: `stages`, `before_script`, `artifacts`, `when: on_failure`.</p>
+
+<Solution variant="hint">
+`gcc -o ./binary/demo` doesn't create the `binary/` folder — you need `mkdir -p binary`. The binary reaches `testing_file` as an artifact from `compiling`. The clean-up job has `when: on_failure`.
+</Solution>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+image: ubuntu
+
+stages:
+  - build
+  - test
+  - deploy
+
+before_script:
+  - apt update
+
+compiling:
+  stage: build
+  script:
+    - apt install -y gcc
+    - mkdir -p binary
+    - gcc -o ./binary/demo demo.c
+  artifacts:
+    paths:
+      - binary/
+
+testing_file:
+  stage: test
+  script:
+    - |
+      if test -f ./binary/demo
+      then
+          exit 0
+      else
+          exit 1
+      fi
+
+uploading:
+  stage: deploy
+  script:
+    - echo "uploading ./binary/demo"
+  artifacts:
+    paths:
+      - binary/
+
+cleanup:
+  stage: deploy
+  script:
+    - rm -rf ./binary
+  when: on_failure
+```
+
+- `mkdir -p binary` — without it `gcc` fails because the output folder doesn't exist (checked locally).
+- `testing_file` and `uploading` get `binary/` automatically as an artifact from `compiling`. `uploading` stores it again as its own downloadable artifact.
+- `- |` is a multi-line command in YAML. A shorter test is `- test -f ./binary/demo` — `test` itself returns 0 or 1.
+- `cleanup` runs only on an error. When everything is fine, it's *skipped*.
+
+The build and test scripts were tested locally and the YAML was checked with a parser. The pipeline wasn't run on GitLab.
+</Solution>

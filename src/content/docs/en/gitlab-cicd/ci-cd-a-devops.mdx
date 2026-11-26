@@ -1,0 +1,143 @@
+---
+title: CI/CD and DevOps
+description: The software development life cycle (SDLC) as a pipeline, DevOps as development plus operations, continuous integration, delivery, and deployment, CI/CD principles, and why GitLab.
+kind: chapter
+day: 1
+sidebar:
+  order: 1
+  label: 01 · CI/CD and DevOps
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- **SDLC** (*software development life cycle*) — planning, analysis, design, development, testing, deployment. Development, testing, and deployment are now **automated** and form a **pipeline**.
+- **DevOps** brings together the **development team** (codes, builds, tests) and the **operations team** (deploys, manages, monitors).
+- **CI** (*continuous integration*) — every change in the repository is **automatically built and tested**. A bug is found within the hour, not a month later.
+- **CD** — *continuous delivery*: every change is ready to deploy, and goes to production after a manual approval. *Continuous deployment*: it goes to production automatically.
+- The pipeline is described in a file in the repository, so it is **versioned** together with the code.
+</KeyPoints>
+
+## The SDLC as a pipeline
+
+A solution's life cycle can be split into six phases: **planning** (what we want to automate), **analysis** (describing the workflow), **design** (architects turn it into, say, UML), **development** (from the design to a concrete technology and code), **testing** (checking that "1 + 1 makes 2", feedback from the customer), and **deployment** (from staging to production).
+
+The top three — development, testing, deployment — are automated as much as possible today, "because yesterday was already too late". Drawn as a tube, this is a **pipeline**: source in a repository → build → tests → deployment.
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/sdlc.webp" alt="A tube with four parts: Source, Build, Testing, Deployment. Under each, tools: Source — Git, SVN, AWS CodeCommit; Build — Maven, Gradle, AWS CodeBuild, Jenkins, JFrog Artifactory; Testing — JUnit, Selenium, RSpec, Appium; Deployment — AWS CodeDeploy, Ansible, Chef, Elastic Beanstalk." width="864" height="392" loading="lazy" />
+  <figcaption>The SDLC as a pipeline and tools for each part. From the slides, recording 00:05:00.</figcaption>
+</figure>
+
+- **Source** — a central repository, today most often Git (also SVN, AWS CodeCommit).
+- **Build** — turns code into a result, e.g. Maven, Gradle, Jenkins, AWS CodeBuild. Docker works too.
+- **Testing** — every technology has its testing framework (JUnit, Selenium…). We try to keep the human factor to a minimum.
+- **Deployment** — Ansible, Chef, Elastic Beanstalk, AWS CodeDeploy.
+
+## DevOps
+
+DevOps brings together two groups of people:
+
+- **Dev** — the development team: codes, builds, tests,
+- **Ops** — the operations team: deploys, manages, monitors.
+
+A DevOps engineer knows both areas and can make the steps that should happen automatically work in a given technology quickly and efficiently.
+
+## CI — continuous integration
+
+Several people work on a project and each contributes to a shared repository (`commit`, `push`). **Continuous integration** means that **every change in the repository is automatically built and tested**.
+
+Why:
+
+- **bugs are found right away** — the developer gets feedback while they still remember what they changed an hour ago. When code is merged once a month, you end up asking "who changed what, and when" and hunting for the regression,
+- **fewer integration problems** — small changes are easier to merge,
+- the team works **more efficiently**.
+
+## CD — delivery and deployment
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/cicd-workflow.webp" alt="Diagram: code and a commit enter the CI pipeline (build, unit tests, integration tests), which continues into the CD pipeline (review, staging, production)." width="906" height="348" loading="lazy" />
+  <figcaption>The CI pipeline (build and tests) followed by the CD pipeline (review, staging, production). From the slides, recording 00:13:57.</figcaption>
+</figure>
+
+**CD** follows CI. A pipeline's result is something deployable — an installer, an `.exe`, a JAR, a Docker image. CD has two meanings (from the slides):
+
+| | What happens after the tests pass |
+| --- | --- |
+| **Continuous delivery** | the change goes to staging automatically and is **ready** for production; a person sends it to production with a click |
+| **Continuous deployment** | the change goes **all the way to production automatically** |
+
+When you deploy often and automatically, deploying becomes **boring** — once the pipeline passes, you know everything is 99% fine. A release once a month is a completely different kind of stress.
+
+## CI/CD principles
+
+From the slides; the instructor went through them briefly:
+
+- a repeatable, **reliable** process — it runs on every commit,
+- automate almost everything,
+- keep everything in **version control** — code and pipeline,
+- deal with problems sooner, not later,
+- *done means released* — done means deployable,
+- everyone is responsible for quality and the result,
+- continuous improvement.
+
+## Why GitLab
+
+There are many tools — GitLab, GitHub, Gitea… All of them sit on a Git repository and add features on top. The idea is very similar in all of them. GitLab (from the slides):
+
+- **open source** — the Community Edition and the paid Enterprise Edition, directly on top of Git,
+- **multi-platform and multi-language** — builds on Linux, Windows, macOS, in any language,
+- **parallel builds** — jobs run at the same time on several machines,
+- **flexible, versioned pipelines** — the configuration is a `.gitlab-ci.yml` file in the repository,
+- **autoscaling** — runners can be added and removed (e.g. in AWS),
+- **artifacts, Docker, a container registry** — build results, your own images,
+- **environments** — where each version is deployed.
+
+The course goal: automate the SDLC on top of a Git repository — build, tests, deployment. The Git command line is for understanding; in practice you use a layer like GitLab that works with Git for you.
+
+## Test yourself
+
+<Question q="Which SDLC phases are automated today, and what is that called?">
+Development (build), testing, and deployment. Drawn one after another, they form a pipeline.
+</Question>
+
+<Question q="What exactly does continuous integration mean?">
+Every change in the shared repository (every push) is automatically built and tested.
+</Question>
+
+<Question q="Why is it better to integrate often than once a month?">
+A bug is found right after the change, while the author still knows what they changed. When merging rarely, it's hard to find who caused a regression and when, and integration problems pile up.
+</Question>
+
+<Question q="What is the difference between continuous delivery and continuous deployment?">
+With delivery the change is automatically ready to deploy (e.g. on staging), and a person sends it to production. With deployment it goes to production automatically.
+</Question>
+
+<Question q="What do Dev and Ops stand for in DevOps?">
+Dev is the development team (codes, builds, tests), Ops the operations team (deploys, manages, monitors).
+</Question>
+
+<Question q="Why is it an advantage that the pipeline is a file in the repository?">
+It is versioned together with the code — you can see its history and differences and go back to a working version.
+</Question>
+
+## Exercises
+
+### 1.1 · Your project's pipeline
+
+Pick a project you work on (or make up a simple web application). Write what each part of the pipeline would do: source, build, test, deploy. Which steps would be CI and which CD? Would it be delivery or deployment?
+
+<p class="practises">Practises: `SDLC`, `CI`, `CD`.</p>
+
+<Solution>
+An example for a Python web application:
+
+- **source** — a Git repository in GitLab, branch `main`,
+- **build** — `pip install`, packaging into a Docker image,
+- **test** — unit tests (`pytest`), a linter,
+- **deploy** — deploying the image to staging, then to production.
+
+Build and tests are **CI**, deployment is **CD**. If a person sends it to production with a button, it's continuous **delivery**; if everything happens by itself, continuous **deployment**.
+</Solution>

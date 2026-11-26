@@ -1,0 +1,266 @@
+---
+title: Runnery
+description: Architektúra GitLab a GitLab Runner, zdieľané, projektové a skupinové runnery, inštalácia gitlab-runner na Ubuntu, registrácia s Docker executorom, tags v jobe a config.toml.
+kind: chapter
+day: 1
+sidebar:
+  order: 3
+  label: 03 · Runnery
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **GitLab** spravuje projekty a pipeline, **GitLab Runner** vykonáva joby. Na beh pipeline treba aspoň jeden GitLab a jeden runner.
+- Runner sa **sám pripája** na GitLab cez **HTTPS (443)** — môže byť za NAT-om alebo firewallom.
+- Typy: **zdieľaný** (*shared/instance*, pre všetkých), **projektový** (*specific/project*), **skupinový** (*group*).
+- Vlastný runner: *Settings → CI/CD → Runners → Create project runner*, potom na stroji `gitlab-runner register` (executor `docker`). Ako **root** beží ako služba, ako bežný používateľ iba kým beží `gitlab-runner run`.
+- Job pošleš na svoj runner cez **`tags`**. Runner musí mať **všetky** tagy jobu.
+</KeyPoints>
+
+## Architektúra
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/architecture.webp" alt="GitLab server (1 proces GitLabu) prepojený s runner serverom a s laptopom, na každom 0 až n procesov runnera." width="482" height="314" loading="lazy" />
+  <figcaption>Jeden GitLab server, runnery na serveroch aj na laptope. Zo slajdov, záznam 01:36:33.</figcaption>
+</figure>
+
+- **GitLab** — webová aplikácia s API, stav drží v databáze. Spravuje projekty a buildy, má používateľské rozhranie. GitLab CI/CD je jeho súčasť.
+- **GitLab Runner** — samostatná aplikácia, ktorá spracúva joby. Dá sa nasadiť zvlášť a s GitLabom komunikuje cez API.
+
+Čo sa deje pri commite: GitLab zaregistruje zmenu v repozitári, podľa interných metrík **vyberie voľný runner**, ten spustí kontajner z `image`, **naklonuje doň repozitár** a vykoná `script` jobu. Dva joby v jednej stage môžu dostať dva rôzne runnery a bežať súčasne — jeden skončí skôr ako druhý. Ďalšia stage začne, až keď prejdú **všetky** joby predchádzajúcej.
+
+Na stránke jobu je vidieť, na čom bežal — v pravom paneli pri *Runner*. Zdieľané runnery gitlab.com bežia v Kubernetes, napr. `k8s.saas-linux-small-amd64.runners-manager.gitlab.com/default`.
+
+Runnery projektu sú v *Settings → CI/CD → Runners* — záložky *Assigned project runners*, *Other available project runners*, *Group* a *Instance*. **Instance** sú zdieľané runnery, ktoré dáva k dispozícii GitLab (alebo admin firemného GitLabu pri inštalácii).
+
+## Prečo vlastný runner
+
+- **bezpečnosť** — nechceš, aby build bežal na zdieľanej infraštruktúre, ktorú nemáš pod kontrolou,
+- **platforma alebo hardvér** — medzi zdieľanými nie je to, čo potrebuješ (napr. Apple ARM), alebo špeciálny hardvér nevieš prenajať,
+- **cena a rýchlosť** — na vlastnom stroji neminieš kredity a môže to byť rýchlejšie.
+
+Runner je napísaný v **Go** a beží na Linuxe, macOS, Windows aj FreeBSD. Zo slajdov — runner vie:
+
+- spúšťať **viac jobov naraz**, používať viac tokenov k viacerým serverom, obmedziť počet súbežných jobov,
+- spúšťať joby **lokálne** (shell), v **Docker kontajneroch**, v Dockeri cez SSH, v Dockeri s autoscalingom v cloude, alebo na vzdialenom SSH serveri.
+
+Na kurze sa používa **Docker executor** — každý job v čistom kontajneri.
+
+## Komunikácia cez HTTPS
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/runner-https.webp" alt="GitLab runner posiela HTTPS spojenie cez firewall (povolený trafik) do GitLabu, kde je GitLab CI." width="526" height="354" loading="lazy" />
+  <figcaption>Spojenie otvára runner smerom ku GitLabu. Zo slajdov, záznam 01:42:16.</figcaption>
+</figure>
+
+Runner komunikuje s GitLabom cez **HTTPS, port 443**. Spojenie **nadväzuje runner**, nie GitLab — runner sa „ozve“ a pýta sa na prácu. Preto môže byť doma za NAT-om alebo za firewallom; stačí, aby sa dostal ku GitLabu (verejný GitLab cez internet, firemný v lokálnej sieti).
+
+## Typy runnerov
+
+Zo slajdov:
+
+| Typ | Na čo |
+| --- | --- |
+| **shared** (*instance*) | joby s podobnými požiadavkami naprieč projektmi. Namiesto runnera pre každý projekt jeden alebo pár spoločných |
+| **specific** (*project*) | joby so špeciálnymi požiadavkami alebo projekty so špecifickým dopytom |
+| **group** | viac projektov v jednej skupine; všetky projekty skupiny môžu používať jej runnery |
+
+## Inštalácia na Ubuntu
+
+Na kurze sme runner inštalovali na laboratórny stroj s Ubuntu (AWS EC2). Ako root:
+
+```bash
+sudo -s
+docker run hello-world          # beží Docker? Docker executor ho potrebuje
+```
+
+Ak Docker chýba, treba ho doinštalovať. Lektor na svojej virtuálke použil `snap install docker`; slajdy uvádzajú inštalačný skript:
+
+```bash
+curl -fsSL https://get.docker.com -o get-docker.sh
+sh get-docker.sh
+```
+
+Balík `gitlab-runner` z Ubuntu repozitára môže byť starý, preto **repozitár priamo od GitLabu**:
+
+```bash
+wget -qO - https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh | sudo bash
+sudo apt install -y gitlab-runner      # cca 550 MB, chvíľu to trvá
+gitlab-runner --version
+```
+
+## Registrácia runnera
+
+1. V projekte *Settings → CI/CD → Runners → Create project runner*.
+2. **Tags** — nálepky, podľa ktorých sa runner vyberá, napr. `devops,skolenie`. Ideálne niečo jedinečné.
+3. **Runner description** — napr. `runner skolenie`. *Create runner*.
+4. **Platform** *Linux*. GitLab ukáže príkaz s tokenom:
+
+```bash
+gitlab-runner register --url https://gitlab.com --token <RUNNER_TOKEN>
+```
+
+Token (`glrt-…`) sa zobrazí **iba krátko**. Po registrácii je uložený v `config.toml` a z rozhrania sa už nedá získať. Je to tajomstvo — kto ho má, zaregistruje runner k tvojmu projektu.
+
+Príkaz sa pýta:
+
+```text
+Enter the GitLab instance URL (for example, https://gitlab.com/):
+[https://gitlab.com/]                       ← Enter, nechaj predvolené
+Enter a name for the runner. This is stored only in the local config.toml file:
+[osboxes]: skolenie                         ← meno stroja; zobrazí sa v logu jobu
+Enter an executor: kubernetes, parallels, shell, ssh, virtualbox, custom, instance, docker, docker-windows, docker-autoscaler, docker+machine:
+docker
+Enter the default Docker image (for example, ruby:3.3):
+busybox                                     ← keď job nemá image
+Runner registered successfully. Feel free to start it, but if it's running already the config should be automatically reloaded!
+
+Configuration (with the authentication token) was saved in "/etc/gitlab-runner/config.toml"
+```
+
+Over spojenie:
+
+```bash
+gitlab-runner verify
+# Running in system-mode.
+# Verifying runner... is valid    runner=<ID> runner_name=skolenie
+gitlab-runner status            # beží služba?
+```
+
+Na konci stránky v GitLabe *View runners* — runner je v *Assigned project runners* so stavom **online**, popisom a tagmi.
+
+### root vs. bežný používateľ
+
+| Registruješ ako | Runner beží | Konfigurácia |
+| --- | --- | --- |
+| **root** | ako **služba** (*system-mode*), aj po reštarte | `/etc/gitlab-runner/config.toml` |
+| bežný používateľ | iba kým beží **`gitlab-runner run`** v termináli | `~/.gitlab-runner/config.toml` |
+
+Študent, ktorý registroval bez `sudo`, mal runner v GitLabe stále **offline**. Pomohlo `gitlab-runner run` — a nechať ho bežať. Keď ho vypneš, runner je znova offline.
+
+### Keď runner nefunguje
+
+- **offline** — `gitlab-runner verify`, `gitlab-runner restart`, obnov stránku. Ak nebeží ako služba, `gitlab-runner run`.
+- **pipeline visí v *pending*** — žiaden dostupný runner nemá tagy jobu. Job čaká, kým sa taký runner objaví, nijaký časový limit čakania nemá.
+- **job padá na chybách siete/Dockeru** — na stroji chýba Docker. Over `docker run hello-world`. (Študent bol na virtuálke z kurzu Kubernetes, kde Docker nebol.)
+
+`gitlab-runner` bez parametrov vypíše všetky príkazy — `list`, `verify`, `register`, `unregister`, `run`, `start`, `stop`, `restart`, `status`…
+
+## tags — job na mojom runneri
+
+Job pošleš na svoj runner kľúčovým slovom **`tags`**:
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+welcome:
+  script:
+    - echo "Compiling the code..."
+    - echo "Compile complete."
+  tags:
+    - skolenie
+```
+
+V logu jobu je potom `Running with gitlab-runner 19.5.1 … on skolenie …` — meno, ktoré si zadal pri registrácii.
+
+- Runner otagovaný `devops, skolenie` vezme job s tagom `skolenie` — **stačí jeden** z jeho tagov.
+- Keď má **job** viac tagov, runner musí mať **všetky** (A súčasne, nie ALEBO).
+- Keď má rovnaký tag viac runnerov, GitLab vyberie jeden podľa svojich metrík.
+- Aj zdieľané runnery majú tagy a popis platformy. Napr. tag `saas-macos-large-m2pro` pošle job na macOS s M2 Pro.
+
+`tags` sa na kurze písali ku každému jobu. Lektor skúsil `tags` na najvyššej úrovni súboru a GitLab to neprijal. Spoločné tagy pre všetky joby sa však dajú nastaviť cez `default:` — pozri [Zdroje → Opravy](/devops-notes/gitlab-cicd/zdroje/#opravy).
+
+## Jeden runner, viac projektov
+
+Runner netreba registrovať pre každý projekt. V novom projekte: *Settings → CI/CD → Runners → Other available project runners* → pri runneri **Assign to project**. Je to ten istý runner s rovnakými tagmi.
+
+Viac runnerov na **jednom** stroji veľký zmysel nemá — jeden runner vie bežať viac jobov naraz. Určuje to `concurrent` v `config.toml`:
+
+```toml title="/etc/gitlab-runner/config.toml (výňatok)"
+concurrent = 1                 # koľko jobov naraz; po zmene reštartuj službu
+
+[[runners]]
+  name = "skolenie"
+  url = "https://gitlab.com"
+  token = "<RUNNER_TOKEN>"
+  executor = "docker"
+  [runners.docker]
+    image = "busybox"
+    privileged = false
+    volumes = ["/cache"]
+```
+
+Ďalší runner má zmysel pre **iný stroj** — viac výkonu alebo iná platforma. Tam treba nainštalovať `gitlab-runner` a zaregistrovať ho znova.
+
+## Otestuj sa
+
+<Question q="Kto otvára spojenie — GitLab k runneru, alebo runner ku GitLabu? Prečo je to dôležité?">
+Runner ku GitLabu cez HTTPS (443). Runner preto môže byť za NAT-om alebo firewallom, stačí mu prístup ku GitLabu.
+</Question>
+
+<Question q="Aké tri typy runnerov poznáš?">
+Zdieľané (shared/instance) pre všetky projekty, projektové (specific) pre jeden projekt a skupinové (group) pre projekty v skupine.
+</Question>
+
+<Question q="Uveď dva dôvody na vlastný runner.">
+Bezpečnosť (build nejde na zdieľanú infraštruktúru), špecifická platforma alebo hardvér (napr. Apple ARM), úspora kreditov, rýchlosť.
+</Question>
+
+<Question q="Runner bol zaregistrovaný bez `sudo` a v GitLabe je offline. Čo s tým?">
+Spustiť `gitlab-runner run` a nechať ho bežať — ako bežný používateľ runner nebeží ako služba. Alebo ho zaregistrovať ako root, potom beží ako služba aj po reštarte.
+</Question>
+
+<Question q="Job má `tags: [docker, linux]`, runner má tagy `docker`. Spustí sa na ňom?">
+Nie. Runner musí mať všetky tagy jobu. Job ostane v stave pending, kým sa neobjaví runner s oboma tagmi.
+</Question>
+
+<Question q="Kde je uložený token runnera a prečo ho nedávaš do poznámok?">
+V `config.toml` (`/etc/gitlab-runner/` pre root). Je to tajomstvo — kto ho má, môže sa vydávať za tvoj runner.
+</Question>
+
+<Question q="Čo určuje `concurrent` v `config.toml`?">
+Koľko jobov naraz môže runner spracovať.
+</Question>
+
+<Question q="Ako použiješ už zaregistrovaný runner v inom projekte?">
+*Settings → CI/CD → Runners → Other available project runners → Assign to project*.
+</Question>
+
+## Cvičenia
+
+### 3.1 · Vlastný runner
+
+Na Linuxe s Dockerom (virtuálka, server) nainštaluj `gitlab-runner`, zaregistruj ho k projektu z [cvičenia 2.1](/devops-notes/gitlab-cicd/prva-pipeline/#21--ahoj-svet) s Docker executorom a tagom podľa seba a pošli naň job `welcome`. Over v logu jobu, že bežal na tvojom runneri.
+
+<p class="practises">Precvičíš: `gitlab-runner register`, `verify`, `tags`.</p>
+
+<Solution variant="hint">
+Poradie: Docker → repozitár GitLabu a `apt install gitlab-runner` → *Create project runner* → `gitlab-runner register` ako root → `verify` → `tags` v jobe.
+</Solution>
+
+<Solution>
+```bash
+sudo -s
+docker run hello-world
+wget -qO - https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh | bash
+apt install -y gitlab-runner
+gitlab-runner register --url https://gitlab.com --token <RUNNER_TOKEN>
+#   URL: Enter, meno: skolenie, executor: docker, image: busybox
+gitlab-runner verify
+```
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+welcome:
+  script:
+    - echo "Ahoj svet"
+  tags:
+    - skolenie
+```
+
+V logu jobu: `Running with gitlab-runner … on skolenie …`. Ak job visí v *pending*, skontroluj, či je runner online a či má tag `skolenie`.
+</Solution>

@@ -1,0 +1,146 @@
+---
+title: Ťahák
+description: Kostra .gitlab-ci.yml, kľúčové slová jobu, príkazy gitlab-runner, kde čo nájdeš v GitLabe a pasce kurzu GitLab CI/CD na jednej stránke.
+kind: cheatsheet
+sidebar:
+  order: 90
+---
+
+## .gitlab-ci.yml
+
+<div class="sheet-grid">
+
+```yaml title="Kostra" wrap
+image: ubuntu                 # globálny obraz
+
+stages:                       # poradie behu
+  - build
+  - test
+  - deploy
+
+before_script:                # pred skriptom každého jobu
+  - apt update
+after_script:                 # po skripte každého jobu
+  - echo "po skonceni jobu"
+
+compile:                      # meno jobu
+  image: gcc                  # obraz iba pre tento job
+  stage: build                # bez stage → test
+  script:                     # povinné
+    - gcc -o calc calc.c
+  artifacts:                  # výsledok na stiahnutie, dostanú ho ďalšie stage
+    paths:
+      - ./calc
+```
+
+```yaml title="Kľúčové slová jobu" wrap
+cache:
+  paths:
+    - ./calc                  # obnoví pred jobom, uloží po jobe
+artifacts:
+  name: cool_project_name
+  paths:
+    - public/
+tags:
+  - skolenie                  # runner musí mať všetky tagy jobu
+when: manual                  # on_success | on_failure | always | manual | delayed
+only:
+  - main                      # iba na vetve (aj /^iss-.*$/)
+except:
+  - main                      # všade okrem vetvy
+```
+
+```yaml title="Skrytý job a include" wrap
+.testing:                     # bodka = job sa nespustí
+  script:
+    - bash test.sh
+
+include: '/templates/.before-script-template.yml'
+```
+
+```text title="Commit bez pipeline" wrap
+[skip ci]  alebo  [ci skip]   v commit správe
+git push -o ci.skip
+```
+
+</div>
+
+## GitLab Runner
+
+<div class="sheet-grid">
+
+```bash title="Inštalácia na Ubuntu (ako root)" wrap
+docker run hello-world        # Docker musí bežať
+wget -qO - https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh | sudo bash
+sudo apt install -y gitlab-runner
+gitlab-runner --version
+```
+
+```bash title="Registrácia a správa" wrap
+gitlab-runner register --url https://gitlab.com --token <RUNNER_TOKEN>
+#   URL: Enter · meno: skolenie · executor: docker · image: busybox
+gitlab-runner verify          # spojenie s GitLabom
+gitlab-runner status          # beží služba?
+gitlab-runner restart
+gitlab-runner run             # bez služby (bežný používateľ) — nechať bežať
+gitlab-runner list
+```
+
+```toml title="/etc/gitlab-runner/config.toml" wrap
+concurrent = 1                # koľko jobov naraz
+[[runners]]
+  name = "skolenie"
+  executor = "docker"
+  [runners.docker]
+    image = "busybox"         # keď job nemá image
+```
+
+</div>
+
+## Kde čo nájdeš v GitLabe
+
+| Čo | Kde |
+| --- | --- |
+| úprava pipeline, Visualize, Validate | *Build → Pipeline editor* |
+| beh pipeline, log jobu | *Build → Pipelines* → pipeline → job |
+| stiahnutie artefaktu | stránka jobu → *Job artifacts* → *Download* / *Browse* |
+| vymazanie cache | *Build → Pipelines* → *Clear runner caches* |
+| runnery projektu, nový runner | *Settings → CI/CD → Runners* → *Create project runner* |
+| runner z iného projektu | *Runners → Other available project runners → Assign to project* |
+| vypnutie CI/CD | *Settings → General → Visibility, project features, permissions → CI/CD* |
+| nový súbor v repozitári | stránka projektu → *+* → *New file* |
+
+## Pojmy
+
+| Pojem | Význam |
+| --- | --- |
+| pipeline | všetko, čo sa automaticky deje pri zmene v repozitári |
+| stage | skupina jobov; poradie v `stages` = poradie behu |
+| job | najmenšia jednotka práce; musí mať `script` |
+| runner | stroj, ktorý vykonáva joby (shared/instance, project, group) |
+| executor | ako runner spúšťa job — u nás `docker` |
+| artefakt | výsledok jobu na stiahnutie, prechádza do ďalších stage |
+| cache | zrýchlenie, medzivýsledky medzi jobmi aj pipeline, nezaručená |
+| CI | každá zmena sa automaticky zbuilduje a otestuje |
+| CD | delivery — pripravené na nasadenie; deployment — nasadí sa samo |
+
+## Pasce na skúšku
+
+| Pasca | Správne |
+| --- | --- |
+| súbor z `compile` je v `testing` | joby sú nezávislé — `artifacts` alebo `cache` |
+| joby v jednej stage idú po sebe | bežia paralelne a nič o sebe nevedia |
+| job bez `stage` je v prvej stage | v stage `test` |
+| job bez `script` | `script` je povinný |
+| runner s jedným z tagov jobu ho vezme | runner musí mať všetky tagy jobu |
+| runner registrovaný bez sudo beží sám | beží iba s `gitlab-runner run` |
+| pipeline visí v *pending* | žiaden online runner s tagmi jobu |
+| GitLab sa pripája na runner | runner sa pripája na GitLab (HTTPS 443) |
+| cache patrí iba jednej pipeline | prežíva aj do ďalších pipeline; artefakt patrí jobu |
+| výsledok buildu cez cache | správne cez `artifacts`; cache nie je zaručená |
+| `$'\r': command not found` | Windows konce riadkov → `dos2unix` |
+| `gcc -o ./binary/demo` vytvorí adresár | nevytvorí — `mkdir -p binary` |
+| `tags` sa nedajú nastaviť pre všetky joby | `default: tags: [...]` |
+| `when: on_failure` job sa spustí vždy | iba keď niečo skôr zlyhalo, inak *skipped* |
+| `#` pred menom jobu ho vypne | celý job vypne bodka `.job:`; `#` iba riadok |
+| token runnera do poznámok/repa | tajomstvo — iba v `config.toml` |

@@ -1,0 +1,143 @@
+---
+title: CI/CD a DevOps
+description: Životný cyklus softvéru (SDLC) ako pipeline, DevOps ako spojenie vývoja a prevádzky, kontinuálna integrácia, delivery a deployment, princípy CI/CD a prečo GitLab.
+kind: chapter
+day: 1
+sidebar:
+  order: 1
+  label: 01 · CI/CD a DevOps
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **SDLC** (*software development life cycle*) — plánovanie, analýza, návrh, vývoj, testovanie, nasadenie. Vývoj, testovanie a nasadenie sa dnes **automatizujú** a tvoria **pipeline**.
+- **DevOps** spája **vývojový tím** (kóduje, builduje, testuje) a **prevádzkový tím** (nasadzuje, spravuje, monitoruje).
+- **CI** (*continuous integration*) — každá zmena v repozitári sa **automaticky zbuilduje a otestuje**. Chyba sa nájde do hodiny, nie po mesiaci.
+- **CD** — *continuous delivery*: každá zmena je pripravená na nasadenie, do produkcie ide po ručnom potvrdení. *Continuous deployment*: ide do produkcie automaticky.
+- Pipeline je opísaná v súbore v repozitári, takže je **verziovaná** spolu s kódom.
+</KeyPoints>
+
+## SDLC ako pipeline
+
+Životný cyklus riešenia sa dá rozdeliť do šiestich fáz: **plánovanie** (čo chceme automatizovať), **analýza** (popis workflowu), **návrh** (architekti ho prenesú napr. do UML), **vývoj** (z návrhu konkrétna technológia a kód), **testovanie** (overenie, že „1 + 1 dáva 2“, spätná väzba od zákazníka) a **nasadenie** (zo stagingu do produkcie).
+
+Horná trojica — vývoj, testovanie, nasadenie — sa dnes automatizuje čo najviac, „lebo už včera bolo neskoro“. Zakreslená ako rúra je to **pipeline**: zdroj v repozitári → build → testy → nasadenie.
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/sdlc.webp" alt="Rúra so štyrmi časťami Source, Build, Testing, Deployment. Pod každou nástroje: Source — Git, SVN, AWS CodeCommit; Build — Maven, Gradle, AWS CodeBuild, Jenkins, JFrog Artifactory; Testing — JUnit, Selenium, RSpec, Appium; Deployment — AWS CodeDeploy, Ansible, Chef, Elastic Beanstalk." width="864" height="392" loading="lazy" />
+  <figcaption>SDLC ako pipeline a nástroje pre jednotlivé časti. Zo slajdov, záznam 00:05:00.</figcaption>
+</figure>
+
+- **Source** — centrálny repozitár, dnes najčastejšie Git (ďalej SVN, AWS CodeCommit).
+- **Build** — z kódu výsledok, napr. Maven, Gradle, Jenkins, AWS CodeBuild. Kľudne aj Docker.
+- **Testing** — každá technológia má svoj testovací framework (JUnit, Selenium…). Ľudský faktor sa snažíme minimalizovať.
+- **Deployment** — Ansible, Chef, Elastic Beanstalk, AWS CodeDeploy.
+
+## DevOps
+
+DevOps spája dve skupiny ľudí:
+
+- **Dev** — vývojový tím: kóduje, builduje, testuje,
+- **Ops** — prevádzkový tím (*operations*): nasadzuje, spravuje, monitoruje.
+
+DevOps inžinier je zasvätený do oboch oblastí a vie kroky, ktoré sa majú diať automaticky, urobiť v konkrétnej technológii rýchlo a efektívne.
+
+## CI — kontinuálna integrácia
+
+Na projekte robí viac ľudí a každý prispieva do spoločného repozitára (`commit`, `push`). **Kontinuálna integrácia** znamená, že **každá zmena v repozitári sa automaticky zbuilduje a otestuje**.
+
+Prečo:
+
+- **chyby sa nájdu hneď** — vývojár dostane spätnú väzbu, kým si ešte pamätá, čo pred hodinou zmenil. Pri spájaní kódu raz za mesiac sa hľadá, „kto, čo, kedy zmenil“ a kde je regresia,
+- **menej integračných problémov** — malé zmeny sa ľahšie spájajú,
+- tím pracuje **efektívnejšie**.
+
+## CD — delivery a deployment
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/cicd-workflow.webp" alt="Diagram: kód a commit vstupujú do CI pipeline (build, unit testy, integračné testy), z nej pokračujú do CD pipeline (review, staging, production)." width="906" height="348" loading="lazy" />
+  <figcaption>CI pipeline (build a testy) a za ňou CD pipeline (review, staging, produkcia). Zo slajdov, záznam 00:13:57.</figcaption>
+</figure>
+
+Za CI nasleduje **CD**. Výsledkom pipeline je niečo nasaditeľné — inštalátor, `.exe`, JAR, Docker obraz. Skratka CD má dva významy (zo slajdov):
+
+| | Čo sa stane po úspešných testoch |
+| --- | --- |
+| **Continuous delivery** | zmena sa automaticky dostane na staging a je **pripravená** na produkciu; do produkcie ju pošle človek kliknutím |
+| **Continuous deployment** | zmena ide **automaticky až do produkcie** |
+
+Keď sa nasadzuje často a automaticky, nasadenie sa stane **nudným** — vieš, že keď pipeline prešla, je na 99 % všetko v poriadku. Release raz mesačne je úplne iný stres.
+
+## Princípy CI/CD
+
+Zo slajdov, lektor ich prešiel stručne:
+
+- opakovateľný a **spoľahlivý** proces — beží pri každom commite,
+- automatizovať takmer všetko,
+- všetko vo **verziovacom systéme** — kód aj pipeline,
+- problémy riešiť skôr, nie neskôr,
+- *done means released* — hotové znamená nasaditeľné,
+- za kvalitu a výsledok je zodpovedný každý,
+- neustále zlepšovanie.
+
+## Prečo GitLab
+
+Nástrojov je veľa — GitLab, GitHub, Gitea… Všetky stoja nad Git repozitárom a pridávajú funkcie navrch. Myšlienka je u všetkých veľmi podobná. GitLab (zo slajdov):
+
+- **open source** — Community Edition aj platená Enterprise Edition, priamo nad Gitom,
+- **multiplatformový a viacjazyčný** — buildy na Linuxe, Windows, macOS, ľubovoľný jazyk,
+- **paralelné buildy** — joby bežia súčasne na viacerých strojoch,
+- **flexibilné a verziované pipeline** — konfigurácia je súbor `.gitlab-ci.yml` v repozitári,
+- **autoscaling** — runnery sa dajú pridávať a uberať (napr. v AWS),
+- **artefakty, Docker, register kontajnerov** — výsledky buildu, vlastné obrazy,
+- **prostredia** (*environments*) — kam sa ktorá verzia nasadila.
+
+Cieľ kurzu: zautomatizovať SDLC nad Git repozitárom — build, testy, nasadenie. Príkazový riadok Gitu slúži na pochopenie, v praxi sa používa nadstavba ako GitLab, ktorá s Gitom pracuje.
+
+## Otestuj sa
+
+<Question q="Ktoré fázy SDLC sa dnes automatizujú a ako sa tomu hovorí?">
+Vývoj (build), testovanie a nasadenie. Zakreslené za sebou tvoria pipeline.
+</Question>
+
+<Question q="Čo presne znamená kontinuálna integrácia?">
+Každá zmena v spoločnom repozitári (každý push) sa automaticky zbuilduje a otestuje.
+</Question>
+
+<Question q="Prečo je lepšie integrovať často než raz za mesiac?">
+Chyba sa nájde hneď po zmene, keď autor ešte vie, čo menil. Pri zriedkavom spájaní sa ťažko hľadá, kto a kedy spôsobil regresiu, a integračné problémy sa nakopia.
+</Question>
+
+<Question q="Aký je rozdiel medzi continuous delivery a continuous deployment?">
+Pri delivery je zmena automaticky pripravená na nasadenie (napr. na stagingu), do produkcie ju pošle človek. Pri deployment ide do produkcie automaticky.
+</Question>
+
+<Question q="Čo znamená Dev a čo Ops v DevOps?">
+Dev je vývojový tím (kóduje, builduje, testuje), Ops prevádzkový tím (nasadzuje, spravuje, monitoruje).
+</Question>
+
+<Question q="Prečo je výhoda, že pipeline je súbor v repozitári?">
+Je verziovaná spolu s kódom — vidíš históriu zmien, rozdiely a vieš sa vrátiť k funkčnej verzii.
+</Question>
+
+## Cvičenia
+
+### 1.1 · Pipeline tvojho projektu
+
+Vyber si projekt, na ktorom robíš (alebo vymysli jednoduchú webovú aplikáciu). Napíš, čo by robila každá časť pipeline: source, build, test, deploy. Ktoré kroky by boli CI a ktoré CD? Bolo by to delivery, alebo deployment?
+
+<p class="practises">Precvičíš: `SDLC`, `CI`, `CD`.</p>
+
+<Solution>
+Príklad pre webovú aplikáciu v Pythone:
+
+- **source** — Git repozitár v GitLabe, vetva `main`,
+- **build** — `pip install`, zbalenie do Docker obrazu,
+- **test** — unit testy (`pytest`), lint,
+- **deploy** — nasadenie obrazu na staging, potom do produkcie.
+
+Build a testy sú **CI**, nasadenie je **CD**. Ak do produkcie posiela človek tlačidlom, je to continuous **delivery**; ak ide všetko samo, continuous **deployment**.
+</Solution>

@@ -1,0 +1,226 @@
+---
+title: A first pipeline
+description: The terms pipeline, stage, job, runner, variables, artifact, and cache. A project on gitlab.com, .gitlab-ci.yml in the Pipeline editor, a pipeline run and a job log, turning CI/CD off and [skip ci].
+kind: chapter
+day: 1
+sidebar:
+  order: 2
+  label: 02 · A first pipeline
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- The pipeline is described in **`.gitlab-ci.yml`** at the root of the repository. It's YAML — **indentation matters**.
+- **Pipeline** → **stages** (order) → **jobs** (what to do). Jobs in one stage run **in parallel** and **know nothing about each other**.
+- Every job needs a **`script`**. Without a `stage` it belongs to the `test` stage.
+- Every job runs in a **clean Docker container** from the `image`, into which the repository is cloned.
+- A pipeline runs on every commit. Skip one with `[skip ci]` in the commit message; turn it off completely in *Settings → General → Visibility, project features, permissions → CI/CD*.
+</KeyPoints>
+
+## Terms
+
+| Term | Meaning |
+| --- | --- |
+| **pipeline** | everything that should happen automatically when the repository changes. Not only software — e.g. generating documentation from Markdown into PDF/HTML |
+| **stage** | a larger part of the pipeline, a "folder" of jobs: `build`, `test`, `deploy`… The **order** of stages sets the order of execution |
+| **job** | the smallest unit — what should be done: copy a file, `pip3 install`, compile… |
+| **build** | the pipeline's result — an `.exe`, a JAR, a Docker image |
+| **runner** | a machine (a computer, a VM) where jobs run |
+| **variables** | like environment variables in a shell; GitLab has many predefined ones (job name, branch, commit) and your own (e.g. a username and password) |
+| **artifact** | a job's result that you download from the GitLab web interface |
+| **cache** | temporary storage jobs use to pass intermediate results on, so work isn't done twice |
+
+What matters, and the instructor repeated it several times: **jobs in the same stage run in parallel and know nothing about each other**. If `test1` and `test2` are in one stage, they must not depend on each other.
+
+From the slides:
+
+- if all jobs in a stage pass, the pipeline moves on to the next stage; if one fails, the next stage is (usually) not run,
+- a job name can be anything, but not a reserved word: `image`, `services`, `stages`, `types`, `before_script`, `after_script`, `variables`, `cache`,
+- predefined variables include e.g. issue numbers, user names, branch names, pipeline and commit IDs.
+
+The best source is the [GitLab CI/CD documentation ↗](https://docs.gitlab.com/ee/ci/) and the [CI/CD YAML syntax reference ↗](https://docs.gitlab.com/ee/ci/yaml/) — GitLab changes quickly and books can't keep up.
+
+## Account and project
+
+On the course everyone used **gitlab.com** (not the company GitLab), so that everyone had the same environment. The instructor recommends signing up with an **email address**, not through Google or another third party — that tends to cause authentication problems.
+
+Before the first pipeline, gitlab.com wants to verify the account — **a phone number (SMS) and a picture puzzle**. That protects compute that somebody pays for from abuse. It's a one-off.
+
+A new project:
+
+1. *Projects → New project → Create blank project*,
+2. **Project name** e.g. `labx01`, **namespace** your user (groups come later),
+3. **Visibility** *Private*, *Initialize repository with a README* ticked,
+4. *Create project*.
+
+It's the same as `git init` — a repository is created, and GitLab adds a `README.md` to it.
+
+## The Pipeline editor
+
+The easiest place to edit a pipeline is *Build → Pipeline editor*. It offers templates from the catalog, or your own pipeline — GitLab puts a skeleton in it:
+
+```yaml title=".gitlab-ci.yml (GitLab's skeleton)"
+stages:          # List of stages for jobs, and their order of execution
+  - build
+  - test
+  - deploy
+
+build-job:       # This job runs in the build stage, which runs first.
+  stage: build
+  script:
+    - echo "Compiling the code..."
+    - echo "Compile complete."
+
+unit-test-job:   # This job runs in the test stage.
+  stage: test    # It only starts when the job in the build stage completes successfully.
+  script:
+    - echo "Running unit tests... This will take about 60 seconds."
+    - sleep 60
+    - echo "Code coverage is 90%"
+
+lint-test-job:   # This job also runs in the test stage.
+  stage: test    # It can run at the same time as unit-test-job (in parallel).
+  script:
+    - echo "Linting code... This will take about 10 seconds."
+    - sleep 10
+    - echo "No lint issues found."
+
+deploy-job:      # This job runs in the deploy stage.
+  stage: deploy  # It only runs when *both* jobs in the test stage complete successfully.
+  environment: production
+  script:
+    - echo "Deploying application..."
+    - echo "Application successfully deployed."
+```
+
+- `stages` — the list of stages in execution order: `build` first, then both `test` jobs, finally `deploy`,
+- `build-job:` — the job name, with its properties indented below (like blocks in Python),
+- `stage` — which stage the job belongs to,
+- `script` — the commands to run, usually in a Linux shell. **Required** — every job has to do something, even if it's only an `echo`.
+
+Every job runs as a **separate Docker container**. It's good to say which image — otherwise the runner's default image is used. The smallest is `busybox`:
+
+```yaml
+image: busybox
+```
+
+The repository is cloned into the clean container and the job's commands run in it.
+
+The editor tabs:
+
+- **Edit** — the editor with live syntax checking ("Pipeline syntax is correct"). It checks syntax, not meaning. Bad indentation is reported straight away,
+- **Visualize** — a graph of stages and jobs; check that the order is right,
+- **Validate** — a pipeline simulation with more detailed feedback,
+- **Full configuration** — the resulting configuration (e.g. after `include`).
+
+Below the editor are the **commit message** and the **branch** (`main` on the course). *Commit changes* saves `.gitlab-ci.yml` to the repository — and that starts the pipeline.
+
+:::tip[Write it by hand]
+The instructor recommends writing pipelines by hand at first rather than copying. Like a foreign language — you understand everything passively, but writing it actively is different. AI helps, but check everything: "I just had it do something and it did complete nonsense."
+:::
+
+## A pipeline run and the job log
+
+*Build → Pipelines* shows the status of each pipeline (running, passed, failed), its ID, commit, and branch. Click a pipeline to see its stages and jobs, click a job to see its **log**:
+
+```text
+Running with gitlab-runner 19.5.1 (f411f264)
+Preparing the "docker" executor
+Using Docker executor with image busybox ...
+Pulling docker image busybox ...
+Getting source from Git repository
+Fetching changes with git depth set to 20...
+Checking out 28dfb22f as detached HEAD (ref is main)...
+Executing "step_script" stage of the job script
+$ echo "Compiling the code..."
+Compiling the code...
+$ echo "Compile complete."
+Compile complete.
+Job succeeded
+```
+
+On gitlab.com jobs run on **shared runners** (*instance runners*) that GitLab provides to everyone. Users don't affect each other because every job runs in a clean container. A run takes longer or shorter depending on the load.
+
+## Turning a pipeline off or skipping it
+
+- **Turn it off completely:** *Settings → General → Visibility, project features, permissions → CI/CD*. GitLab then ignores `.gitlab-ci.yml`.
+- **Skip one pipeline:** put `[skip ci]` or `[ci skip]` in the commit message. From the command line, `git push -o ci.skip`.
+
+The pipeline list then shows a pipeline with the status *skipped*. Useful when setting up a project: when you upload 100 files in 100 commits, you don't want 100 pipelines — and the pipeline may not be finished yet, so it would fail anyway.
+
+## Test yourself
+
+<Question q="What is the pipeline file called and where is it?">
+`.gitlab-ci.yml` at the root of the repository.
+</Question>
+
+<Question q="In what order do jobs run, and what holds for jobs in one stage?">
+By the order of stages in `stages`. Jobs in one stage run in parallel and know nothing about each other.
+</Question>
+
+<Question q="Which job property is required?">
+`script` — a job needs at least one command.
+</Question>
+
+<Question q="Which stage does a job without `stage` end up in?">
+`test` — that's the default stage.
+</Question>
+
+<Question q="Why is it good to set `image`?">
+Every job runs in a new Docker container. Without `image` the runner's default image is used, which may not contain what you need.
+</Question>
+
+<Question q="What does the Pipeline editor check and what not?">
+The YAML and configuration syntax (e.g. bad indentation, an unknown keyword). It doesn't check whether the pipeline makes sense or whether the commands will succeed.
+</Question>
+
+<Question q="How do you commit without starting a pipeline?">
+`[skip ci]` or `[ci skip]` in the commit message, or `git push -o ci.skip`.
+</Question>
+
+<Question q="Why don't different users' jobs on shared runners affect each other?">
+Every job runs in a clean, isolated Docker container.
+</Question>
+
+## Exercises
+
+### 2.1 · Hello world
+
+From the slides (Lab): create a new project with a `.gitlab-ci.yml`:
+
+- use the Docker image `busybox`,
+- the job is called `welcome`,
+- the script prints `echo "Ahoj svet"` ("hello world").
+
+Commit and look at the pipeline result and the job log.
+
+<p class="practises">Practises: `.gitlab-ci.yml`, `image`, `script`, the Pipeline editor.</p>
+
+<Solution variant="hint">
+You only need `image` and one job with a `script`. No `stages` needed.
+</Solution>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+welcome:
+  script:
+    - echo "Ahoj svet"
+```
+
+The job has no `stage`, so it's in the `test` stage. In *Build → Pipelines* click the pipeline and the `welcome` job — the log shows `$ echo "Ahoj svet"` and below it `Ahoj svet`.
+</Solution>
+
+### 2.2 · A commit without a pipeline
+
+Edit `README.md` so that no pipeline runs. Check in *Build → Pipelines*.
+
+<p class="practises">Practises: `[skip ci]`.</p>
+
+<Solution>
+Write e.g. `Update README [skip ci]` in the commit message. A pipeline with the status *skipped* appears in the list.
+</Solution>
