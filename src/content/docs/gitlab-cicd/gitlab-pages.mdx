@@ -1,0 +1,201 @@
+---
+title: GitLab Pages
+description: Statický web priamo z projektu — job pages, adresár public ako artefakt, šablóna Pages/Plain HTML, adresa v Deploy → Pages, viditeľnosť a labák s dokumentáciou z XML (Publican).
+kind: chapter
+day: 2
+sidebar:
+  order: 10
+  label: 10 · GitLab Pages
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **GitLab Pages** zverejní **statický web** (HTML, CSS, obrázky) priamo z projektu.
+- Tri podmienky: job sa volá **`pages`**, výsledok je v adresári **`public`** a `public` je **artefakt** jobu.
+- Adresa webu: *Deploy → Pages*. Kto ho vidí: *Settings → General → Visibility → Pages*.
+- `public` môže byť v repozitári hotový, alebo ho job vygeneruje — z Markdownu, XML (Publican, GitBook…).
+- Web ostane zverejnený, kým ho nevypneš; expiráciu nemá.
+</KeyPoints>
+
+## Na čo
+
+GitLab Pages je spôsob, ako vyzdieľať statické dáta alebo statický web priamo z projektu. Lektorov príklad: produkcia zdieľa súbory cez S3 v AWS (platené). Keď vývojári testujú, nie je ideálne, aby každý pridával objekty do produkčného S3 — na zdieľanie v tíme poslúži Pages.
+
+Iné použitie: **dokumentácia**. Píšeš ju ako text (Markdown, XML) v Gite — v tíme sa do nej ľahko prispieva, na rozdiel od `.docx` — a pipeline z nej vygeneruje web. Napr. dokumentácia Red Hatu a Fedory sa robí nástrojom Publican.
+
+## Tri podmienky
+
+1. job sa volá **`pages`**,
+2. obsah webu je v adresári **`public`** — v repozitári, alebo ho job vytvorí,
+3. **`public` je artefakt** jobu.
+
+Keď pipeline prejde, všetko v `public` je dostupné na adrese projektu. Ak to povolíš, má k nej prístup celý svet; inak iba členovia projektu.
+
+## Šablóna Pages/Plain HTML
+
+*New project → **Create from template** → **Pages/Plain HTML** → Use template*. Vyplníš názov, menný priestor a viditeľnosť (*Private*) a *Create project*.
+
+V projekte je `README.md`, adresár `public` s `index.html` a `style.css` (jednoduchá stránka *Hello World!*) a hotová pipeline:
+
+```yaml title=".gitlab-ci.yml (zo šablóny)"
+# This file is a template, and might need editing before it works on your project.
+# Full project: https://gitlab.com/pages/plain-html
+image: busybox
+
+pages:
+  stage: deploy
+  script:
+    - echo "The site will be deployed to $CI_PAGES_URL"
+  artifacts:
+    paths:
+      - public
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+```
+
+- `busybox` — najmenší obraz, nič sa negeneruje, `public` už je v repozitári,
+- `rules` — iba na hlavnej vetve. Lektor podmienku nechal; dá sa zmazať.
+
+Pri importe šablóny sa pipeline nespustí — spusti ju ručne: *Build → Pipelines → New pipeline*. Potom *Deploy → **Pages*** ukáže adresu (napr. `https://<projekt>-<id>.gitlab.io`) a *Visit site* otvorí web. Pod rovnakou adresou je aj každý iný súbor z `public`, napr. `/style.css`.
+
+Stránku zmeníš úpravou `public/index.html` (napr. *Hello World* → *Ahoj svet*) a commitom. Po dobehnutí pipeline je na webe nová verzia.
+
+### Viditeľnosť
+
+*Settings → General → Visibility, project features, permissions → **Pages*** — Pages sa dajú vypnúť alebo určiť, pre koho sú viditeľné (iba členovia projektu / všetci). Expiračný čas nemajú: web ostane, kým ho nevypneš alebo nezmažeš.
+
+## Pages a S3 zo slajdov
+
+Riešenie zo slajdov: nasadenie HTML súborov do S3 na hlavnej vetve a do Pages na ostatných (pre vývojárov):
+
+```yaml title=".gitlab-ci.yml (zo slajdov)"
+deploy:
+  image: python:latest
+  script:
+    - pip install awscli
+    - aws s3 cp ./ s3://$S3_BUCKET_NAME/ --recursive --exclude "*" --include "*.html"
+  only:
+    - main
+
+pages:
+  image: alpine:latest
+  script:
+    - mkdir -p ./public
+    - cp ./*.html ./public/
+  artifacts:
+    paths:
+      - public
+  except:
+    - main
+```
+
+## Dokumentácia z Markdownu (GitBook)
+
+Lektor ukázal vlastný projekt s manuálmi v Markdowne. Pipeline ich nástrojom GitBook zostaví do statického webu s ponukou vľavo a vyhľadávaním. Znova: `pages`, `public`, artefakt:
+
+```yaml title=".gitlab-ci.yml (lektorov projekt)"
+image: node:10
+
+cache:
+  paths:
+    - node_modules/
+
+before_script:
+  - npm install gitbook-cli -g
+  - gitbook fetch 3.2.3
+  - gitbook install
+
+test:
+  stage: test
+  script:
+    - gitbook build . public
+  only:
+    - branches
+  except:
+    - master
+
+pages:
+  stage: deploy
+  script:
+    - gitbook build . public
+  artifacts:
+    paths:
+      - public
+```
+
+## Otestuj sa
+
+<Question q="Aké tri podmienky musí spĺňať pipeline, aby vznikol web na GitLab Pages?">
+Job sa volá `pages`, obsah je v adresári `public` a `public` je artefakt jobu.
+</Question>
+
+<Question q="Kde nájdeš adresu svojho webu?">
+*Deploy → Pages* (a tlačidlo *Visit site*).
+</Question>
+
+<Question q="Prečo pipeline zo šablóny Plain HTML používa `busybox`?">
+Nič negeneruje — `public` s HTML je už v repozitári. Stačí ho dať ako artefakt.
+</Question>
+
+<Question q="Ako obmedzíš, kto vidí web na Pages?">
+*Settings → General → Visibility, project features, permissions → Pages* — napr. iba členovia projektu.
+</Question>
+
+<Question q="Ako dlho ostane web zverejnený?">
+Kým ho nevypneš alebo nezmažeš — expiráciu nemá.
+</Question>
+
+## Cvičenia
+
+### 10.1 · Ahoj svet na Pages
+
+Vytvor projekt zo šablóny *Pages/Plain HTML*, spusti pipeline, otvor web, potom v `public/index.html` zmeň nadpis na „Ahoj svet“ a over zmenu na webe.
+
+<p class="practises">Precvičíš: šablóny projektov, `pages`, *Deploy → Pages*.</p>
+
+<Solution>
+*New project → Create from template → Pages/Plain HTML*. *Build → Pipelines → New pipeline → Run*. *Deploy → Pages → Visit site*. Potom *Code → Repository → public/index.html → Edit*, zmeň `<h1>`, *Commit changes*. Pipeline sa spustí sama (commit na `main`), po jej dobehnutí obnov web.
+</Solution>
+
+### 10.2 · Dokumentácia z XML (Publican)
+
+Zo slajdov (Lab XML → HTML) — Publican vytvorí z DocBook XML web (aj PDF, EPUB):
+
+1. Vytvor nový **prázdny** projekt.
+2. `.gitlab-ci.yml`: obraz `fedora:32`, job `pages`, príkazy:
+   - `yum -y install publican-doc publican wget`
+   - `wget <DEVOPS_TAR_URL>` — archív `devops.tar` s ukážkovou knihou (odkaz bol v lektorových materiáloch)
+   - `tar xvf devops.tar`, `cd devops`
+   - `publican build --langs en-US --formats html-single`
+   - `test -d ../public || mkdir ../public`
+   - `cp -r tmp/en-US/html-single/* ../public/`
+3. Artefakt: `public`.
+4. Výsledok: *Deploy → Pages*.
+
+<p class="practises">Precvičíš: `pages`, generovanie webu v pipeline.</p>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+image: fedora:32
+
+pages:
+  script:
+    - yum -y install publican-doc publican wget
+    - wget <DEVOPS_TAR_URL>
+    - tar xvf devops.tar
+    - cd devops
+    - publican build --langs en-US --formats html-single
+    - test -d ../public || mkdir ../public
+    - cp -r tmp/en-US/html-single/* ../public/
+  artifacts:
+    paths:
+      - public
+```
+
+Archív obsahuje XML súbory knihy (`devops.xml`, `Book_Info.xml`, `Chapter.xml`, `Preface.xml`…). Web je hotový z archívu — keby si ho chcel upravovať, rozbaľ ho do repozitára a v pipeline vynechaj `wget` a `tar`. Výsledok je jedna HTML stránka s celou knihou. Namiesto `html-single` môže byť napr. `pdf`.
+
+Pipeline nebola pri písaní poznámok spustená (adresa archívu nie je v poznámkach).
+</Solution>

@@ -79,8 +79,8 @@ export const courses: Course[] = [
     status: 'active',
     label: { sk: 'GitLab CI/CD', en: 'GitLab CI/CD' },
     summary: {
-      sk: 'CI/CD a DevOps, pipeline zo stage a jobov v .gitlab-ci.yml, vlastné GitLab Runnery, cache a artefakty, when, only/except, before_script a include.',
-      en: 'CI/CD and DevOps, pipelines of stages and jobs in .gitlab-ci.yml, your own GitLab Runners, cache and artifacts, when, only/except, before_script, and include.',
+      sk: 'CI/CD a DevOps, pipeline zo stage a jobov v .gitlab-ci.yml, vlastné GitLab Runnery, cache a artefakty, riadenie jobov, DAG s needs, premenné, SSH z pipeline a GitLab Pages.',
+      en: 'CI/CD and DevOps, pipelines of stages and jobs in .gitlab-ci.yml, your own GitLab Runners, cache and artifacts, controlling jobs, DAGs with needs, variables, SSH from a pipeline, and GitLab Pages.',
     },
   },
   {

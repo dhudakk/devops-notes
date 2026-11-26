@@ -6,23 +6,23 @@ sidebar:
   order: 99
 ---
 
-The **GitLab CI/CD** course (four days) is taught by Anton. The day 1 notes were made **from the recording only** — from a transcript of the audio and screenshots. Neither the slides nor the lab document were available as files. Code the instructor typed on screen is copied from the recording. Text that was only on the slides and wasn't said by the instructor is marked "from the slides".
+The **GitLab CI/CD** course (four days) is taught by Anton. The notes for days 1 and 2 were made **from the recordings only** — from a transcript of the audio and screenshots. Neither the slides nor the lab document were available as files. Code the instructor typed on screen is copied from the recording. Text that was only on the slides and wasn't said by the instructor is marked "from the slides".
 
 :::note[What's deliberately missing]
-The runner token (`glrt-…`) was on screen several times — the notes use `<RUNNER_TOKEN>`. Participants' names and faces from the video call, lab machine addresses, project URLs with the instructor's name, and screens shared by participants are not in the notes. Screenshots are cropped to the slide or graph content only.
+The runner token (`glrt-…`) was on screen several times — the notes use `<RUNNER_TOKEN>`. On day 2 a private SSH key was printed on screen — it isn't in the notes. Lab machine IP addresses are `<IP>`, the address of the Publican lab archive `<DEVOPS_TAR_URL>`. Participants' names and faces from the video call, project URLs with the instructor's name, variable values, and screens shared by participants are not in the notes. Screenshots are cropped to the slide or graph content only.
 :::
 
 :::caution[The pipelines were not run]
-No GitLab Runner or Docker was available while writing the notes. The pipelines are copied from the recording, where they passed on the course. `calc.c`, `test.sh`, and the scripts of lab 5.1 were tested locally with gcc and bash, and the YAML was checked with a parser.
+No GitLab Runner, Docker, or Java was available while writing the notes. The pipelines are copied from the recording, where they passed on the course. Tested locally: `calc.c`, `test.sh`, and the scripts of lab 5.1 (gcc, bash), the build with variables from chapter 8, and loading the SSH key through `ssh-agent` from chapter 9. The YAML of every example was checked with a parser. The Java, sshpass, and Publican solutions were not run.
 :::
 
 ## Materials
 
 | Material | Content |
 | --- | --- |
-| day 1 recording (5 h 50 min) | audio transcript (Soniox), screenshots |
-| *GitLab CI/CD* slides (Google Slides, only in the video) | CI/CD intro, definitions, config, architecture, runners, using pipelines |
-| shared document with code | `calc.c`, `test.sh`, pipeline states during the day |
+| day 1 (5 h 50 min) and day 2 (4 h 34 min) recordings | audio transcript (Soniox), screenshots |
+| *GitLab CI/CD* slides (Google Slides, only in the video) | CI/CD intro, definitions, config, architecture, runners, using pipelines, checking build status, pipeline types, environment variables, GitLab Pages |
+| shared document with code | `calc.c`, `test.sh`, pipeline states during the day, the DAG example, students' solutions, the SSH job |
 | the *Pipelines* task | the end-of-day lab ([exercise 5.1](/devops-notes/en/gitlab-cicd/riadenie-jobov/#51--pipelines-end-of-day-lab)) |
 | [GitLab CI/CD ↗](https://docs.gitlab.com/ee/ci/), [CI/CD YAML syntax reference ↗](https://docs.gitlab.com/ee/ci/yaml/) | documentation the instructor pointed to |
 | [Install GitLab Runner manually ↗](https://docs.gitlab.com/runner/install/linux-manually.html), [lindevs: Install GitLab Runner on Ubuntu ↗](https://lindevs.com/install-gitlab-runner-on-ubuntu/) | runner install guides from the slide notes |
@@ -36,12 +36,19 @@ No GitLab Runner or Docker was available while writing the notes. The pipelines 
 | [03 · Runners](/devops-notes/en/gitlab-cicd/runnery/) | recording 01:34–02:29 and 03:50–03:56 (architecture, install, registration, tags, `config.toml`); slides *Architecture*, *GitLab Runner*, *Types of Runners*, *Demo* |
 | [04 · Cache and artifacts](/devops-notes/en/gitlab-cicd/cache-a-artefakty/) | recording 03:56–04:35 (calculator in C, cache, `dos2unix`, artifacts, questions); slides *Sample*, *cache*, *artifacts* |
 | [05 · Controlling jobs](/devops-notes/en/gitlab-cicd/riadenie-jobov/) | recording 04:35–04:56 (`tags`, `when`, `only`/`except`, `before_script`, `image`, hidden jobs, `include`), 05:15 (the *Pipelines* lab); slides *when*, *only and except*, *Syntax*, *Hide jobs*, *Include* |
+| [06 · Status and schedules](/devops-notes/en/gitlab-cicd/stav-pipeline/) | day 2 — recording 00:00–00:56 (questions on cache and artifacts, notifications, New pipeline, schedules, the Java lab); slides *Checking build status*, *Schedules*, *Lab* |
+| [07 · Pipeline types and needs](/devops-notes/en/gitlab-cicd/typy-pipeline/) | day 2 — recording 01:16–02:01 (basic vs. DAG, `needs`, the shared vs. own runner lab, images with Java); slides *Pipeline Types*, *Basic Pipelines*, *Directed Acyclic Graph Pipelines*, *Lab*; a student's solution from the shared document |
+| [08 · Variables](/devops-notes/en/gitlab-cicd/premenne/) | day 2 — recording 02:01–02:15 (predefined, your own, project, at run time); slides *Environment variables*, *Variables usage*, *Variables definitions*, *GitLab UI*, *Pipeline input parameters* |
+| [09 · SSH from a pipeline](/devops-notes/en/gitlab-cicd/ssh-z-pipeline/) | day 2 — recording 02:15–02:38 (keys, `SSH_PRIVATE_KEY`, the job, solving Permission denied), 03:51 (the sshpass lab wasn't done); slides *Demo*, *Lab*; the documentation *SSH keys when using the Docker executor* |
+| [10 · GitLab Pages](/devops-notes/en/gitlab-cicd/gitlab-pages/) | day 2 — recording 03:52–04:33 (Pages, the Plain HTML template, the Publican lab, GitBook); slides *GitLab Pages*, *Solution – .gitlab-ci.yml*, *Lab XML → HTML* |
 
 Screenshots of slides are marked "from the slides"; the pipeline graphs are from GitLab in the recording. Each has its time in the recording.
 
 ## Corrections
 
 Compared with the lecture, according to GitLab's documentation:
+
+**Day 1**
 
 - **Default stage** — a job without `stage` is in the `test` stage (the instructor wasn't sure whether it's `test` or `default`).
 - **Tags for all jobs** — the instructor said they can only be set on each job (GitLab rejected a top-level `tags`). Common tags are set with `default:` → `tags:`.
@@ -50,3 +57,11 @@ Compared with the lecture, according to GitLab's documentation:
 - **`only`/`except`** — not just branch names, also tags and other conditions. Today they're replaced by `rules`.
 - **`when: delayed`** needs `start_in` (not on the slide).
 - **Continuous delivery vs. deployment** — the instructor described CD generally as deployment. The difference (manual vs. automatic deployment to production) is from the *What is CD vs CD?* slide.
+
+**Day 2**
+
+- **Artifacts between jobs** — answering a question, it was said that an artifact is available only in the job where it's defined, and that only the cache carries a result to the next job (otherwise you compile again). Jobs in later stages **download the artifacts of earlier stages automatically** (with `needs`, only from the jobs in `needs`).
+- **`$CI_COMMIT_REF_SLUG`** isn't "the commit name or ID" but the **branch or tag** name adjusted for URLs and file names.
+- **The `openjdk` image** — `openjdk:latest` is no longer on Docker Hub (the official `openjdk` images are deprecated). E.g. `eclipse-temurin` works.
+- **Notifications** are in your profile under *Edit profile → Notifications* (the instructor first looked for them in the project settings).
+- **The Java lab** — the instructor's solution had a typo `scripts:` (correct: `script:`); students found it on the course.

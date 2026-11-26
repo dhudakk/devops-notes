@@ -6,23 +6,23 @@ sidebar:
   order: 99
 ---
 
-Kurz **GitLab CI/CD** (štyri dni) vedie Anton. Poznámky k 1. dňu vznikli **iba zo záznamu** — z prepisu zvuku a zo snímok obrazovky. Slajdy ani dokument s labákmi ako súbor k dispozícii neboli. Kód, ktorý lektor písal na obrazovke, je prepísaný zo záznamu. Text, ktorý bol iba na slajdoch a lektor ho nepovedal, je označený „zo slajdov“.
+Kurz **GitLab CI/CD** (štyri dni) vedie Anton. Poznámky k 1. a 2. dňu vznikli **iba zo záznamov** — z prepisu zvuku a zo snímok obrazovky. Slajdy ani dokument s labákmi ako súbor k dispozícii neboli. Kód, ktorý lektor písal na obrazovke, je prepísaný zo záznamu. Text, ktorý bol iba na slajdoch a lektor ho nepovedal, je označený „zo slajdov“.
 
 :::note[Čo v poznámkach zámerne chýba]
-Token runnera (`glrt-…`) bol na obrazovke niekoľkokrát — v poznámkach je `<RUNNER_TOKEN>`. Mená a tváre účastníkov z videohovoru, adresy laboratórnych strojov, URL projektov s menom lektora a obrazovky zdieľané účastníkmi v poznámkach nie sú. Snímky sú orezané iba na obsah slajdu alebo grafu.
+Token runnera (`glrt-…`) bol na obrazovke niekoľkokrát — v poznámkach je `<RUNNER_TOKEN>`. Na 2. deň bol na obrazovke vypísaný privátny SSH kľúč — v poznámkach nie je. IP adresy laboratórnych strojov sú `<IP>`, adresa archívu k labáku Publican `<DEVOPS_TAR_URL>`. Mená a tváre účastníkov z videohovoru, URL projektov s menom lektora, hodnoty premenných a obrazovky zdieľané účastníkmi v poznámkach nie sú. Snímky sú orezané iba na obsah slajdu alebo grafu.
 :::
 
 :::caution[Pipeline neboli spustené]
-Pri písaní poznámok nebol k dispozícii GitLab Runner ani Docker. Pipeline sú prepísané zo záznamu, kde na kurze prešli. `calc.c`, `test.sh` a skripty labáku 5.1 sú odskúšané lokálne s gcc a bashom, YAML je overený parserom.
+Pri písaní poznámok nebol k dispozícii GitLab Runner, Docker ani Java. Pipeline sú prepísané zo záznamu, kde na kurze prešli. Lokálne sú odskúšané: `calc.c`, `test.sh` a skripty labáku 5.1 (gcc, bash), build s premennými z kapitoly 8 a načítanie SSH kľúča cez `ssh-agent` z kapitoly 9. YAML všetkých ukážok je overený parserom. Riešenia s Javou, sshpass a Publicanom spustené neboli.
 :::
 
 ## Materiály
 
 | Materiál | Obsah |
 | --- | --- |
-| záznam 1. dňa (5 h 50 min) | prepis zvuku (Soniox), snímky obrazovky |
-| slajdy *GitLab CI/CD* (Google Slides, iba vo videu) | úvod CI/CD, definície, config, architektúra, runnery, using pipelines |
-| zdieľaný dokument s kódom | `calc.c`, `test.sh`, stavy pipeline počas dňa |
+| záznam 1. dňa (5 h 50 min) a 2. dňa (4 h 34 min) | prepis zvuku (Soniox), snímky obrazovky |
+| slajdy *GitLab CI/CD* (Google Slides, iba vo videu) | úvod CI/CD, definície, config, architektúra, runnery, using pipelines, checking build status, pipeline types, environment variables, GitLab Pages |
+| zdieľaný dokument s kódom | `calc.c`, `test.sh`, stavy pipeline počas dňa, DAG ukážka, riešenia študentov, SSH job |
 | zadanie *Pipelines* | záverečný labák ([cvičenie 5.1](/devops-notes/gitlab-cicd/riadenie-jobov/#51--pipelines-labák-na-konci-dňa)) |
 | [GitLab CI/CD ↗](https://docs.gitlab.com/ee/ci/), [CI/CD YAML syntax reference ↗](https://docs.gitlab.com/ee/ci/yaml/) | dokumentácia, na ktorú lektor odkazoval |
 | [Install GitLab Runner manually ↗](https://docs.gitlab.com/runner/install/linux-manually.html), [lindevs: Install GitLab Runner on Ubuntu ↗](https://lindevs.com/install-gitlab-runner-on-ubuntu/) | návody na inštaláciu runnera z poznámok k slajdom |
@@ -36,12 +36,19 @@ Pri písaní poznámok nebol k dispozícii GitLab Runner ani Docker. Pipeline s�
 | [03 · Runnery](/devops-notes/gitlab-cicd/runnery/) | záznam 01:34–02:29 a 03:50–03:56 (architektúra, inštalácia, registrácia, tags, `config.toml`); slajdy *Architecture*, *GitLab Runner*, *Types of Runners*, *Demo* |
 | [04 · Cache a artefakty](/devops-notes/gitlab-cicd/cache-a-artefakty/) | záznam 03:56–04:35 (kalkulačka v C, cache, `dos2unix`, artefakty, otázky); slajdy *Sample*, *cache*, *artifacts* |
 | [05 · Riadenie jobov](/devops-notes/gitlab-cicd/riadenie-jobov/) | záznam 04:35–04:56 (`tags`, `when`, `only`/`except`, `before_script`, `image`, skryté joby, `include`), 05:15 (labák *Pipelines*); slajdy *when*, *only and except*, *Syntax*, *Hide jobs*, *Include* |
+| [06 · Stav a plánovanie](/devops-notes/gitlab-cicd/stav-pipeline/) | deň 2 — záznam 00:00–00:56 (otázky k cache a artefaktom, notifikácie, New pipeline, schedules, labák s Javou); slajdy *Checking build status*, *Schedules*, *Lab* |
+| [07 · Typy pipeline a needs](/devops-notes/gitlab-cicd/typy-pipeline/) | deň 2 — záznam 01:16–02:01 (basic vs. DAG, `needs`, labák so zdieľaným a vlastným runnerom, obrazy s Javou); slajdy *Pipeline Types*, *Basic Pipelines*, *Directed Acyclic Graph Pipelines*, *Lab*; riešenie študenta zo zdieľaného dokumentu |
+| [08 · Premenné](/devops-notes/gitlab-cicd/premenne/) | deň 2 — záznam 02:01–02:15 (preddefinované, vlastné, projektové, pri spustení); slajdy *Environment variables*, *Variables usage*, *Variables definitions*, *GitLab UI*, *Pipeline input parameters* |
+| [09 · SSH z pipeline](/devops-notes/gitlab-cicd/ssh-z-pipeline/) | deň 2 — záznam 02:15–02:38 (kľúče, `SSH_PRIVATE_KEY`, job, riešenie Permission denied), 03:51 (labák sshpass sa nerobil); slajdy *Demo*, *Lab*; dokumentácia *SSH keys when using the Docker executor* |
+| [10 · GitLab Pages](/devops-notes/gitlab-cicd/gitlab-pages/) | deň 2 — záznam 03:52–04:33 (Pages, šablóna Plain HTML, labák Publican, GitBook); slajdy *GitLab Pages*, *Solution – .gitlab-ci.yml*, *Lab XML → HTML* |
 
 Snímky zo slajdov sú označené „zo slajdov“, grafy pipeline sú z GitLabu na zázname. Pri každej je čas v zázname.
 
 ## Opravy
 
 Oproti prednáške, podľa dokumentácie GitLabu:
+
+**Deň 1**
 
 - **Predvolená stage** — job bez `stage` je v stage `test` (lektor si nebol istý, či `test` alebo `default`).
 - **Tagy pre všetky joby** — lektor povedal, že sa dajú iba pri každom jobe zvlášť (`tags` na najvyššej úrovni GitLab neprijal). Spoločné tagy sa nastavia cez `default:` → `tags:`.
@@ -50,3 +57,11 @@ Oproti prednáške, podľa dokumentácie GitLabu:
 - **`only`/`except`** — nie iba názvy vetiev, ale aj tagy a ďalšie podmienky. Dnes ich nahrádza `rules`.
 - **`when: delayed`** potrebuje `start_in` (na slajde nie je).
 - **Continuous delivery vs. deployment** — lektor CD opísal všeobecne ako nasadzovanie. Rozdiel (ručné vs. automatické nasadenie do produkcie) je zo slajdu *What is CD vs CD?*.
+
+**Deň 2**
+
+- **Artefakty medzi jobmi** — na otázku zaznelo, že artefakt je prístupný iba v jobe, kde je definovaný, a výsledok do ďalšieho jobu prenesie iba cache (inak treba kompilovať znova). Joby neskorších stage si artefakty predchádzajúcich stage **stiahnu automaticky** (pri `needs` iba z jobov v `needs`).
+- **`$CI_COMMIT_REF_SLUG`** nie je „názov alebo ID commitu“, ale názov **vetvy alebo tagu** upravený pre URL a mená súborov.
+- **Obraz `openjdk`** — `openjdk:latest` na Docker Hube už nie je (oficiálne `openjdk` obrazy sú zastarané). Funguje napr. `eclipse-temurin`.
+- **Notifikácie** sú v profile v *Edit profile → Notifications* (lektor ich najprv hľadal v nastaveniach projektu).
+- **Labák s Javou** — lektorovo riešenie malo preklep `scripts:` (správne `script:`), študenti ho na kurze našli.

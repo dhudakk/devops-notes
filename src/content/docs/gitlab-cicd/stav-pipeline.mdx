@@ -1,0 +1,169 @@
+---
+title: Stav a plánovanie pipeline
+description: Ešte raz cache a artefakty (name, key), notifikácie o zlyhaní, ručné spustenie a opakovanie jobu, plánované pipeline cez cron a projekt importovaný z GitHubu (Java Hello World).
+kind: chapter
+day: 2
+sidebar:
+  order: 6
+  label: 06 · Stav a plánovanie
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Artefakt sa dá pomenovať (`artifacts: name:`), cache oddeliť kľúčom (`cache: key:`, napr. `$CI_COMMIT_REF_SLUG`).
+- O zlyhanej pipeline príde **e-mail**. Vypneš ho v profile (*Edit profile → Notifications*) alebo zvončekom pri projekte.
+- *Build → Pipelines → **New pipeline*** spustí pipeline ručne — vyberieš vetvu a môžeš pridať premenné. Job zopakuješ tlačidlom **Retry**.
+- *Build → **Pipeline schedules*** spúšťa pipeline pravidelne podľa **cronu** (napr. o polnoci, raz týždenne).
+- Projekt z existujúceho repozitára: *New project → **Import project** → Repository by URL*.
+</KeyPoints>
+
+## Ešte raz cache a artefakty
+
+Deň začal otázkou z labáku *Pipelines*: kam dať `artifacts`, keď sa kompiluje v jednom jobe a výsledok sa má uložiť v ďalšom.
+
+- **artifacts** — výsledok, ktorý si chceš z jobu **stiahnuť**. Pri jobe sú tlačidlá *Keep*, *Download*, *Browse*; v projekte aj v *Build → Artifacts*.
+- **cache** — dočasné odkladanie, k výsledku sa cez GitLab nedostaneš.
+
+Lektor odporúčal: v jobe, ktorý výsledok vytvorí, `cache`; v jobe, ktorý ho má uložiť, `cache` (aby ho dostal) aj `artifacts` (aby sa dal stiahnuť). Funguje aj artefakt v oboch jobch.
+
+:::caution[Oprava]
+Na kurze zaznelo, že výsledok z jedného jobu do ďalšieho prenesie iba cache, inak treba kompilovať znova. Podľa dokumentácie joby v neskorších stage **dostanú artefakty z predchádzajúcich stage automaticky** — artefakt v `compiling` stačí, `testing_file` aj `uploading` ho majú. Pozri [cvičenie 4.2](/devops-notes/gitlab-cicd/cache-a-artefakty/#42--iba-artefakty).
+:::
+
+Obom sa dajú pridať ďalšie vlastnosti (pozri [CI/CD YAML syntax reference ↗](https://docs.gitlab.com/ee/ci/yaml/)):
+
+```yaml
+compile:
+  script:
+    - gcc -o calc calc.c
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"   # samostatná cache pre každú vetvu
+    paths:
+      - ./calc
+  artifacts:
+    name: vysledok              # meno stiahnutého archívu
+    paths:
+      - ./calc
+```
+
+`key` oddelí cache — joby s rovnakým kľúčom ju zdieľajú, iný kľúč = iná cache. `$CI_COMMIT_REF_SLUG` je názov vetvy alebo tagu upravený do tvaru vhodného do URL a mien súborov (malé písmená, iné znaky nahradené `-`).
+
+## Stav pipeline
+
+*Build → Pipelines* poznáš — stav každej pipeline, rozkliknutie jobov a ich logov. Job zlyhá, keď skončí s nenulovou návratovou hodnotou. Ďalej:
+
+- **e-mail pri zlyhaní** — GitLab pošle správu, keď pipeline nezbehne (na kurze prišla s oneskorením 20–30 minút). Vypnúť sa dá v profile vpravo hore → *Edit profile → Notifications* — globálne alebo pre každý projekt zvlášť.
+- **Clear runner caches** — vyčistí cache, keď sa pipeline správa divne. Cache je v GitLabe uložená v objektovom úložisku (S3, Google Cloud Storage) a môže sa pokaziť.
+- **New pipeline** — spustí pipeline **ručne**, bez nového commitu. Vyberieš vetvu a môžeš nastaviť premenné (viac v kapitole [Premenné](/devops-notes/gitlab-cicd/premenne/#premenné-pri-spustení)).
+- **Retry** — pri jobe alebo celej pipeline; zopakuje beh.
+
+## Plánované pipeline
+
+Niekedy nechceš pipeline iba po commite, ale **pravidelne** — napr. odladený projekt, ktorý niečo automatizuje. Lektorov príklad: vlastný operačný systém. Pri každom príspevku stačí overiť, že sa aplikácia skompiluje, ale ISO obraz sa zostaví raz za noc alebo raz týždenne.
+
+*Build → Pipeline schedules → New schedule*:
+
+| Pole | Príklad |
+| --- | --- |
+| **Description** | `build ISO` |
+| **Interval pattern** | preddefinované (každý deň, týždeň, mesiac) alebo **Custom** v tvare cron |
+| **Cron timezone** | časová zóna, v ktorej sa čas počíta |
+| **Target branch** | `main` |
+| **Variables** | premenné len pre tento plán (napr. `BUILD_ISO=true`, na ktorú reaguje job) |
+| **Activated** | zapnuté / vypnuté |
+
+Cron je rovnaký ako v Linuxe — päť polí *minúta hodina deň mesiac deň_v_týždni*:
+
+```text
+49 0 * * *     # každý deň o 00:49
+0 2 * * *      # každý deň o 02:00
+0 0 22 * *     # 22. v mesiaci o polnoci
+0 3 * * 1      # každý pondelok o 03:00
+```
+
+V zozname plánov vidíš, kedy sa plán **najbližšie spustí** a kto je jeho vlastník.
+
+Zo slajdov: plán spúšťa pipeline v intervaloch, napr. *každý mesiac 22. pre určitú vetvu* alebo *raz denne*.
+
+## Projekt z GitHubu
+
+Pri labáku s Javou sa nekopíruje kód ručne. *New project → **Import project** → **Repository by URL*** a zadáš URL verejného repozitára — meno a heslo netreba. Doplníš názov projektu, menný priestor a viditeľnosť.
+
+## Otestuj sa
+
+<Question q="Ako spustíš pipeline bez nového commitu?">
+*Build → Pipelines → New pipeline*, vyberieš vetvu (a prípadne premenné) a spustíš.
+</Question>
+
+<Question q="Na čo slúži `cache: key:`?">
+Oddelí cache — joby s rovnakým kľúčom zdieľajú jednu cache, s iným kľúčom majú vlastnú. Napr. `$CI_COMMIT_REF_SLUG` dá každej vetve svoju cache.
+</Question>
+
+<Question q="Čo znamená cron `0 2 * * *`?">
+Každý deň o 02:00.
+</Question>
+
+<Question q="Kde vypneš e-maily o zlyhaných pipeline?">
+V profile → *Edit profile → Notifications*, globálne alebo pre konkrétny projekt.
+</Question>
+
+<Question q="Prečo by si niektorý job spúšťal iba v pláne, nie pri každom commite?">
+Je drahý alebo dlhý (napr. zostavenie ISO obrazu). Pri commitoch stačí rýchla kontrola, celý build raz za noc.
+</Question>
+
+## Cvičenia
+
+### 6.1 · Stav a plán
+
+Zo slajdov (Lab):
+
+- pozri si stav predchádzajúcich zlyhaných pipeline a log jobu, ktorý zlyhal,
+- znova spusti posledný úspešný job,
+- naplánuj pipeline, ktorá pobeží každý deň o 02:00.
+
+<p class="practises">Precvičíš: *Pipelines*, *Retry*, *Pipeline schedules*, cron.</p>
+
+<Solution>
+1. *Build → Pipelines* — pipeline so stavom *failed*, klik na červený job → log (na konci býva chyba a *exit code*).
+2. Na stránke úspešného jobu tlačidlo **Retry**.
+3. *Build → Pipeline schedules → New schedule*: description napr. `nocny build`, *Custom* `0 2 * * *`, časová zóna podľa seba, vetva `main`, *Activated* → *Create pipeline schedule*. V zozname je čas najbližšieho spustenia; tlačidlom ▶ ho vyskúšaš hneď.
+</Solution>
+
+### 6.2 · Java Hello World
+
+Zo slajdov (Lab):
+
+1. Do nového projektu naklonuj repozitár `https://github.com/kriru/firstJava.git`.
+2. Použi obraz `ubuntu` a nainštaluj balík `default-jdk`.
+3. Pipeline skompiluje a spustí `HelloWorld.java` — `javac HelloWorld.java`, `java HelloWorld`.
+4. Skompilovaný `HelloWorld.class` si stiahni ako artefakt a spusti u seba.
+
+<p class="practises">Precvičíš: *Import project*, `artifacts`, Java v kontajneri.</p>
+
+<Solution variant="hint">
+*Import project → Repository by URL*. V jednom jobe stačí `apt update && apt install -y default-jdk`, `javac`, `java` a `artifacts` s `HelloWorld.class`.
+</Solution>
+
+<Solution>
+Lektorovo riešenie (na kurze ho poslal bez otestovania; študenti v ňom našli preklep `scripts:` namiesto `script:`, tu je opravený):
+
+```yaml title=".gitlab-ci.yml"
+image: ubuntu
+
+run:
+  script:
+    - apt update && apt install -y default-jdk
+    - javac HelloWorld.java
+    - java HelloWorld
+  artifacts:
+    paths:
+      - HelloWorld.class
+```
+
+Stiahnutý `HelloWorld.class` spustíš príkazom `java HelloWorld` v adresári, kde je súbor. Ak máš doma **staršiu Javu**, nespustí triedu skompilovanú novšou — študent to vyriešil `javac --release 8 HelloWorld.java` (bajtkód pre Javu 8 beží aj na novších).
+
+Pipeline nebola pri písaní poznámok spustená (nebola k dispozícii Java ani runner); na kurze študentom prešla.
+</Solution>

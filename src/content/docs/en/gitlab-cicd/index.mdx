@@ -1,6 +1,6 @@
 ---
 title: GitLab CI/CD
-description: Four-day GitLab CI/CD course (instructor Anton). From the SDLC, DevOps, and CI/CD terms, through a first pipeline and your own GitLab Runner, to cache, artifacts, and the keywords that control when and where a job runs.
+description: Four-day GitLab CI/CD course (instructor Anton). From the SDLC, DevOps, and CI/CD terms, through a first pipeline, your own GitLab Runner, cache, artifacts, and controlling jobs, to DAG pipelines, variables, SSH from a job, and GitLab Pages.
 kind: overview
 sidebar:
   order: 0
@@ -24,8 +24,8 @@ import ChapterList from '../../../../components/ChapterList.astro';
 ## Course outline
 
 1. **Day 1** — the SDLC, DevOps, CI and CD, why GitLab. The terms pipeline, stage, job, runner, variables, artifact, and cache. An account on gitlab.com, a first pipeline in the Pipeline editor, turning CI/CD off and `[skip ci]`. GitLab + Runner architecture, installing and registering your own runner, `tags`. A pipeline for a C program: `cache`, `artifacts`, `when`, `only`/`except`, `before_script`/`after_script`, a per-job `image`, hidden jobs, and `include`.
-2. **Day 2** — no notes yet.
+2. **Day 2** — `cache: key` and `artifacts: name`, notifications, running pipelines by hand and on a schedule (cron), importing a project from GitHub (Java). Basic and DAG pipelines with `needs`, shared vs. own runner. Variables — predefined, in `.gitlab-ci.yml`, in the project settings (Variable/File, masked, protected), and at run time. SSH from a job to a remote machine. GitLab Pages and documentation from XML (Publican).
 
 :::note[Experiment: notes from a video]
-These notes were made from the lecture recording only (a transcript and screenshots). The slides weren't available as a file, so slide text is copied from the recording and marked "from the slides".
+These notes were made from the lecture recordings only (a transcript and screenshots). The slides weren't available as a file, so slide text is copied from the recording and marked "from the slides".
 :::

@@ -1,0 +1,169 @@
+---
+title: Pipeline status and schedules
+description: Cache and artifacts once more (name, key), failure notifications, running a pipeline by hand and retrying a job, scheduled pipelines with cron, and a project imported from GitHub (Java Hello World).
+kind: chapter
+day: 2
+sidebar:
+  order: 6
+  label: 06 · Status and schedules
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- An artifact can be named (`artifacts: name:`), and a cache separated with a key (`cache: key:`, e.g. `$CI_COMMIT_REF_SLUG`).
+- A failed pipeline sends an **email**. Turn it off in your profile (*Edit profile → Notifications*) or with the bell on the project.
+- *Build → Pipelines → **New pipeline*** runs a pipeline by hand — pick a branch and optionally add variables. Repeat a job with **Retry**.
+- *Build → **Pipeline schedules*** runs a pipeline regularly on a **cron** schedule (e.g. at midnight, once a week).
+- A project from an existing repository: *New project → **Import project** → Repository by URL*.
+</KeyPoints>
+
+## Cache and artifacts once more
+
+The day started with a question from the *Pipelines* lab: where do `artifacts` go when you compile in one job and the result should be saved in the next?
+
+- **artifacts** — a result you want to **download** from the job. The job has *Keep*, *Download*, *Browse* buttons; the project also has *Build → Artifacts*.
+- **cache** — temporary storage; you can't get at the result through GitLab.
+
+The instructor recommended: `cache` in the job that creates the result; in the job that should save it, `cache` (to receive it) and `artifacts` (so it can be downloaded). An artifact in both jobs works too.
+
+:::caution[Correction]
+On the course it was said that only the cache carries a result to the next job, otherwise you have to compile again. According to the documentation, jobs in later stages **get the artifacts of earlier stages automatically** — an artifact in `compiling` is enough, and both `testing_file` and `uploading` have it. See [exercise 4.2](/devops-notes/en/gitlab-cicd/cache-a-artefakty/#42--artifacts-only).
+:::
+
+Both can take more properties (see the [CI/CD YAML syntax reference ↗](https://docs.gitlab.com/ee/ci/yaml/)):
+
+```yaml
+compile:
+  script:
+    - gcc -o calc calc.c
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"   # a separate cache for each branch
+    paths:
+      - ./calc
+  artifacts:
+    name: vysledok              # name of the downloaded archive ("result")
+    paths:
+      - ./calc
+```
+
+`key` separates caches — jobs with the same key share one, a different key means a different cache. `$CI_COMMIT_REF_SLUG` is the branch or tag name turned into a form fit for URLs and file names (lowercase, other characters replaced with `-`).
+
+## Pipeline status
+
+You know *Build → Pipelines* — the status of each pipeline, opening jobs and their logs. A job fails when it ends with a non-zero exit code. Also:
+
+- **email on failure** — GitLab sends a message when a pipeline fails (on the course it arrived 20–30 minutes late). Turn it off in your profile, top right → *Edit profile → Notifications* — globally or per project.
+- **Clear runner caches** — clears the cache when the pipeline acts oddly. GitLab keeps the cache in object storage (S3, Google Cloud Storage), and it can break.
+- **New pipeline** — runs a pipeline **by hand**, without a new commit. Pick the branch and optionally set variables (more in [Variables](/devops-notes/en/gitlab-cicd/premenne/#variables-at-run-time)).
+- **Retry** — on a job or a whole pipeline; runs it again.
+
+## Scheduled pipelines
+
+Sometimes you want a pipeline not only after a commit but **regularly** — e.g. a finished project that automates something. The instructor's example: your own operating system. For each contribution it's enough to check that the application compiles, but the ISO image is built once a night or once a week.
+
+*Build → Pipeline schedules → New schedule*:
+
+| Field | Example |
+| --- | --- |
+| **Description** | `build ISO` |
+| **Interval pattern** | presets (every day, week, month) or **Custom** in cron form |
+| **Cron timezone** | the time zone the time is counted in |
+| **Target branch** | `main` |
+| **Variables** | variables for this schedule only (e.g. `BUILD_ISO=true`, which a job reacts to) |
+| **Activated** | on / off |
+
+Cron is the same as on Linux — five fields, *minute hour day month weekday*:
+
+```text
+49 0 * * *     # every day at 00:49
+0 2 * * *      # every day at 02:00
+0 0 22 * *     # on the 22nd of the month at midnight
+0 3 * * 1      # every Monday at 03:00
+```
+
+The schedule list shows when each schedule **runs next** and who owns it.
+
+From the slides: a schedule runs pipelines at intervals, e.g. *every month on the 22nd for a certain branch* or *once every day*.
+
+## A project from GitHub
+
+For the Java lab you don't copy code by hand. *New project → **Import project** → **Repository by URL*** and enter the URL of a public repository — no username or password needed. Fill in the project name, namespace, and visibility.
+
+## Test yourself
+
+<Question q="How do you run a pipeline without a new commit?">
+*Build → Pipelines → New pipeline*, pick the branch (and optionally variables) and run it.
+</Question>
+
+<Question q="What is `cache: key:` for?">
+It separates caches — jobs with the same key share one cache, with a different key they have their own. E.g. `$CI_COMMIT_REF_SLUG` gives each branch its own cache.
+</Question>
+
+<Question q="What does the cron `0 2 * * *` mean?">
+Every day at 02:00.
+</Question>
+
+<Question q="Where do you turn off emails about failed pipelines?">
+In your profile → *Edit profile → Notifications*, globally or for a specific project.
+</Question>
+
+<Question q="Why would you run some job only on a schedule, not on every commit?">
+It's expensive or long (e.g. building an ISO image). A quick check is enough for commits, the full build once a night.
+</Question>
+
+## Exercises
+
+### 6.1 · Status and schedule
+
+From the slides (Lab):
+
+- look at the status of earlier failed pipelines and the log of the failed job,
+- run the last successful job again,
+- schedule a pipeline that runs every day at 02:00.
+
+<p class="practises">Practises: *Pipelines*, *Retry*, *Pipeline schedules*, cron.</p>
+
+<Solution>
+1. *Build → Pipelines* — a pipeline with the status *failed*, click the red job → the log (the error and the *exit code* are usually at the end).
+2. On the page of a successful job, the **Retry** button.
+3. *Build → Pipeline schedules → New schedule*: description e.g. `nightly build`, *Custom* `0 2 * * *`, your time zone, branch `main`, *Activated* → *Create pipeline schedule*. The list shows the next run time; the ▶ button tries it right away.
+</Solution>
+
+### 6.2 · Java Hello World
+
+From the slides (Lab):
+
+1. Clone the repository `https://github.com/kriru/firstJava.git` into a new project.
+2. Use the `ubuntu` image and install the `default-jdk` package.
+3. The pipeline compiles and runs `HelloWorld.java` — `javac HelloWorld.java`, `java HelloWorld`.
+4. Download the compiled `HelloWorld.class` as an artifact and run it on your machine.
+
+<p class="practises">Practises: *Import project*, `artifacts`, Java in a container.</p>
+
+<Solution variant="hint">
+*Import project → Repository by URL*. One job is enough: `apt update && apt install -y default-jdk`, `javac`, `java`, and `artifacts` with `HelloWorld.class`.
+</Solution>
+
+<Solution>
+The instructor's solution (sent on the course untested; students found a typo `scripts:` instead of `script:`, fixed here):
+
+```yaml title=".gitlab-ci.yml"
+image: ubuntu
+
+run:
+  script:
+    - apt update && apt install -y default-jdk
+    - javac HelloWorld.java
+    - java HelloWorld
+  artifacts:
+    paths:
+      - HelloWorld.class
+```
+
+Run the downloaded `HelloWorld.class` with `java HelloWorld` in the folder where the file is. If you have an **older Java** at home, it won't run a class compiled by a newer one — a student solved it with `javac --release 8 HelloWorld.java` (Java 8 bytecode also runs on newer versions).
+
+The pipeline wasn't run while writing the notes (no Java or runner available); it passed for students on the course.
+</Solution>

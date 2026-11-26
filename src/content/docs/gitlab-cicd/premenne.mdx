@@ -1,0 +1,229 @@
+---
+title: Premenné
+description: Preddefinované premenné GitLabu, vlastné premenné v .gitlab-ci.yml (globálne a v jobe), premenné v nastaveniach projektu (typ Variable a File, maskovanie, ochrana) a premenné pri ručnom spustení pipeline.
+kind: chapter
+day: 2
+sidebar:
+  order: 8
+  label: 08 · Premenné
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **Preddefinované** premenné dáva GitLab každému jobu: `$CI_JOB_NAME`, `$CI_JOB_STAGE`, `$CI_PIPELINE_ID`, `$CI_COMMIT_REF_SLUG`…
+- **Vlastné** v `.gitlab-ci.yml`: `variables:` na najvyššej úrovni (globálne) alebo v jobe. Premenná v jobe **prepíše** globálnu.
+- **Projektové** v *Settings → CI/CD → Variables* — tajomstvá nepatria do repozitára. Typ **Variable** (hodnota) alebo **File** (premenná obsahuje **cestu** k súboru s hodnotou).
+- **Masked** = v logu `[MASKED]`; **Protected** = iba pre chránené vetvy a tagy.
+- Pri **New pipeline** zadáš premennú ručne — prepíše hodnotu z projektu.
+</KeyPoints>
+
+## Na čo sú premenné
+
+Premenné prostredia poznáš z príkazového riadku — napr. `PATH` hovorí shellu, kde hľadať príkazy. Pri kontajneroch v Dockeri si cez ne nastavoval služby: heslo roota pre MySQL, port Apache. V GitLabe je to rovnaké: premenné, ktoré **dáva GitLab**, a premenné, ktoré si **zadefinuješ sám**.
+
+## Preddefinované premenné
+
+Úplný zoznam je v dokumentácii — [Predefined CI/CD variables ↗](https://docs.gitlab.com/ee/ci/variables/predefined_variables.html). Hľadaj cez Ctrl+F. Príklady:
+
+| Premenná | Hodnota |
+| --- | --- |
+| `CI_JOB_NAME` | meno aktuálneho jobu |
+| `CI_JOB_STAGE` | stage aktuálneho jobu |
+| `CI_JOB_IMAGE` | obraz, v ktorom job beží |
+| `CI_PIPELINE_ID`, `CI_PIPELINE_URL` | ID pipeline a odkaz na ňu |
+| `CI_PROJECT_ID`, `CI_PROJECT_NAME` | ID a meno projektu |
+| `CI_COMMIT_REF_SLUG` | vetva alebo tag v tvare vhodnom do URL a mien súborov |
+| `CI_DEFAULT_BRANCH` | hlavná vetva projektu (`main`) |
+
+K hodnote sa dostaneš ako v shelli — dolár a meno:
+
+```yaml
+image: busybox
+
+test_variable:
+  script:
+    - echo $CI_JOB_STAGE
+    - echo $CI_JOB_NAME
+```
+
+## Vlastné premenné v .gitlab-ci.yml
+
+`variables:` na najvyššej úrovni platí pre všetky joby, v jobe iba pre ten job. Rovnaké meno v jobe **prepíše** globálnu hodnotu:
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+variables:            # globálne
+  APP: "super app"
+  PORT: "8080"
+
+test_variable:
+  variables:          # iba pre tento job
+    APP2: "nieco ine"
+    APP: "ina hodnota"
+  stage: test
+  script:
+    - echo $CI_JOB_STAGE
+    - echo $CI_JOB_NAME
+    - echo "$APP:$PORT"
+```
+
+Výstup jobu:
+
+```text
+$ echo $CI_JOB_STAGE
+test
+$ echo $CI_JOB_NAME
+test_variable
+$ echo "$APP:$PORT"
+ina hodnota:8080
+```
+
+Zo slajdov — tvar definície:
+
+```yaml
+variables:
+  TEST: "HELLO WORLD"
+```
+
+### Premenné ako konštanty
+
+Premenné urobia pipeline univerzálnejšou. Lektor prepísal kalkulačku z 1. dňa tak, aby mená súborov boli na jednom mieste. Keď sa program premenuje, zmeníš jeden riadok, nie hľadáš všetky výskyty:
+
+```yaml title=".gitlab-ci.yml (výňatok)"
+image: gcc
+
+variables:
+  VAR: "devops"
+  DIR: "dirout"
+  PROG: "calc.c"
+
+cache:
+  key: "$CI_COMMIT_REF_SLUG"
+  paths:
+    - $DIR/program*
+
+syntaxonly:
+  stage: syntax
+  script:
+    - gcc -fsyntax-only $PROG
+    - echo "$CI_JOB_NAME"
+    - echo "$CI_PIPELINE_ID"
+    - echo "$VAR"
+
+compiling:
+  stage: build
+  script:
+    - test -d $DIR || mkdir $DIR
+    - gcc -o $DIR/program $PROG
+```
+
+`test -d $DIR || mkdir $DIR` — ak adresár neexistuje, vytvor ho (to isté robí `mkdir -p $DIR`). Príkazy `compiling` sú odskúšané lokálne s gcc.
+
+## Premenné v nastaveniach projektu
+
+Heslá, tokeny a kľúče nepatria do `.gitlab-ci.yml` — ten je v repozitári. Patria do *Settings → CI/CD → **Variables** → Add variable*:
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/add-variable.webp" alt="Panel Add variable v GitLabe: Type Variable (default), Environments All (default), Visibility s možnosťami Visible, Masked (zvolené) a Masked and hidden, Flags s Protect variable (zaškrtnuté) a Expand variable reference, a pole Description." width="300" height="694" loading="lazy" />
+  <figcaption>Pridanie premennej v nastaveniach projektu. Záznam 02:11:42.</figcaption>
+</figure>
+
+| Voľba | Význam |
+| --- | --- |
+| **Type: Variable** | premenná obsahuje hodnotu |
+| **Type: File** | GitLab hodnotu uloží do dočasného súboru, premenná obsahuje **cestu** k nemu |
+| **Visible** | hodnota je v logu jobu |
+| **Masked** | v logu je `[MASKED]`; v nastaveniach sa dá zobraziť. Hodnota musí spĺňať podmienky (jeden riadok, dĺžka, povolené znaky) |
+| **Masked and hidden** | ani v nastaveniach sa po uložení nezobrazí |
+| **Protect variable** | premenná je iba v pipeline na **chránených** vetvách a tagoch (`main` je chránená) |
+| **Expand variable reference** | `$` v hodnote sa berie ako odkaz na inú premennú |
+
+Na kurze lektor pridal premennú `KEYAPI` (Variable) a `SUBORX` (File) a použil ich v jobe:
+
+```yaml
+test_variable:
+  script:
+    - echo "$KEYAPI"     # hodnota
+    - cat $SUBORX        # File → premenná je cesta k súboru
+```
+
+Obe boli maskované, takže log ukázal `[MASKED]`. Po prepnutí na *Visible* a novom behu sa vypísali hodnoty.
+
+Zo slajdov — príklad z dokumentácie: `KUBE_URL` typu Variable s URL a `KUBE_CA_PEM` typu File s certifikátom (`-----BEGIN CERTIFICATE-----…`). Súbor sa hodí pre certifikáty a kľúče, ktoré nástroj čaká ako súbor.
+
+## Premenné pri spustení
+
+Pri *Build → Pipelines → **New pipeline*** môžeš zadať premenné ručne. Lektor tak zadal `KEYAPI` s inou hodnotou — beh použil ručnú hodnotu namiesto tej z projektu. Rovnako sa dajú premenné zadať v **pláne** (*Pipeline schedules*).
+
+Zo slajdu *Pipeline input parameters* — formulár *Run pipeline* s vetvou a premennými („hodnoty z CI/CD settings sa použijú ako predvolené“).
+
+Poradie, kto vyhrá (od najsilnejšieho, podľa dokumentácie):
+
+1. premenné zadané pri spustení, v pláne alebo pri triggeri,
+2. premenné projektu (skupiny, inštancie),
+3. `variables:` v jobe,
+4. globálne `variables:` v `.gitlab-ci.yml`,
+5. preddefinované premenné.
+
+## Otestuj sa
+
+<Question q="Globálne je `APP: super app`, v jobe `APP: ina hodnota`. Čo vypíše `echo $APP` v tom jobe?">
+`ina hodnota` — premenná v jobe prepíše globálnu.
+</Question>
+
+<Question q="Čo obsahuje premenná typu File?">
+Cestu k dočasnému súboru, do ktorého GitLab uložil hodnotu. Obsah získaš napr. `cat $SUBORX`.
+</Question>
+
+<Question q="Prečo nedáš heslo do `variables:` v `.gitlab-ci.yml`?">
+Súbor je v repozitári — heslo by videl každý, kto vidí repozitár, aj v histórii. Tajomstvá patria do premenných projektu (maskované, chránené).
+</Question>
+
+<Question q="Čo spôsobí Protect variable?">
+Premenná je dostupná iba pre pipeline na chránených vetvách a tagoch.
+</Question>
+
+<Question q="Projekt má `KEYAPI=abc`, pri New pipeline zadáš `KEYAPI=xyz`. Ktorá hodnota platí?">
+`xyz` — premenné zadané pri spustení majú prednosť pred premennými projektu.
+</Question>
+
+<Question q="Ktorá premenná obsahuje meno aktuálneho jobu?">
+`$CI_JOB_NAME`.
+</Question>
+
+## Cvičenia
+
+### 8.1 · Premenné na troch miestach
+
+Vytvor projekt s jobom, ktorý vypíše `$CI_JOB_NAME`, globálnu premennú `APP`, jej prepísanú hodnotu v jobe a projektovú premennú `KEYAPI` (typ Variable, viditeľná) a `SUBOR` (typ File). Potom pipeline spusti ručne s inou hodnotou `KEYAPI`.
+
+<p class="practises">Precvičíš: `variables`, *Settings → CI/CD → Variables*, *New pipeline*.</p>
+
+<Solution>
+*Settings → CI/CD → Variables → Add variable*: `KEYAPI` (Variable, Visible, hodnota napr. `https://example.com`), `SUBOR` (File, Visible, hodnota napr. `skolenie devops`).
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+variables:
+  APP: "super app"
+
+vypis:
+  variables:
+    APP: "ina hodnota"
+  script:
+    - echo "$CI_JOB_NAME"
+    - echo "$APP"
+    - echo "$KEYAPI"
+    - echo "$SUBOR"      # cesta k súboru
+    - cat "$SUBOR"       # obsah
+```
+
+Log: `vypis`, `ina hodnota`, URL, cesta k dočasnému súboru, `skolenie devops`. Potom *Build → Pipelines → New pipeline*, premenná `KEYAPI` s inou hodnotou → log ukáže novú.
+
+Ak necháš *Protect variable* zapnuté, premenné budú iba na chránenej vetve (`main`).
+</Solution>

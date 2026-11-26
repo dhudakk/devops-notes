@@ -1,0 +1,229 @@
+---
+title: Variables
+description: GitLab's predefined variables, your own variables in .gitlab-ci.yml (global and per job), variables in the project settings (Variable and File type, masking, protection), and variables when running a pipeline by hand.
+kind: chapter
+day: 2
+sidebar:
+  order: 8
+  label: 08 · Variables
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- GitLab gives every job **predefined** variables: `$CI_JOB_NAME`, `$CI_JOB_STAGE`, `$CI_PIPELINE_ID`, `$CI_COMMIT_REF_SLUG`…
+- **Your own** in `.gitlab-ci.yml`: top-level `variables:` (global) or in a job. A variable in the job **overrides** the global one.
+- **Project** variables in *Settings → CI/CD → Variables* — secrets don't belong in the repository. Type **Variable** (a value) or **File** (the variable holds the **path** to a file with the value).
+- **Masked** = `[MASKED]` in the log; **Protected** = only for protected branches and tags.
+- With **New pipeline** you enter a variable by hand — it overrides the project value.
+</KeyPoints>
+
+## What variables are for
+
+You know environment variables from the command line — e.g. `PATH` tells the shell where to look for commands. With Docker containers you used them to configure services: the MySQL root password, the Apache port. GitLab is the same: variables **GitLab provides** and variables **you define**.
+
+## Predefined variables
+
+The full list is in the documentation — [Predefined CI/CD variables ↗](https://docs.gitlab.com/ee/ci/variables/predefined_variables.html). Search it with Ctrl+F. Examples:
+
+| Variable | Value |
+| --- | --- |
+| `CI_JOB_NAME` | name of the current job |
+| `CI_JOB_STAGE` | stage of the current job |
+| `CI_JOB_IMAGE` | the image the job runs in |
+| `CI_PIPELINE_ID`, `CI_PIPELINE_URL` | the pipeline ID and a link to it |
+| `CI_PROJECT_ID`, `CI_PROJECT_NAME` | the project ID and name |
+| `CI_COMMIT_REF_SLUG` | the branch or tag in a form fit for URLs and file names |
+| `CI_DEFAULT_BRANCH` | the project's main branch (`main`) |
+
+You get the value like in a shell — a dollar and the name:
+
+```yaml
+image: busybox
+
+test_variable:
+  script:
+    - echo $CI_JOB_STAGE
+    - echo $CI_JOB_NAME
+```
+
+## Your own variables in .gitlab-ci.yml
+
+Top-level `variables:` apply to all jobs, in a job only to that job. The same name in a job **overrides** the global value:
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+variables:            # global
+  APP: "super app"
+  PORT: "8080"
+
+test_variable:
+  variables:          # this job only
+    APP2: "nieco ine"
+    APP: "ina hodnota"
+  stage: test
+  script:
+    - echo $CI_JOB_STAGE
+    - echo $CI_JOB_NAME
+    - echo "$APP:$PORT"
+```
+
+(`nieco ine` = "something else", `ina hodnota` = "another value".) The job output:
+
+```text
+$ echo $CI_JOB_STAGE
+test
+$ echo $CI_JOB_NAME
+test_variable
+$ echo "$APP:$PORT"
+ina hodnota:8080
+```
+
+From the slides — the form of a definition:
+
+```yaml
+variables:
+  TEST: "HELLO WORLD"
+```
+
+### Variables as constants
+
+Variables make a pipeline more general. The instructor rewrote the day-1 calculator so the file names are in one place. When the program is renamed, you change one line instead of hunting down every occurrence:
+
+```yaml title=".gitlab-ci.yml (excerpt)"
+image: gcc
+
+variables:
+  VAR: "devops"
+  DIR: "dirout"
+  PROG: "calc.c"
+
+cache:
+  key: "$CI_COMMIT_REF_SLUG"
+  paths:
+    - $DIR/program*
+
+syntaxonly:
+  stage: syntax
+  script:
+    - gcc -fsyntax-only $PROG
+    - echo "$CI_JOB_NAME"
+    - echo "$CI_PIPELINE_ID"
+    - echo "$VAR"
+
+compiling:
+  stage: build
+  script:
+    - test -d $DIR || mkdir $DIR
+    - gcc -o $DIR/program $PROG
+```
+
+`test -d $DIR || mkdir $DIR` — if the folder doesn't exist, create it (the same as `mkdir -p $DIR`). The `compiling` commands were tested locally with gcc.
+
+## Variables in the project settings
+
+Passwords, tokens, and keys don't belong in `.gitlab-ci.yml` — it's in the repository. They go in *Settings → CI/CD → **Variables** → Add variable*:
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/add-variable.webp" alt="The Add variable panel in GitLab: Type Variable (default), Environments All (default), Visibility with the options Visible, Masked (selected), and Masked and hidden, Flags with Protect variable (ticked) and Expand variable reference, and a Description field." width="300" height="694" loading="lazy" />
+  <figcaption>Adding a variable in the project settings. Recording 02:11:42.</figcaption>
+</figure>
+
+| Option | Meaning |
+| --- | --- |
+| **Type: Variable** | the variable holds the value |
+| **Type: File** | GitLab saves the value to a temporary file; the variable holds the **path** to it |
+| **Visible** | the value shows in the job log |
+| **Masked** | the log shows `[MASKED]`; it can be revealed in the settings. The value must meet requirements (one line, length, allowed characters) |
+| **Masked and hidden** | not shown even in the settings after saving |
+| **Protect variable** | the variable exists only in pipelines on **protected** branches and tags (`main` is protected) |
+| **Expand variable reference** | `$` in the value is treated as a reference to another variable |
+
+On the course the instructor added a variable `KEYAPI` (Variable) and `SUBORX` (File, *subor* = "file") and used them in a job:
+
+```yaml
+test_variable:
+  script:
+    - echo "$KEYAPI"     # the value
+    - cat $SUBORX        # File → the variable is a path to a file
+```
+
+Both were masked, so the log showed `[MASKED]`. After switching them to *Visible* and running again, the values were printed.
+
+From the slides — an example from the documentation: `KUBE_URL` of type Variable with a URL and `KUBE_CA_PEM` of type File with a certificate (`-----BEGIN CERTIFICATE-----…`). A file suits certificates and keys that a tool expects as a file.
+
+## Variables at run time
+
+With *Build → Pipelines → **New pipeline*** you can enter variables by hand. The instructor entered `KEYAPI` with a different value — the run used the manual value instead of the project one. Variables can be set on a **schedule** too (*Pipeline schedules*).
+
+From the *Pipeline input parameters* slide — the *Run pipeline* form with a branch and variables ("values specified in CI/CD settings will be used by default").
+
+Which one wins (strongest first, according to the documentation):
+
+1. variables entered at run time, on a schedule, or with a trigger,
+2. project (group, instance) variables,
+3. `variables:` in a job,
+4. global `variables:` in `.gitlab-ci.yml`,
+5. predefined variables.
+
+## Test yourself
+
+<Question q="Globally `APP: super app`, in a job `APP: ina hodnota`. What does `echo $APP` print in that job?">
+`ina hodnota` — the job variable overrides the global one.
+</Question>
+
+<Question q="What does a File type variable contain?">
+The path to a temporary file where GitLab stored the value. Get the content with e.g. `cat $SUBORX`.
+</Question>
+
+<Question q="Why don't you put a password in `variables:` in `.gitlab-ci.yml`?">
+The file is in the repository — anyone who can see the repository would see the password, in the history too. Secrets go in project variables (masked, protected).
+</Question>
+
+<Question q="What does Protect variable do?">
+The variable is available only to pipelines on protected branches and tags.
+</Question>
+
+<Question q="The project has `KEYAPI=abc`, and with New pipeline you enter `KEYAPI=xyz`. Which value applies?">
+`xyz` — variables entered at run time take precedence over project variables.
+</Question>
+
+<Question q="Which variable holds the name of the current job?">
+`$CI_JOB_NAME`.
+</Question>
+
+## Exercises
+
+### 8.1 · Variables in three places
+
+Create a project with a job that prints `$CI_JOB_NAME`, a global variable `APP`, its overridden value in the job, a project variable `KEYAPI` (type Variable, visible), and `SUBOR` (type File). Then run the pipeline by hand with a different `KEYAPI` value.
+
+<p class="practises">Practises: `variables`, *Settings → CI/CD → Variables*, *New pipeline*.</p>
+
+<Solution>
+*Settings → CI/CD → Variables → Add variable*: `KEYAPI` (Variable, Visible, value e.g. `https://example.com`), `SUBOR` (File, Visible, value e.g. `skolenie devops`).
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+variables:
+  APP: "super app"
+
+vypis:
+  variables:
+    APP: "ina hodnota"
+  script:
+    - echo "$CI_JOB_NAME"
+    - echo "$APP"
+    - echo "$KEYAPI"
+    - echo "$SUBOR"      # path to the file
+    - cat "$SUBOR"       # content
+```
+
+The log: `vypis`, `ina hodnota`, the URL, the path to the temporary file, `skolenie devops`. Then *Build → Pipelines → New pipeline*, a `KEYAPI` variable with another value → the log shows the new one.
+
+If you leave *Protect variable* on, the variables exist only on a protected branch (`main`).
+</Solution>

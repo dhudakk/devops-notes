@@ -1,0 +1,201 @@
+---
+title: GitLab Pages
+description: A static website straight from the project — the pages job, the public folder as an artifact, the Pages/Plain HTML template, the address in Deploy → Pages, visibility, and a lab with documentation from XML (Publican).
+kind: chapter
+day: 2
+sidebar:
+  order: 10
+  label: 10 · GitLab Pages
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- **GitLab Pages** publishes a **static website** (HTML, CSS, images) straight from a project.
+- Three conditions: the job is called **`pages`**, the result is in a **`public`** folder, and `public` is the job's **artifact**.
+- The site's address: *Deploy → Pages*. Who can see it: *Settings → General → Visibility → Pages*.
+- `public` can sit ready in the repository, or the job can generate it — from Markdown, XML (Publican, GitBook…).
+- The site stays published until you turn it off; it doesn't expire.
+</KeyPoints>
+
+## What for
+
+GitLab Pages is a way to share static data or a static website straight from a project. The instructor's example: production shares files through S3 in AWS (paid). When developers test, it isn't ideal for each of them to add objects to the production S3 — Pages can serve the team instead.
+
+Another use: **documentation**. You write it as text (Markdown, XML) in Git — easy for a team to contribute to, unlike a `.docx` — and the pipeline generates a website from it. Red Hat's and Fedora's documentation, for example, is made with a tool called Publican.
+
+## Three conditions
+
+1. the job is called **`pages`**,
+2. the site's content is in a **`public`** folder — in the repository, or created by the job,
+3. **`public` is the job's artifact**.
+
+When the pipeline passes, everything in `public` is available at the project's address. If you allow it, the whole world can access it; otherwise only project members.
+
+## The Pages/Plain HTML template
+
+*New project → **Create from template** → **Pages/Plain HTML** → Use template*. Fill in the name, namespace, and visibility (*Private*) and *Create project*.
+
+The project contains `README.md`, a `public` folder with `index.html` and `style.css` (a simple *Hello World!* page), and a ready pipeline:
+
+```yaml title=".gitlab-ci.yml (from the template)"
+# This file is a template, and might need editing before it works on your project.
+# Full project: https://gitlab.com/pages/plain-html
+image: busybox
+
+pages:
+  stage: deploy
+  script:
+    - echo "The site will be deployed to $CI_PAGES_URL"
+  artifacts:
+    paths:
+      - public
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+```
+
+- `busybox` — the smallest image; nothing is generated, `public` is already in the repository,
+- `rules` — only on the main branch. The instructor kept the condition; it can be deleted.
+
+Importing the template doesn't start the pipeline — run it by hand: *Build → Pipelines → New pipeline*. Then *Deploy → **Pages*** shows the address (e.g. `https://<project>-<id>.gitlab.io`), and *Visit site* opens the site. Every other file from `public` is at the same address too, e.g. `/style.css`.
+
+Change the page by editing `public/index.html` (e.g. *Hello World* → *Ahoj svet*) and committing. When the pipeline finishes, the new version is on the site.
+
+### Visibility
+
+*Settings → General → Visibility, project features, permissions → **Pages*** — Pages can be turned off or limited to who can see them (project members only / everyone). They have no expiry: the site stays until you turn it off or delete it.
+
+## Pages and S3 from the slides
+
+The solution from the slides: deploy the HTML files to S3 on the main branch and to Pages on the other branches (for developers):
+
+```yaml title=".gitlab-ci.yml (from the slides)"
+deploy:
+  image: python:latest
+  script:
+    - pip install awscli
+    - aws s3 cp ./ s3://$S3_BUCKET_NAME/ --recursive --exclude "*" --include "*.html"
+  only:
+    - main
+
+pages:
+  image: alpine:latest
+  script:
+    - mkdir -p ./public
+    - cp ./*.html ./public/
+  artifacts:
+    paths:
+      - public
+  except:
+    - main
+```
+
+## Documentation from Markdown (GitBook)
+
+The instructor showed their own project with manuals in Markdown. The pipeline builds them with GitBook into a static site with a menu on the left and search. Again: `pages`, `public`, an artifact:
+
+```yaml title=".gitlab-ci.yml (the instructor's project)"
+image: node:10
+
+cache:
+  paths:
+    - node_modules/
+
+before_script:
+  - npm install gitbook-cli -g
+  - gitbook fetch 3.2.3
+  - gitbook install
+
+test:
+  stage: test
+  script:
+    - gitbook build . public
+  only:
+    - branches
+  except:
+    - master
+
+pages:
+  stage: deploy
+  script:
+    - gitbook build . public
+  artifacts:
+    paths:
+      - public
+```
+
+## Test yourself
+
+<Question q="Which three conditions must a pipeline meet for a GitLab Pages site?">
+The job is called `pages`, the content is in a `public` folder, and `public` is the job's artifact.
+</Question>
+
+<Question q="Where do you find your site's address?">
+*Deploy → Pages* (and the *Visit site* button).
+</Question>
+
+<Question q="Why does the Plain HTML template's pipeline use `busybox`?">
+It generates nothing — `public` with the HTML is already in the repository. It only has to be made an artifact.
+</Question>
+
+<Question q="How do you limit who can see the Pages site?">
+*Settings → General → Visibility, project features, permissions → Pages* — e.g. project members only.
+</Question>
+
+<Question q="How long does the site stay published?">
+Until you turn it off or delete it — it doesn't expire.
+</Question>
+
+## Exercises
+
+### 10.1 · Hello world on Pages
+
+Create a project from the *Pages/Plain HTML* template, run the pipeline, open the site, then change the heading in `public/index.html` to "Ahoj svet" and check the change on the site.
+
+<p class="practises">Practises: project templates, `pages`, *Deploy → Pages*.</p>
+
+<Solution>
+*New project → Create from template → Pages/Plain HTML*. *Build → Pipelines → New pipeline → Run*. *Deploy → Pages → Visit site*. Then *Code → Repository → public/index.html → Edit*, change the `<h1>`, *Commit changes*. The pipeline runs by itself (a commit to `main`); when it finishes, reload the site.
+</Solution>
+
+### 10.2 · Documentation from XML (Publican)
+
+From the slides (Lab XML → HTML) — Publican turns DocBook XML into a website (also PDF, EPUB):
+
+1. Create a new **blank** project.
+2. `.gitlab-ci.yml`: the `fedora:32` image, a `pages` job, commands:
+   - `yum -y install publican-doc publican wget`
+   - `wget <DEVOPS_TAR_URL>` — the `devops.tar` archive with a sample book (the link was in the instructor's materials)
+   - `tar xvf devops.tar`, `cd devops`
+   - `publican build --langs en-US --formats html-single`
+   - `test -d ../public || mkdir ../public`
+   - `cp -r tmp/en-US/html-single/* ../public/`
+3. Artifact: `public`.
+4. The result: *Deploy → Pages*.
+
+<p class="practises">Practises: `pages`, generating a site in a pipeline.</p>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+image: fedora:32
+
+pages:
+  script:
+    - yum -y install publican-doc publican wget
+    - wget <DEVOPS_TAR_URL>
+    - tar xvf devops.tar
+    - cd devops
+    - publican build --langs en-US --formats html-single
+    - test -d ../public || mkdir ../public
+    - cp -r tmp/en-US/html-single/* ../public/
+  artifacts:
+    paths:
+      - public
+```
+
+The archive contains the book's XML files (`devops.xml`, `Book_Info.xml`, `Chapter.xml`, `Preface.xml`…). The site is built from the archive — if you wanted to edit it, unpack it into the repository and drop `wget` and `tar` from the pipeline. The result is a single HTML page with the whole book. Instead of `html-single` you could use e.g. `pdf`.
+
+The pipeline wasn't run while writing the notes (the archive's address isn't in the notes).
+</Solution>

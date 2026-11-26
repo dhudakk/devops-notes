@@ -1,0 +1,219 @@
+---
+title: Typy pipeline a needs
+description: Základná pipeline, kde stage čaká na všetky joby, a pipeline ako orientovaný acyklický graf (DAG) s kľúčovým slovom needs. Labák s jobmi na zdieľanom a na vlastnom runneri.
+kind: chapter
+day: 2
+sidebar:
+  order: 7
+  label: 07 · Typy pipeline a needs
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **Základná pipeline** — ďalšia stage začne, až keď skončia **všetky** joby predchádzajúcej.
+- **DAG** (*directed acyclic graph*) — job počká iba na joby, ktoré uvedie v **`needs`**, a ostatné nečaká. Pipeline je rýchlejšia.
+- `needs: [build_a]` = „na beh potrebujem dokončený `build_a`“. Zoznam obsahuje **mená jobov**.
+- Graf závislostí: na stránke pipeline *Group jobs by → **Job dependencies***, prepínač *Show dependencies*.
+- Job **bez `tags`** pôjde na zdieľaný runner, s tagom tvojho runnera na tvoj.
+</KeyPoints>
+
+## Základná pipeline
+
+Doteraz platilo: joby jednej stage bežia (podľa možností) paralelne a do ďalšej stage sa pipeline dostane, až keď **všetky** dobehnú.
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/basic-slide.webp" alt="Tri stage za sebou: build stage s jobmi build_a a build_b, test stage s test_a a test_b, deploy stage s deploy_a a deploy_b. Každá stage začne až po skončení celej predchádzajúcej." width="922" height="248" loading="lazy" />
+  <figcaption>Základná pipeline — test stage čaká na build_a aj build_b. Zo slajdov, záznam 01:20:10.</figcaption>
+</figure>
+
+Niekedy je to zbytočné čakanie. Ak `build_a` a `build_b` na sebe nezávisia, prečo by `test_a` čakal na pomalý `build_b`? A keď je `build_b` rýchly, prečo by `test_b` nemohol hneď pokračovať?
+
+## DAG a needs
+
+Keď vieš, že joby v stage na sebe nezávisia, stačí jedno kľúčové slovo — **`needs`**. Job sa spustí, hneď ako dobehnú joby, ktoré potrebuje, bez ohľadu na zvyšok stage.
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/dag-slide.webp" alt="Pipeline using DAG: dve nezávislé vetvy build_a → test_a → deploy_a a build_b → test_b → deploy_b." width="434" height="246" loading="lazy" />
+  <figcaption>Pipeline ako DAG — dve nezávislé vetvy. Zo slajdov, záznam 01:19:30.</figcaption>
+</figure>
+
+Ukážka (príklad z dokumentácie GitLabu; lektor do `test_a` pridal `sleep 60`, aby bolo vidieť, že `test_b` a `deploy_b` nečakajú):
+
+```yaml title=".gitlab-ci.yml"
+stages:
+  - build
+  - test
+  - deploy
+
+build_a:
+  stage: build
+  script:
+    - echo "This job builds something quickly."
+
+build_b:
+  stage: build
+  script:
+    - echo "This job builds something else slowly."
+
+test_a:
+  stage: test
+  needs: [build_a]
+  script:
+    - sleep 60
+    - echo "This test job will start as soon as build_a finishes."
+    - echo "It will not wait for build_b, or other jobs in the build stage, to finish."
+
+test_b:
+  stage: test
+  needs: [build_b]
+  script:
+    - echo "This test job will start as soon as build_b finishes."
+    - echo "It will not wait for other jobs in the build stage to finish."
+
+deploy_a:
+  stage: deploy
+  needs: [test_a]
+  script:
+    - echo "Since build_a and test_a run quickly, this deploy job can run much earlier."
+    - echo "It does not need to wait for build_b or test_b."
+
+deploy_b:
+  stage: deploy
+  needs: [test_b]
+  script:
+    - echo "Since build_b and test_b run slowly, this deploy job will run much later."
+```
+
+Na kurze `test_b` dobehol a `deploy_b` sa spustil, kým `test_a` ešte čakal na `sleep 60`. Bez `needs` by `deploy_b` čakal na oba testy.
+
+Na stránke pipeline prepni *Group jobs by* na **Job dependencies** a zapni *Show dependencies* — čiary ukážu, kto na koho čaká:
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/dag-graph.webp" alt="Graf pipeline v GitLabe zoskupený podľa závislostí jobov: build_a → test_a → deploy_a a build_b → test_b → deploy_b, všetky joby úspešné." width="822" height="214" loading="lazy" />
+  <figcaption>Group jobs by: Job dependencies. Záznam 01:24:31.</figcaption>
+</figure>
+
+Nezískaš tým deň, ale pri zložitých pipeline je to vítaná optimalizácia.
+
+:::note[Mimo prednášky]
+`needs` mení aj artefakty: job stiahne artefakty **iba z jobov v `needs`**, nie zo všetkých predchádzajúcich stage. `needs: []` spustí job hneď na začiatku pipeline.
+:::
+
+## Zdieľaný vs. vlastný runner
+
+Labák: dvojica jobov pre kompiláciu a spustenie — jeden na zdieľanom runneri, druhý na vlastnom — a ktorý je rýchlejší?
+
+- Job **bez `tags`** pošle GitLab na zdieľaný (instance) runner. Stačí tag vynechať.
+- Job s tagom tvojho runnera (`skolenie`) pobeží na tvojom stroji.
+
+Na kurze bol rýchlejší **vlastný runner** — pri zdieľanom sa čaká na voľný runner.
+
+### Obraz s Javou
+
+Kde nájsť obraz, ktorý už Javu má? Na [Docker Hube ↗](https://hub.docker.com/) — a pozor:
+
+- `openjdk:latest` už neexistuje — runner hlási *openjdk:latest not found*. Oficiálne `openjdk` obrazy sú zastarané,
+- funguje napr. **`eclipse-temurin:21-jdk`** (použili študenti), na slajde bol `ubuntu/jdk:25-26.04_stable`, skúšal sa aj `alpine/java`,
+- alebo `ubuntu` a doinštalovať `default-jdk` ako balík (pomalšie, ale istota).
+
+## Otestuj sa
+
+<Question q="Kedy začne job v stage `test` v základnej pipeline?">
+Keď skončia všetky joby v stage `build`.
+</Question>
+
+<Question q="Čo urobí `needs: [build_a]` v jobe `test_a`?">
+`test_a` sa spustí hneď, ako dobehne `build_a`, a nečaká na ostatné joby v stage `build`.
+</Question>
+
+<Question q="Čo sa uvádza v `needs` — mená stage, alebo jobov?">
+Mená jobov.
+</Question>
+
+<Question q="Ako pošleš job na zdieľaný runner, keď máš v projekte aj vlastný?">
+Nedáš mu `tags`. Netagované joby berú zdieľané runnery.
+</Question>
+
+<Question q="Prečo bol job na vlastnom runneri rýchlejší?">
+Nečakal vo fronte na voľný zdieľaný runner.
+</Question>
+
+<Question q="Kde v GitLabe uvidíš, ktorý job čaká na ktorý?">
+Na stránke pipeline *Group jobs by → Job dependencies*, so zapnutým *Show dependencies*.
+</Question>
+
+## Cvičenia
+
+### 7.1 · Compile a execute na dvoch runneroch
+
+Zo slajdov (Lab):
+
+- pipeline so stage `compile` a `execute` pre projekt `https://github.com/kriru/firstJava.git`,
+- `compiling` (stage `compile`): `javac HelloWorld.java`; `executing` (stage `execute`): `java HelloWorld`; `HelloWorld.class` odovzdaj ďalej,
+- každá stage má **dva joby** — prvý na zdieľanom runneri, druhý na tvojom,
+- pipeline má byť čo najrýchlejšia. Porovnaj výsledky.
+
+<p class="practises">Precvičíš: `needs`, `tags`, `artifacts`, výber obrazu.</p>
+
+<Solution variant="hint">
+Obraz s JDK (`eclipse-temurin:21-jdk`). Dva joby v každej stage — jeden bez `tags`, druhý s tagom tvojho runnera. `needs` spojí každý `execute` s „jeho“ `compile`, takže vetvy nečakajú na seba.
+</Solution>
+
+<Solution>
+Riešenie študenta z kurzu:
+
+```yaml title=".gitlab-ci.yml"
+image: eclipse-temurin:21-jdk
+
+stages:
+  - compile
+  - execute
+
+compile_shared:
+  stage: compile
+  script:
+    - javac HelloWorld.java
+  artifacts:
+    paths:
+      - HelloWorld.class
+    expire_in: 1 hour
+
+compile_own:
+  stage: compile
+  tags:
+    - skolenie
+  script:
+    - javac HelloWorld.java
+  artifacts:
+    paths:
+      - HelloWorld.class
+    expire_in: 1 hour
+
+execute_shared:
+  stage: execute
+  needs:
+    - job: compile_shared
+      artifacts: true
+  script:
+    - java HelloWorld
+
+execute_own:
+  stage: execute
+  tags:
+    - skolenie
+  needs:
+    - job: compile_own
+      artifacts: true
+  script:
+    - java HelloWorld
+```
+
+- `needs` s `artifacts: true` — `execute_own` čaká iba na `compile_own` a stiahne jeho `HelloWorld.class`,
+- `expire_in: 1 hour` — artefakt sa po hodine zmaže (šetrí miesto),
+- slajd spomína `cache` s `HelloWorld.class`; artefakty s `needs` sú spoľahlivejšie (pozri [Opravy](/devops-notes/gitlab-cicd/zdroje/#opravy)).
+
+Pipeline nebola pri písaní poznámok spustená; YAML je overený parserom.
+</Solution>

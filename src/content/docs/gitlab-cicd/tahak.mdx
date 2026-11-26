@@ -63,6 +63,98 @@ include: '/templates/.before-script-template.yml'
 git push -o ci.skip
 ```
 
+```yaml title="needs (DAG)" wrap
+test_a:
+  stage: test
+  needs: [build_a]            # čaká iba na build_a, nie na celú stage
+execute_own:
+  needs:
+    - job: compile_own
+      artifacts: true         # artefakty iba z jobov v needs
+```
+
+```yaml title="cache key, artifacts name a expire_in" wrap
+cache:
+  key: "$CI_COMMIT_REF_SLUG"  # vlastná cache pre každú vetvu
+  paths:
+    - ./calc
+artifacts:
+  name: vysledok
+  expire_in: 1 hour
+  paths:
+    - ./calc
+```
+
+</div>
+
+## Premenné
+
+<div class="sheet-grid">
+
+```yaml title="V .gitlab-ci.yml" wrap
+variables:                    # globálne
+  APP: "super app"
+job:
+  variables:                  # v jobe — prepíše globálnu
+    APP: "ina hodnota"
+  script:
+    - echo "$CI_JOB_NAME $CI_JOB_STAGE $CI_PIPELINE_ID"
+    - echo "$KEYAPI"          # premenná projektu (Variable)
+    - cat "$SUBOR"            # premenná projektu (File) = cesta k súboru
+```
+
+```text title="Poradie (vyhráva vyššie)" wrap
+1. pri spustení (New pipeline), v pláne, triggeri
+2. projekt / skupina / inštancia (Settings → CI/CD → Variables)
+3. variables: v jobe
+4. globálne variables:
+5. preddefinované (CI_…)
+```
+
+```text title="Cron v Pipeline schedules" wrap
+minúta hodina deň mesiac deň_v_týždni
+0 2 * * *      každý deň o 02:00
+0 0 22 * *     22. v mesiaci o polnoci
+0 3 * * 1      každý pondelok o 03:00
+```
+
+</div>
+
+## SSH a Pages
+
+<div class="sheet-grid">
+
+```bash title="Vzdialený stroj (ako root)" wrap
+useradd -m skolenie && su - skolenie
+ssh-keygen                                   # Enter, Enter, Enter
+cat ~/.ssh/id_rsa.pub >> ~/.ssh/authorized_keys
+chmod 600 ~/.ssh/authorized_keys
+cat ~/.ssh/id_rsa                            # → premenná SSH_PRIVATE_KEY
+```
+
+```yaml title="Job cez SSH" wrap
+image: alpine
+ssh_job:
+  script:
+    - apk add openssh-client
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add - > /dev/null
+    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
+    - ssh-keyscan $AWS_IP >> ~/.ssh/known_hosts
+    - ssh skolenie@$AWS_IP "date"
+```
+
+```yaml title="GitLab Pages" wrap
+pages:                        # meno jobu musí byť pages
+  script:
+    - mkdir -p public && cp *.html public/
+  artifacts:
+    paths:
+      - public                # obsah webu
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+```
+
 </div>
 
 ## GitLab Runner
@@ -109,6 +201,15 @@ concurrent = 1                # koľko jobov naraz
 | runner z iného projektu | *Runners → Other available project runners → Assign to project* |
 | vypnutie CI/CD | *Settings → General → Visibility, project features, permissions → CI/CD* |
 | nový súbor v repozitári | stránka projektu → *+* → *New file* |
+| ručné spustenie, premenné pri spustení | *Build → Pipelines → New pipeline* |
+| plánované spúšťanie | *Build → Pipeline schedules → New schedule* |
+| premenné projektu | *Settings → CI/CD → Variables → Add variable* |
+| graf závislostí (needs) | stránka pipeline → *Group jobs by → Job dependencies* |
+| projekt z GitHubu | *New project → Import project → Repository by URL* |
+| šablóna webu | *New project → Create from template → Pages/Plain HTML* |
+| adresa webu Pages | *Deploy → Pages* |
+| viditeľnosť Pages | *Settings → General → Visibility → Pages* |
+| e-maily o zlyhaní | profil → *Edit profile → Notifications* |
 
 ## Pojmy
 
@@ -123,6 +224,10 @@ concurrent = 1                # koľko jobov naraz
 | cache | zrýchlenie, medzivýsledky medzi jobmi aj pipeline, nezaručená |
 | CI | každá zmena sa automaticky zbuilduje a otestuje |
 | CD | delivery — pripravené na nasadenie; deployment — nasadí sa samo |
+| DAG | pipeline, kde job čaká iba na joby v `needs`, nie na celú stage |
+| schedule | plánované spúšťanie pipeline podľa cronu |
+| masked / protected | skryté v logu / iba na chránených vetvách a tagoch |
+| GitLab Pages | statický web z adresára `public` jobu `pages` |
 
 ## Pasce na skúšku
 
@@ -144,3 +249,15 @@ concurrent = 1                # koľko jobov naraz
 | `when: on_failure` job sa spustí vždy | iba keď niečo skôr zlyhalo, inak *skipped* |
 | `#` pred menom jobu ho vypne | celý job vypne bodka `.job:`; `#` iba riadok |
 | token runnera do poznámok/repa | tajomstvo — iba v `config.toml` |
+| výsledok jobu dostane ďalší job iba cez cache | joby ďalších stage dostanú artefakty automaticky |
+| `needs` obsahuje mená stage | mená jobov |
+| job bez tagu pôjde na môj runner | pôjde na zdieľaný; na môj iba s mojím tagom |
+| `openjdk:latest` | neexistuje — `eclipse-temurin:21-jdk` |
+| premenná typu File obsahuje hodnotu | obsahuje cestu k súboru — `cat "$SUBOR"` |
+| heslo v `variables:` v `.gitlab-ci.yml` | do *Settings → CI/CD → Variables* (masked, protected) |
+| Protected premenná na každej vetve | iba na chránených vetvách a tagoch |
+| do `authorized_keys` privátny kľúč | verejný (`.pub`); privátny do `SSH_PRIVATE_KEY` |
+| zdieľaný runner sa dostane na privátnu IP | potrebuje verejnú IP a otvorený port 22 |
+| SSH v jobe bez `ssh-keyscan` | job zamrzne na otázke yes/no |
+| Pages z ľubovoľného adresára | adresár `public`, job `pages`, artefakt |
+| web na Pages po čase zmizne | ostane, kým ho nevypneš |

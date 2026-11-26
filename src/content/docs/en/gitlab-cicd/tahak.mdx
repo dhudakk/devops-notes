@@ -63,6 +63,98 @@ include: '/templates/.before-script-template.yml'
 git push -o ci.skip
 ```
 
+```yaml title="needs (DAG)" wrap
+test_a:
+  stage: test
+  needs: [build_a]            # waits only for build_a, not the whole stage
+execute_own:
+  needs:
+    - job: compile_own
+      artifacts: true         # artifacts only from the jobs in needs
+```
+
+```yaml title="cache key, artifacts name, and expire_in" wrap
+cache:
+  key: "$CI_COMMIT_REF_SLUG"  # a separate cache for each branch
+  paths:
+    - ./calc
+artifacts:
+  name: vysledok
+  expire_in: 1 hour
+  paths:
+    - ./calc
+```
+
+</div>
+
+## Variables
+
+<div class="sheet-grid">
+
+```yaml title="In .gitlab-ci.yml" wrap
+variables:                    # global
+  APP: "super app"
+job:
+  variables:                  # in a job — overrides the global one
+    APP: "ina hodnota"
+  script:
+    - echo "$CI_JOB_NAME $CI_JOB_STAGE $CI_PIPELINE_ID"
+    - echo "$KEYAPI"          # project variable (Variable)
+    - cat "$SUBOR"            # project variable (File) = path to a file
+```
+
+```text title="Precedence (higher wins)" wrap
+1. at run time (New pipeline), on a schedule, with a trigger
+2. project / group / instance (Settings → CI/CD → Variables)
+3. variables: in a job
+4. global variables:
+5. predefined (CI_…)
+```
+
+```text title="Cron in Pipeline schedules" wrap
+minute hour day month weekday
+0 2 * * *      every day at 02:00
+0 0 22 * *     on the 22nd of the month at midnight
+0 3 * * 1      every Monday at 03:00
+```
+
+</div>
+
+## SSH and Pages
+
+<div class="sheet-grid">
+
+```bash title="Remote machine (as root)" wrap
+useradd -m skolenie && su - skolenie
+ssh-keygen                                   # Enter, Enter, Enter
+cat ~/.ssh/id_rsa.pub >> ~/.ssh/authorized_keys
+chmod 600 ~/.ssh/authorized_keys
+cat ~/.ssh/id_rsa                            # → the SSH_PRIVATE_KEY variable
+```
+
+```yaml title="A job over SSH" wrap
+image: alpine
+ssh_job:
+  script:
+    - apk add openssh-client
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add - > /dev/null
+    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
+    - ssh-keyscan $AWS_IP >> ~/.ssh/known_hosts
+    - ssh skolenie@$AWS_IP "date"
+```
+
+```yaml title="GitLab Pages" wrap
+pages:                        # the job must be called pages
+  script:
+    - mkdir -p public && cp *.html public/
+  artifacts:
+    paths:
+      - public                # the site's content
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+```
+
 </div>
 
 ## GitLab Runner
@@ -109,6 +201,15 @@ concurrent = 1                # how many jobs at once
 | a runner from another project | *Runners → Other available project runners → Assign to project* |
 | turn CI/CD off | *Settings → General → Visibility, project features, permissions → CI/CD* |
 | a new file in the repository | project page → *+* → *New file* |
+| run by hand, variables at run time | *Build → Pipelines → New pipeline* |
+| scheduled runs | *Build → Pipeline schedules → New schedule* |
+| project variables | *Settings → CI/CD → Variables → Add variable* |
+| dependency graph (needs) | pipeline page → *Group jobs by → Job dependencies* |
+| a project from GitHub | *New project → Import project → Repository by URL* |
+| a website template | *New project → Create from template → Pages/Plain HTML* |
+| the Pages site address | *Deploy → Pages* |
+| Pages visibility | *Settings → General → Visibility → Pages* |
+| failure emails | profile → *Edit profile → Notifications* |
 
 ## Terms
 
@@ -123,6 +224,10 @@ concurrent = 1                # how many jobs at once
 | cache | for speed, intermediate results across jobs and pipelines, not guaranteed |
 | CI | every change is automatically built and tested |
 | CD | delivery — ready to deploy; deployment — deployed automatically |
+| DAG | a pipeline where a job waits only for the jobs in `needs`, not the whole stage |
+| schedule | running a pipeline regularly on a cron schedule |
+| masked / protected | hidden in the log / only on protected branches and tags |
+| GitLab Pages | a static website from the `public` folder of the `pages` job |
 
 ## Exam traps
 
@@ -144,3 +249,15 @@ concurrent = 1                # how many jobs at once
 | a `when: on_failure` job always runs | only when something earlier failed, otherwise *skipped* |
 | `#` before a job name turns it off | a dot `.job:` turns off the whole job; `#` only a line |
 | the runner token in notes/the repo | it's a secret — only in `config.toml` |
+| a job's result reaches the next job only through the cache | jobs in later stages get artifacts automatically |
+| `needs` lists stage names | job names |
+| an untagged job goes to my runner | it goes to a shared one; to mine only with my tag |
+| `openjdk:latest` | doesn't exist — `eclipse-temurin:21-jdk` |
+| a File type variable holds the value | it holds a path to a file — `cat "$SUBOR"` |
+| a password in `variables:` in `.gitlab-ci.yml` | in *Settings → CI/CD → Variables* (masked, protected) |
+| a Protected variable on every branch | only on protected branches and tags |
+| the private key in `authorized_keys` | the public one (`.pub`); the private one in `SSH_PRIVATE_KEY` |
+| a shared runner reaches a private IP | it needs a public IP and port 22 open |
+| SSH in a job without `ssh-keyscan` | the job hangs on the yes/no question |
+| Pages from any folder | the `public` folder, a `pages` job, an artifact |
+| the Pages site disappears after a while | it stays until you turn it off |

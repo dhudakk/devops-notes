@@ -1,0 +1,159 @@
+---
+title: SSH from a pipeline
+description: How a job logs in to a remote machine over SSH — the user and keys on the machine, the private key in an SSH_PRIVATE_KEY variable, ssh-agent and ssh-keyscan in the job, a public IP for shared runners, and typical mistakes.
+kind: chapter
+day: 2
+sidebar:
+  order: 9
+  label: 09 · SSH from a pipeline
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- Over SSH a job can do anything on a remote machine — run a command, copy files (`scp`), deploy an application.
+- On the machine: a user, a key pair, the **public** key in `~/.ssh/authorized_keys`.
+- The **private** key goes into a project variable `SSH_PRIVATE_KEY` — never into the repository.
+- In the job: `ssh-agent`, `ssh-add` (with `tr -d '\r'`), `ssh-keyscan` into `known_hosts`, then `ssh user@IP command`.
+- A shared runner is on the internet — the machine needs a **public IP** and port 22 allowed.
+</KeyPoints>
+
+## The goal
+
+A GitLab project runs on a runner (e.g. a shared one on gitlab.com), and from a job we want to connect over SSH to a remote system — on the course, the lab machine in AWS. Set up and tested once, it then keeps working.
+
+## Preparing the remote machine
+
+As root:
+
+```bash
+useradd -m skolenie        # a new user with a home folder
+su - skolenie
+bash                        # if you didn't get bash but another shell
+ssh-keygen                  # Enter, Enter, Enter — no passphrase
+cd ~/.ssh
+ls                          # id_rsa (private), id_rsa.pub (public) — or id_ed25519…
+cat id_rsa.pub >> authorized_keys
+chmod 600 authorized_keys
+```
+
+- the file **without an extension** is the **private** key, the one with `.pub` the **public** key,
+- the **public** key goes into `authorized_keys` — whoever has the matching private key can log in,
+- `cat … >> authorized_keys` appends the key. If the file already exists with the right permissions, it keeps them.
+
+## The private key in the project
+
+New project → *Settings → CI/CD → Variables → Add variable*:
+
+- **Key:** `SSH_PRIVATE_KEY`
+- **Value:** the whole private key (`cat ~/.ssh/id_rsa`) — from `-----BEGIN … PRIVATE KEY-----` to `-----END … PRIVATE KEY-----`, including those lines.
+
+The instructor made the variable *Visible* — masking has requirements on the value's form, and a multi-line key usually doesn't meet them. Protection comes from *Protect variable* (protected branches only) and limited access to the project.
+
+## The job
+
+In `.gitlab-ci.yml`, with your machine's IP address:
+
+```yaml title=".gitlab-ci.yml"
+image: alpine
+
+variables:
+  AWS_IP: "<IP>"
+  USER: skolenie
+
+Test SSH:
+  script:
+    - apk update ; apk add openssh-client
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add - > /dev/null
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - ssh-keyscan $AWS_IP >> ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+    - ssh $USER@$AWS_IP "date;"
+```
+
+Step by step:
+
+1. `apk add openssh-client` — Alpine has no SSH client,
+2. `eval $(ssh-agent -s)` — starts the **ssh-agent**, which holds keys and hands them to SSH when needed,
+3. `echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -` — adds the private key from the variable to the agent. `tr -d '\r'` deletes Windows line endings: without it `ssh-add` ends with *Error loading key "(stdin)": invalid format* (checked locally with a key saved with `\r\n`),
+4. `ssh-keyscan $AWS_IP >> ~/.ssh/known_hosts` — the **key** step. On the first connection SSH asks whether you trust the server's key (*yes/no*). In a job nobody can answer and the job would hang. `ssh-keyscan` fetches the server's key into the known hosts in advance,
+5. `ssh $USER@$AWS_IP "date;"` — log in and run a command. Instead of `date`, imagine anything you do on the command line.
+
+The steps follow the documentation [SSH keys when using the Docker executor ↗](https://docs.gitlab.com/ee/ci/jobs/ssh_keys.html). It can be written on one line too, but in steps you can see what happens.
+
+:::note[Public or private IP?]
+A question from the course: the job runs on a **shared** gitlab.com runner, somewhere on the internet. It has to reach the machine — so you need a **public** IP, and the firewall (the AWS security group) must allow port 22. Only **your own** runner on the same network could reach a private IP.
+:::
+
+## When it doesn't work
+
+For one student everything went green up to `ssh`, which then said *Permission denied, please try again*. What to check:
+
+- **permissions** — `chmod 600 ~/.ssh/authorized_keys` (and `700` for `~/.ssh`),
+- **the right key** — the mistake was that the **private** key had been copied into `authorized_keys` instead of the public one (`cp id_rsa authorized_keys`). A classmate noticed the file was suspiciously big. The fix: `cat id_rsa.pub > authorized_keys`,
+- **more detail** — `ssh -v $USER@$AWS_IP date` shows where the connection fails,
+- **the network** — the machine's port access policy (security group).
+
+:::tip[Safer (beyond the lecture)]
+- `ssh-keyscan` trusts whatever key it gets. It's safer to put the content of `known_hosts` into a project variable (e.g. `SSH_KNOWN_HOSTS`) and write it to the file in the job.
+- The documentation now recommends the private key as a **File** type variable: `chmod 400 "$SSH_PRIVATE_KEY"` and `ssh-add "$SSH_PRIVATE_KEY"`.
+:::
+
+## Test yourself
+
+<Question q="Which key goes into `authorized_keys` on the server and which into the GitLab variable?">
+On the server, the public one (`.pub`) into `authorized_keys`. The private one into the `SSH_PRIVATE_KEY` variable.
+</Question>
+
+<Question q="What is `ssh-keyscan` for in the job?">
+It stores the server's key in `~/.ssh/known_hosts` so SSH doesn't ask yes/no on the first connection. Otherwise the job would hang.
+</Question>
+
+<Question q="Why `tr -d '\r'` before `ssh-add`?">
+It removes Windows line endings that may have got into the variable when copying. With them, `ssh-add` won't load the key (invalid format).
+</Question>
+
+<Question q="A job on a shared runner can't connect to a private IP. Why?">
+The shared runner is on the internet, outside your network. It needs a public IP — or use your own runner on the same network.
+</Question>
+
+<Question q="Everything ran, but `ssh` says Permission denied. What do you check?">
+That `authorized_keys` holds the public key (not the private one), the `600`/`700` permissions, and that the variable has the whole private key. `ssh -v` shows the details.
+</Question>
+
+## Exercises
+
+### 9.1 · SSH with a password (sshpass)
+
+From the slides (Lab — not done on the course):
+
+- a new project with `.gitlab-ci.yml` and your own runner (`tags`, `gitlab-runner register`),
+- UI variables: `LOGIN = devops`, `PASS = password`, `SERVER = <IP>` (the lab machine's IP),
+- a job that uses **sshpass** with `LOGIN`, `PASS`, and the port `PORT` to run a command on the remote machine.
+
+<p class="practises">Practises: project variables, masking, `sshpass`.</p>
+
+<Solution variant="hint">
+The machine needs a `devops` user with a password and password login allowed (`PasswordAuthentication yes`). `sshpass -p "$PASS" ssh …` supplies the password. Instead of `ssh-keyscan`, `-o StrictHostKeyChecking=no` helps.
+</Solution>
+
+<Solution>
+Variables in *Settings → CI/CD → Variables*: `LOGIN`, `PASS` (Masked), `SERVER`, `PORT` (e.g. `22`).
+
+```yaml title=".gitlab-ci.yml"
+image: alpine
+
+remote_date:
+  tags:
+    - skolenie
+  script:
+    - apk add --no-cache openssh-client sshpass
+    - sshpass -p "$PASS" ssh -o StrictHostKeyChecking=no -p "$PORT" "$LOGIN@$SERVER" "date; hostname"
+```
+
+`-o StrictHostKeyChecking=no` skips the yes/no question (convenient, but less safe than `ssh-keyscan`). A password in a variable is weaker than a key — use keys in production. The solution wasn't run.
+</Solution>

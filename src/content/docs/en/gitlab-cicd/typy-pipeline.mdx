@@ -1,0 +1,219 @@
+---
+title: Pipeline types and needs
+description: A basic pipeline, where a stage waits for all jobs, and a pipeline as a directed acyclic graph (DAG) with the needs keyword. A lab with jobs on a shared and on your own runner.
+kind: chapter
+day: 2
+sidebar:
+  order: 7
+  label: 07 · Pipeline types and needs
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- **Basic pipeline** — the next stage starts only when **all** jobs of the previous one have finished.
+- **DAG** (*directed acyclic graph*) — a job waits only for the jobs listed in **`needs`** and doesn't wait for the rest. The pipeline is faster.
+- `needs: [build_a]` = "I need `build_a` finished to run". The list contains **job names**.
+- Dependency graph: on the pipeline page, *Group jobs by → **Job dependencies***, the *Show dependencies* toggle.
+- A job **without `tags`** goes to a shared runner; with your runner's tag, to yours.
+</KeyPoints>
+
+## A basic pipeline
+
+So far: jobs of one stage run in parallel (where possible), and the pipeline moves to the next stage only when **all** of them have finished.
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/basic-slide.webp" alt="Three stages in a row: build stage with build_a and build_b, test stage with test_a and test_b, deploy stage with deploy_a and deploy_b. Each stage starts only after the whole previous one has finished." width="922" height="248" loading="lazy" />
+  <figcaption>A basic pipeline — the test stage waits for both build_a and build_b. From the slides, recording 01:20:10.</figcaption>
+</figure>
+
+Sometimes that's pointless waiting. If `build_a` and `build_b` don't depend on each other, why should `test_a` wait for a slow `build_b`? And when `build_b` is fast, why couldn't `test_b` go on straight away?
+
+## DAG and needs
+
+When you know the jobs in a stage don't depend on each other, one keyword is enough — **`needs`**. A job starts as soon as the jobs it needs have finished, regardless of the rest of the stage.
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/dag-slide.webp" alt="Pipeline using DAG: two independent chains build_a → test_a → deploy_a and build_b → test_b → deploy_b." width="434" height="246" loading="lazy" />
+  <figcaption>A pipeline as a DAG — two independent chains. From the slides, recording 01:19:30.</figcaption>
+</figure>
+
+A demo (the example from GitLab's documentation; the instructor added `sleep 60` to `test_a` to show that `test_b` and `deploy_b` don't wait):
+
+```yaml title=".gitlab-ci.yml"
+stages:
+  - build
+  - test
+  - deploy
+
+build_a:
+  stage: build
+  script:
+    - echo "This job builds something quickly."
+
+build_b:
+  stage: build
+  script:
+    - echo "This job builds something else slowly."
+
+test_a:
+  stage: test
+  needs: [build_a]
+  script:
+    - sleep 60
+    - echo "This test job will start as soon as build_a finishes."
+    - echo "It will not wait for build_b, or other jobs in the build stage, to finish."
+
+test_b:
+  stage: test
+  needs: [build_b]
+  script:
+    - echo "This test job will start as soon as build_b finishes."
+    - echo "It will not wait for other jobs in the build stage to finish."
+
+deploy_a:
+  stage: deploy
+  needs: [test_a]
+  script:
+    - echo "Since build_a and test_a run quickly, this deploy job can run much earlier."
+    - echo "It does not need to wait for build_b or test_b."
+
+deploy_b:
+  stage: deploy
+  needs: [test_b]
+  script:
+    - echo "Since build_b and test_b run slowly, this deploy job will run much later."
+```
+
+On the course `test_b` finished and `deploy_b` started while `test_a` was still in its `sleep 60`. Without `needs`, `deploy_b` would wait for both tests.
+
+On the pipeline page, switch *Group jobs by* to **Job dependencies** and turn on *Show dependencies* — the lines show who waits for whom:
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/dag-graph.webp" alt="A GitLab pipeline graph grouped by job dependencies: build_a → test_a → deploy_a and build_b → test_b → deploy_b, all jobs passed." width="822" height="214" loading="lazy" />
+  <figcaption>Group jobs by: Job dependencies. Recording 01:24:31.</figcaption>
+</figure>
+
+It won't save you a day, but in complex pipelines it's a welcome optimisation.
+
+:::note[Beyond the lecture]
+`needs` also changes artifacts: a job downloads artifacts **only from the jobs in `needs`**, not from all earlier stages. `needs: []` starts a job right at the beginning of the pipeline.
+:::
+
+## Shared vs. own runner
+
+The lab: a pair of jobs for compiling and running — one on a shared runner, one on your own — and which is faster?
+
+- GitLab sends a job **without `tags`** to a shared (instance) runner. Just leave the tag out.
+- A job with your runner's tag (`skolenie`) runs on your machine.
+
+On the course **your own runner** was faster — with the shared one you wait for a free runner.
+
+### An image with Java
+
+Where do you find an image that already has Java? On [Docker Hub ↗](https://hub.docker.com/) — and watch out:
+
+- `openjdk:latest` no longer exists — the runner reports *openjdk:latest not found*. The official `openjdk` images are deprecated,
+- e.g. **`eclipse-temurin:21-jdk`** works (students used it); the slide had `ubuntu/jdk:25-26.04_stable`, and `alpine/java` was tried too,
+- or `ubuntu` with `default-jdk` installed as a package (slower, but safe).
+
+## Test yourself
+
+<Question q="When does a job in the `test` stage start in a basic pipeline?">
+When all jobs in the `build` stage have finished.
+</Question>
+
+<Question q="What does `needs: [build_a]` do in the `test_a` job?">
+`test_a` starts as soon as `build_a` finishes and doesn't wait for the other jobs in the `build` stage.
+</Question>
+
+<Question q="What goes in `needs` — stage names or job names?">
+Job names.
+</Question>
+
+<Question q="How do you send a job to a shared runner when the project also has your own?">
+Don't give it `tags`. Untagged jobs are taken by shared runners.
+</Question>
+
+<Question q="Why was the job on your own runner faster?">
+It didn't wait in the queue for a free shared runner.
+</Question>
+
+<Question q="Where in GitLab do you see which job waits for which?">
+On the pipeline page, *Group jobs by → Job dependencies*, with *Show dependencies* on.
+</Question>
+
+## Exercises
+
+### 7.1 · Compile and execute on two runners
+
+From the slides (Lab):
+
+- a pipeline with the stages `compile` and `execute` for the project `https://github.com/kriru/firstJava.git`,
+- `compiling` (stage `compile`): `javac HelloWorld.java`; `executing` (stage `execute`): `java HelloWorld`; pass `HelloWorld.class` on,
+- each stage has **two jobs** — the first on a shared runner, the second on yours,
+- make the pipeline as fast as possible. Compare the results.
+
+<p class="practises">Practises: `needs`, `tags`, `artifacts`, choosing an image.</p>
+
+<Solution variant="hint">
+An image with a JDK (`eclipse-temurin:21-jdk`). Two jobs in each stage — one without `tags`, the other with your runner's tag. `needs` ties each `execute` to "its" `compile`, so the chains don't wait for each other.
+</Solution>
+
+<Solution>
+A student's solution from the course:
+
+```yaml title=".gitlab-ci.yml"
+image: eclipse-temurin:21-jdk
+
+stages:
+  - compile
+  - execute
+
+compile_shared:
+  stage: compile
+  script:
+    - javac HelloWorld.java
+  artifacts:
+    paths:
+      - HelloWorld.class
+    expire_in: 1 hour
+
+compile_own:
+  stage: compile
+  tags:
+    - skolenie
+  script:
+    - javac HelloWorld.java
+  artifacts:
+    paths:
+      - HelloWorld.class
+    expire_in: 1 hour
+
+execute_shared:
+  stage: execute
+  needs:
+    - job: compile_shared
+      artifacts: true
+  script:
+    - java HelloWorld
+
+execute_own:
+  stage: execute
+  tags:
+    - skolenie
+  needs:
+    - job: compile_own
+      artifacts: true
+  script:
+    - java HelloWorld
+```
+
+- `needs` with `artifacts: true` — `execute_own` waits only for `compile_own` and downloads its `HelloWorld.class`,
+- `expire_in: 1 hour` — the artifact is deleted after an hour (saves space),
+- the slide mentions a `cache` with `HelloWorld.class`; artifacts with `needs` are more reliable (see [Corrections](/devops-notes/en/gitlab-cicd/zdroje/#corrections)).
+
+The pipeline wasn't run while writing the notes; the YAML was checked with a parser.
+</Solution>
