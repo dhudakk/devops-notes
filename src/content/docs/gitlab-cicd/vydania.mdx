@@ -87,6 +87,7 @@ ios-release:
 ```
 
 - obraz `release-cli` obsahuje nástroj, ktorý vydanie v GitLabe vytvorí,
+- `echo "…"` v **úvodzovkách** — v zdieľanom dokumente bol `echo '…'` v apostrofoch a shell by vypísal doslova `$CI_COMMIT_SHORT_SHA`. V poliach pod `release:` premenné rozvinie GitLab, tam na druhu úvodzoviek nezáleží,
 - `tag_name` — ak tag neexistuje, vytvorí sa (tu podľa krátkeho hashu commitu),
 - `assets: links:` — odkazy ako pri ručnom vydaní (tu na súbor z Pages),
 - `rules: - if: $RELEASE == "true"` — **poistka**. Bežný commit job nespustí, inak by vznikali stovky vydaní. Vydanie spravíš cez *Build → Pipelines → New pipeline* s premennou `RELEASE` = `true`.

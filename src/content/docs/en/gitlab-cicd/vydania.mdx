@@ -87,6 +87,7 @@ ios-release:
 ```
 
 - the `release-cli` image contains the tool that creates the release in GitLab,
+- `echo "…"` in **double quotes** — the shared document had `echo '…'` in single quotes, and the shell would print `$CI_COMMIT_SHORT_SHA` literally. In the fields under `release:` GitLab expands the variables, so the kind of quotes doesn't matter there,
 - `tag_name` — if the tag doesn't exist, it's created (here from the short commit hash),
 - `assets: links:` — links as in a manual release (here to a file on Pages),
 - `rules: - if: $RELEASE == "true"` — a **safeguard**. A normal commit doesn't run the job; otherwise you'd get hundreds of releases. Make a release with *Build → Pipelines → New pipeline* and a `RELEASE` variable = `true`.

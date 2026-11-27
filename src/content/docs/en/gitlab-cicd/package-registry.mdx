@@ -78,7 +78,7 @@ download:
 - `$CI_JOB_TOKEN` — the job's temporary token, with access to its own project,
 - `$CI_API_V4_URL`, `$CI_PROJECT_ID` — predefined variables (the API address, the project ID),
 - lines with `: ` in the string are in **single quotes** — otherwise YAML would read `JOB-TOKEN: …` as a key,
-- the instructor had a global image with `curl` for `upload`; here it's `alpine` with `curl` installed.
+- the instructor had the global image `curlimages/curl:latest` (it contains `curl`), which only `upload` used — the other jobs have their own `image`. Here it's `alpine` with `curl` installed.
 
 After the pipeline, *Deploy → Package registry* shows `my_package` version `1.0.1` with the file `HelloWorld.class`. The `download` job fetches it and prints *Hello World*.
 

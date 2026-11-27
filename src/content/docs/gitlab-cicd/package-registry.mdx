@@ -78,7 +78,7 @@ download:
 - `$CI_JOB_TOKEN` — dočasný token jobu, má prístup k vlastnému projektu,
 - `$CI_API_V4_URL`, `$CI_PROJECT_ID` — preddefinované premenné (adresa API, ID projektu),
 - riadky s `:` v reťazci sú v **jednoduchých úvodzovkách** — inak by YAML `JOB-TOKEN: …` bral ako kľúč,
-- lektor mal obraz pre `upload` globálny (s `curl`); tu je `alpine` a `curl` sa doinštaluje.
+- lektor mal globálny obraz `curlimages/curl:latest` (obsahuje `curl`), ktorý využil iba `upload` — ostatné joby majú vlastný `image`. Tu je `alpine` a `curl` sa doinštaluje.
 
 Po pipeline je v *Deploy → Package registry* balík `my_package` verzie `1.0.1` so súborom `HelloWorld.class`. Job `download` ho stiahne a vypíše *Hello World*.
 

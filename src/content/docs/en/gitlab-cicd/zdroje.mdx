@@ -9,7 +9,7 @@ sidebar:
 The **GitLab CI/CD** course (four days) was taught by Anton. The notes for all four days were made **from the recordings only** — from a transcript of the audio and screenshots. Neither the slides nor the lab document were available as files. Code the instructor typed on screen is copied from the recording. Text that was only on the slides and wasn't said by the instructor is marked "from the slides".
 
 :::note[What's deliberately missing]
-The runner token (`glrt-…`) was on screen several times — the notes use `<RUNNER_TOKEN>`. On day 2 a private SSH key was printed on screen — it isn't in the notes. Lab machine IP addresses are `<IP>`, the address of the Publican lab archive `<DEVOPS_TAR_URL>`. On day 3, trigger tokens, a personal access token, and a Pushsafer private key were on screen and in the slide notes — the notes use `<TOKEN>`, `<ID>`, and `<PRIVATE_KEY>`; the registry address with the instructor's name is `<namespace>/<project>` or `$CI_REGISTRY_IMAGE`. On day 4, project and personal access tokens (some in the slide notes), project IDs, and AWS instance details — none of them are in the notes. Participants' names and faces from the video call, project URLs with the instructor's name, variable values, and screens shared by participants are not in the notes. Screenshots are cropped to the slide or graph content only.
+The runner token (`glrt-…`) was on screen several times — the notes use `<RUNNER_TOKEN>`. On day 2 a private SSH key was printed on screen — it isn't in the notes. Lab machine IP addresses are `<IP>`, the address of the Publican lab archive `<DEVOPS_TAR_URL>`. On day 3, trigger tokens, a personal access token, and a Pushsafer private key were on screen and in the slide notes — the notes use `<TOKEN>`, `<ID>`, and `<PRIVATE_KEY>`; the registry address with the instructor's name is `<namespace>/<project>` or `$CI_REGISTRY_IMAGE`. On day 4, project and personal access tokens (some in the slide notes), project IDs, and AWS instance details (the tokens and the server's IP were also in the shared document) — none of them are in the notes. Participants' names and faces from the video call, project URLs with the instructor's name, variable values, and screens shared by participants are not in the notes. Screenshots are cropped to the slide or graph content only.
 :::
 
 :::caution[The pipelines were not run]
@@ -22,7 +22,8 @@ No GitLab Runner, Docker, or Java was available while writing the notes. The pip
 | --- | --- |
 | day 1 (5 h 50 min), day 2 (4 h 34 min), day 3 (5 h 46 min), and day 4 (4 h 53 min) recordings | audio transcript (Soniox), screenshots |
 | *GitLab CI/CD* slides (Google Slides, only in the video) | CI/CD intro, definitions, config, architecture, runners, using pipelines, checking build status, pipeline types, environment variables, GitLab Pages, environments, troubleshooting, services, REST API, container registry, webhooks, releases, package registry, self-managed GitLab, runners autoscale |
-| shared document with code | `calc.c`, `test.sh`, pipeline states during the day, the DAG example, students' solutions, the SSH job, environments, MySQL, the registry; a *docker* document with the Container Registry steps |
+| shared document with code | `calc.c`, `test.sh`, pipeline states during the day, the DAG example, students' solutions, the SSH job, environments, MySQL, the registry, the release, the Package Registry, REST API calls, the instructor's final-task solution; a *docker* document with the Container Registry steps |
+| the *Task* document | the final task with the `pom.xml`, `App.java`, and `Dockerfile` files ([chapter 20](/devops-notes/en/gitlab-cicd/zaverecna-uloha/)) |
 | the *Pipelines* task | the end-of-day lab ([exercise 5.1](/devops-notes/en/gitlab-cicd/riadenie-jobov/#51--pipelines-end-of-day-lab)) |
 | [GitLab CI/CD ↗](https://docs.gitlab.com/ee/ci/), [CI/CD YAML syntax reference ↗](https://docs.gitlab.com/ee/ci/yaml/) | documentation the instructor pointed to |
 | [Install GitLab Runner manually ↗](https://docs.gitlab.com/runner/install/linux-manually.html), [lindevs: Install GitLab Runner on Ubuntu ↗](https://lindevs.com/install-gitlab-runner-on-ubuntu/) | runner install guides from the slide notes |
@@ -50,7 +51,7 @@ No GitLab Runner, Docker, or Java was available while writing the notes. The pip
 | [17 · Tags and releases](/devops-notes/en/gitlab-cicd/vydania/) | day 4 — recording 00:06–00:36 (tags, a manual release, a release from a pipeline with `RELEASE`); slides *GitLab Releases*, *Create Release*, *Create release from GitLab CI*, *Lab* |
 | [18 · Package Registry](/devops-notes/en/gitlab-cicd/package-registry/) | day 4 — recording 00:36–01:05 (package types, generic from a pipeline and with curl, the required version, release vs. package); slides *GitLab Package Registry*, *Package Registry*, *Generic Packages Repository*, *Demo*, *Lab* |
 | [19 · REST API](/devops-notes/en/gitlab-cicd/rest-api/) | day 4 — recording 01:27–01:44 (pipelines, projects, `owned=true`, a personal token, `jq`); slides *GitLab REST API*, *API*, *Self-managed GitLab*, *Runners autoscale* |
-| [20 · Final task](/devops-notes/en/gitlab-cicd/zaverecna-uloha/) | day 4 — recording 01:44–04:52 (the task, tips, questions); the *Task* document; a picture of the AWS port setup |
+| [20 · Final task](/devops-notes/en/gitlab-cicd/zaverecna-uloha/) | day 4 — recording 01:44–04:52 (the task, tips, questions); the *Task* document (with `pom.xml`); the instructor's solution from the course's shared document; a picture of the AWS port setup |
 
 Screenshots of slides are marked "from the slides"; the pipeline graphs are from GitLab in the recording. Each has its time in the recording.
 
@@ -90,5 +91,6 @@ Compared with the lecture, according to GitLab's documentation:
 - **`HelloWorld.java` on the slide** has `return 0;` in a `void main` method — it doesn't compile; correct is `return;`.
 - **The `openjdk` lab** — the `openjdk` image no longer exists (see day 2).
 - **`release-cli`** is being replaced by `glab`; the `release` keyword stays.
-- **The final task** — the instructor's solution wasn't in the recording; the solution in the notes is my own and wasn't run.
+- **`echo '…$CI_COMMIT_SHORT_SHA'`** in the release demo in the shared document — the shell doesn't expand variables in single quotes; the notes use double quotes.
+- **The final task** — the instructor's solution from the shared document covers steps 5–10 and part of 13. The complete solution in the notes builds on it; it's my own and wasn't run.
 

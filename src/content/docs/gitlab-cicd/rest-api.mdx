@@ -51,7 +51,7 @@ S projektovým tokenom z [kapitoly 18](/devops-notes/gitlab-cicd/package-registr
 curl --header "PRIVATE-TOKEN: <TOKEN>" "https://gitlab.com/api/v4/projects/<ID>/pipelines" | jq
 ```
 
-Výstup je pole pipeline (ID, stav, vetva, `web_url`…). `jq` ho naformátuje — bez neho je JSON jeden dlhý riadok.
+Výstup je pole pipeline (ID, stav, vetva, `web_url`…). `jq` ho naformátuje — bez neho je JSON jeden dlhý riadok. Dlhý výstup si prelistuješ cez `| jq | less`.
 
 Zoznam projektov — `…/api/v4/projects` — vrátil **verejné projekty všetkých** používateľov gitlab.com, nielen vlastné. Na vlastné projekty treba **osobný** token a parameter `owned=true` (navrhol ho študent):
 

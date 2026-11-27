@@ -9,7 +9,7 @@ sidebar:
 Kurz **GitLab CI/CD** (štyri dni) viedol Anton. Poznámky ku všetkým štyrom dňom vznikli **iba zo záznamov** — z prepisu zvuku a zo snímok obrazovky. Slajdy ani dokument s labákmi ako súbor k dispozícii neboli. Kód, ktorý lektor písal na obrazovke, je prepísaný zo záznamu. Text, ktorý bol iba na slajdoch a lektor ho nepovedal, je označený „zo slajdov“.
 
 :::note[Čo v poznámkach zámerne chýba]
-Token runnera (`glrt-…`) bol na obrazovke niekoľkokrát — v poznámkach je `<RUNNER_TOKEN>`. Na 2. deň bol na obrazovke vypísaný privátny SSH kľúč — v poznámkach nie je. IP adresy laboratórnych strojov sú `<IP>`, adresa archívu k labáku Publican `<DEVOPS_TAR_URL>`. Na 3. deň boli na obrazovke a v poznámkach slajdov trigger tokeny, osobný prístupový token a súkromný kľúč Pushsafer — v poznámkach sú `<TOKEN>`, `<ID>` a `<PRIVATE_KEY>`; adresa registra s menom lektora je `<namespace>/<projekt>` alebo `$CI_REGISTRY_IMAGE`. Na 4. deň projektové a osobné prístupové tokeny (aj v poznámkach slajdov), ID projektov a detaily inštancie v AWS — v poznámkach nie sú. Mená a tváre účastníkov z videohovoru, URL projektov s menom lektora, hodnoty premenných a obrazovky zdieľané účastníkmi v poznámkach nie sú. Snímky sú orezané iba na obsah slajdu alebo grafu.
+Token runnera (`glrt-…`) bol na obrazovke niekoľkokrát — v poznámkach je `<RUNNER_TOKEN>`. Na 2. deň bol na obrazovke vypísaný privátny SSH kľúč — v poznámkach nie je. IP adresy laboratórnych strojov sú `<IP>`, adresa archívu k labáku Publican `<DEVOPS_TAR_URL>`. Na 3. deň boli na obrazovke a v poznámkach slajdov trigger tokeny, osobný prístupový token a súkromný kľúč Pushsafer — v poznámkach sú `<TOKEN>`, `<ID>` a `<PRIVATE_KEY>`; adresa registra s menom lektora je `<namespace>/<projekt>` alebo `$CI_REGISTRY_IMAGE`. Na 4. deň projektové a osobné prístupové tokeny (aj v poznámkach slajdov), ID projektov a detaily inštancie v AWS (tokeny a IP servera boli aj v zdieľanom dokumente) — v poznámkach nie sú. Mená a tváre účastníkov z videohovoru, URL projektov s menom lektora, hodnoty premenných a obrazovky zdieľané účastníkmi v poznámkach nie sú. Snímky sú orezané iba na obsah slajdu alebo grafu.
 :::
 
 :::caution[Pipeline neboli spustené]
@@ -22,7 +22,8 @@ Pri písaní poznámok nebol k dispozícii GitLab Runner, Docker ani Java. Pipel
 | --- | --- |
 | záznamy 1. dňa (5 h 50 min), 2. dňa (4 h 34 min), 3. dňa (5 h 46 min) a 4. dňa (4 h 53 min) | prepis zvuku (Soniox), snímky obrazovky |
 | slajdy *GitLab CI/CD* (Google Slides, iba vo videu) | úvod CI/CD, definície, config, architektúra, runnery, using pipelines, checking build status, pipeline types, environment variables, GitLab Pages, environments, troubleshooting, services, REST API, container registry, webhooks, releases, package registry, self-managed GitLab, runners autoscale |
-| zdieľaný dokument s kódom | `calc.c`, `test.sh`, stavy pipeline počas dňa, DAG ukážka, riešenia študentov, SSH job, prostredia, MySQL, register; dokument *docker* s postupom pre Container Registry |
+| zdieľaný dokument s kódom | `calc.c`, `test.sh`, stavy pipeline počas dňa, DAG ukážka, riešenia študentov, SSH job, prostredia, MySQL, register, vydanie, Package Registry, volania REST API, lektorovo riešenie záverečnej úlohy; dokument *docker* s postupom pre Container Registry |
+| dokument *Task* | zadanie záverečnej úlohy so súbormi `pom.xml`, `App.java` a `Dockerfile` ([kapitola 20](/devops-notes/gitlab-cicd/zaverecna-uloha/)) |
 | zadanie *Pipelines* | záverečný labák ([cvičenie 5.1](/devops-notes/gitlab-cicd/riadenie-jobov/#51--pipelines-labák-na-konci-dňa)) |
 | [GitLab CI/CD ↗](https://docs.gitlab.com/ee/ci/), [CI/CD YAML syntax reference ↗](https://docs.gitlab.com/ee/ci/yaml/) | dokumentácia, na ktorú lektor odkazoval |
 | [Install GitLab Runner manually ↗](https://docs.gitlab.com/runner/install/linux-manually.html), [lindevs: Install GitLab Runner on Ubuntu ↗](https://lindevs.com/install-gitlab-runner-on-ubuntu/) | návody na inštaláciu runnera z poznámok k slajdom |
@@ -50,7 +51,7 @@ Pri písaní poznámok nebol k dispozícii GitLab Runner, Docker ani Java. Pipel
 | [17 · Tagy a vydania](/devops-notes/gitlab-cicd/vydania/) | deň 4 — záznam 00:06–00:36 (tag, ručné vydanie, vydanie z pipeline s `RELEASE`); slajdy *GitLab Releases*, *Create Release*, *Create release from GitLab CI*, *Lab* |
 | [18 · Package Registry](/devops-notes/gitlab-cicd/package-registry/) | deň 4 — záznam 00:36–01:05 (typy balíkov, generic z pipeline a cez curl, verzia povinná, release vs. package); slajdy *GitLab Package Registry*, *Package Registry*, *Generic Packages Repository*, *Demo*, *Lab* |
 | [19 · REST API](/devops-notes/gitlab-cicd/rest-api/) | deň 4 — záznam 01:27–01:44 (pipeline, projekty, `owned=true`, osobný token, `jq`); slajdy *GitLab REST API*, *API*, *Self-managed GitLab*, *Runners autoscale* |
-| [20 · Záverečná úloha](/devops-notes/gitlab-cicd/zaverecna-uloha/) | deň 4 — záznam 01:44–04:52 (zadanie, rady, otázky); dokument *Task*; obrázok nastavenia portu v AWS |
+| [20 · Záverečná úloha](/devops-notes/gitlab-cicd/zaverecna-uloha/) | deň 4 — záznam 01:44–04:52 (zadanie, rady, otázky); dokument *Task* (s `pom.xml`); lektorovo riešenie zo zdieľaného dokumentu kurzu; obrázok nastavenia portu v AWS |
 
 Snímky zo slajdov sú označené „zo slajdov“, grafy pipeline sú z GitLabu na zázname. Pri každej je čas v zázname.
 
@@ -90,5 +91,6 @@ Oproti prednáške, podľa dokumentácie GitLabu:
 - **`HelloWorld.java` zo slajdu** má `return 0;` v metóde `void main` — nekompiluje sa, správne `return;`.
 - **Lab s `openjdk`** — obraz `openjdk` už neexistuje (pozri deň 2).
 - **`release-cli`** GitLab dnes nahrádza nástrojom `glab`; kľúčové slovo `release` ostáva.
-- **Záverečná úloha** — lektorovo riešenie na zázname nebolo; riešenie v poznámkach je vlastné a nespustené.
+- **`echo '…$CI_COMMIT_SHORT_SHA'`** v ukážke vydania v zdieľanom dokumente — v apostrofoch shell premennú nerozvinie, v poznámkach sú úvodzovky.
+- **Záverečná úloha** — lektorovo riešenie zo zdieľaného dokumentu pokrýva body 5–10 a časť 13. Úplné riešenie v poznámkach z neho vychádza, je vlastné a nespustené.
 

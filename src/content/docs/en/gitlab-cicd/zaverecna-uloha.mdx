@@ -26,7 +26,7 @@ The instructor: "Nobody expects you to program in Java, master Maven, or know wh
 The task (from the *Task* document, translated):
 
 1. Create a new project.
-2. Add `pom.xml` to the project (from the task document — a Spring Boot application packaged as a `war`, producing `hello-world-1.war`).
+2. Add `pom.xml` to the project (below — a Spring Boot application packaged as a `war`, producing `hello-world-1.war`).
 3. Add `App.java` to the project.
 4. Add a `Dockerfile` to the project.
 5. Create a pipeline where a **`generate`** job creates a Java application skeleton with Maven (stage `S1`, image `maven`):
@@ -44,7 +44,7 @@ The task (from the *Task* document, translated):
    - `docker login registry.gitlab.com…`,
    - `docker run -d -p 8080:8080 --name skolenie CONTAINER_IMAGE_URL`,
    - in a browser, `http://<IP>:8080/hello-world-1/`.
-9. A **`deploy`** job deploys the image to the lab machine automatically over **ssh** (stage `S4`) — only on the main branch.
+9. A **`deploy`** job deploys the image to the lab machine automatically over **ssh** (stage `S4`) — only on the main branch. The user that logs in over SSH must be in the `docker` group.
 10. Add **environments** to the `deploy` job with the deployed application's URL (from step 8).
 11. Share the resulting `hello-world-1.war` through **Pages**.
 12. If everything works, mark the project with a **release** of version 1.0 and add a link to the application on Pages.
@@ -52,6 +52,67 @@ The task (from the *Task* document, translated):
 14. Create a **webhook** to Pushsafer on pipeline events.
 
 ### The files
+
+All three files are from the task document and go in the repository root.
+
+```xml title="pom.xml"
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>com.tutorialspoint</groupId>
+  <artifactId>hello-world</artifactId>
+  <version>1</version>
+  <packaging>war</packaging>
+
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>2.3.0.RELEASE</version>
+    <relativePath/>
+  </parent>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+    <java.version>1.8</java.version>
+    <tomcat.version>9.0.37</tomcat.version>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-tomcat</artifactId>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+</project>
+```
+
+- `artifactId` + `version` give the output file its name: `hello-world` + `1` → **`hello-world-1.war`**,
+- `packaging: war` — an archive for an application server, not a standalone runnable JAR,
+- `spring-boot-starter-tomcat` with `scope: provided` — Tomcat doesn't go into the `.war`; the `tomcat:9` image provides it,
+- `spring-boot-starter-test` — test dependencies, so the archetype's `AppTest` compiles too.
 
 ```java title="App.java"
 package com.app.example;
@@ -77,12 +138,10 @@ public class App extends SpringBootServletInitializer {
 
     @RequestMapping(value = "/")
     public String hello() {
-        return "<center>Hello World</center>";
+        return "<center>Hello World Aahhh Mantaapp</center>";
     }
 }
 ```
-
-The bodies of `configure` and `main` weren't legible in the recording — they're filled in with the usual form for a Spring Boot application deployed to Tomcat.
 
 ```dockerfile title="Dockerfile"
 FROM tomcat:9
@@ -105,7 +164,83 @@ The instructor added a picture of the steps: the instance → *Security* → the
 - **A message about a cache in Google** — on the first run the cache doesn't exist yet and the job says so in the log. The job still passes.
 
 <Solution>
-A solution following the task (the instructor's solution wasn't shown in the recording). It wasn't run — no Docker, Java, or server was available. The YAML was checked with a parser.
+**The instructor's solution.** The instructor prepared a solution in advance ("I think I have a solution here… then we can share it") and put it in the course's shared document. It wasn't run in the recording. The server's hard-coded IP is replaced here with the `$AWS_IP` variable:
+
+```yaml title=".gitlab-ci.yml (from the shared document)"
+stages:
+  - S1
+  - S2
+  - S3
+  - S4
+  - release
+
+cache:
+  paths:
+    - ./src
+
+generate:
+  image: maven
+  stage: S1
+  script:
+    - rm -rf src || true; mkdir src
+    - cd src; mvn archetype:generate -DgroupId=com.app.example -DartifactId=java-app -DarchetypeArtifactId=maven-archetype-quickstart -DinteractiveMode=false
+
+compile:
+  image: maven
+  stage: S2
+  script:
+    - cp pom.xml src/java-app
+    - cp App.java src/java-app/src/main/java/com/app/example/App.java
+    - cd src/java-app/ ; mvn package
+
+docker_image:
+  image: docker
+  stage: S3
+  services:
+    - docker
+  before_script: docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  script:
+    - docker build -t $CI_REGISTRY_IMAGE:1.0 .
+    - docker push $CI_REGISTRY_IMAGE:1.0
+
+deploy:
+  stage: S4
+  image: alpine
+  script:
+    - apk update ; apk add openssh-client
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add - > /dev/null
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - ssh-keyscan $AWS_IP >> ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+    - ssh ubuntu@$AWS_IP "docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY; docker ps | grep hello_world && docker stop hello_world && docker rm hello_world || true; docker run --rm --name hello_world -d -p 80:8080 $CI_REGISTRY_IMAGE:1.0"
+  environment:
+    name: Hello_world
+    url: http://$AWS_IP:80/hello-world-1/
+
+release_package:
+  stage: release
+  script:
+    - tar -czvf src.tar.gz src
+    - 'curl --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file ./src.tar.gz "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/hello_world/1.0/src.tar.gz"'
+  rules:
+    - if: $RELEASE == "true"
+```
+
+- **The `.war` passes between jobs through the cache.** The jobs have no `artifacts`, so `docker_image` gets `hello-world-1.war` from `compile` through the global `./src` cache.
+- **The `:1.0` image tag** matches the version 1.0 release. Without a tag, `latest` is used.
+- **`-p 80:8080`** — Tomcat runs on 8080 inside the container, and the application is on port **80** on the server: `http://<IP>/hello-world-1/`. Open port 80 in the firewall, not 8080.
+- **Replacing the old container.** `docker ps | grep … && docker stop … && docker rm … || true` stops the container from the last deployment. It runs with `--rm`, so `stop` also removes it; `rm` then fails, and `|| true` swallows the error. The shorter `docker rm -f hello_world || true` works the same way.
+- **`ubuntu`** is the default user on an AWS Ubuntu instance, and it must be in the `docker` group (step 9).
+- **`release_package`** packs the whole `src` folder (sources and `target`) into `src.tar.gz` and uploads it as a generic package. The job has no `image`, so it runs in the runner's default image, which must have `tar` and `curl`.
+- **What's missing from the task:**
+  - `deploy` isn't limited to `main` (step 9),
+  - Pages (step 11) and a release with `release` (step 12) are missing,
+  - the registry gets `src.tar.gz` instead of the `.war`, and the `.war` isn't an artifact (step 13),
+  - the webhook is set in GitLab, not in the pipeline (step 14).
+
+**A complete solution for all the steps.** My solution: it builds on the instructor's and adds what's missing. It wasn't run — no Docker, Java, or server was available. The YAML was checked with a parser.
 
 Project variables (*Settings → CI/CD → Variables*): `SSH_PRIVATE_KEY` and `AWS_IP` (the server's public IP).
 
@@ -147,8 +282,8 @@ docker_image:
     - docker
   script:
     - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
-    - docker build -t $CI_REGISTRY_IMAGE .
-    - docker push $CI_REGISTRY_IMAGE
+    - docker build -t $CI_REGISTRY_IMAGE:1.0 .
+    - docker push $CI_REGISTRY_IMAGE:1.0
 
 upload_package:
   stage: S3
@@ -176,7 +311,7 @@ deploy:
     - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add - > /dev/null
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
     - ssh-keyscan $AWS_IP >> ~/.ssh/known_hosts
-    - ssh skolenie@$AWS_IP "docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY && (docker rm -f skolenie || true) && docker run -d -p 8080:8080 --name skolenie $CI_REGISTRY_IMAGE"
+    - ssh skolenie@$AWS_IP "docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY && (docker rm -f skolenie || true) && docker run -d -p 8080:8080 --name skolenie $CI_REGISTRY_IMAGE:1.0"
   environment:
     name: production
     url: http://$AWS_IP:8080/hello-world-1/
@@ -201,10 +336,9 @@ release:
 ```
 
 - **`cache: src`** globally carries the skeleton from `generate` to `compile` (as the task asks). Artifacts would be more reliable — see [chapter 4](/devops-notes/en/gitlab-cicd/cache-a-artefakty/#cache-or-artifact).
-- **`compile`** makes the `.war` an artifact — the `docker_image`, `upload_package`, and `pages` jobs in the next stage get it (step 13).
-- **`deploy`** — the variables inside `"…"` are expanded in the job, so the server receives ready credentials. The `$CI_REGISTRY_PASSWORD` token is valid only while the job runs, which is enough for `docker run`. `docker rm -f` removes the container from the previous deployment; otherwise `--name skolenie` would clash.
+- **`compile`** makes the `.war` an artifact — the `docker_image`, `upload_package`, and `pages` jobs in the next stage get it (step 13). This doesn't depend on the cache.
+- **`deploy`** — the variables inside `"…"` are expanded in the job, so the server receives ready credentials. The `$CI_REGISTRY_PASSWORD` token is valid only while the job runs, which is enough for `docker run`. `docker rm -f` removes the container from the previous deployment; otherwise `--name skolenie` would clash. Port 8080 as the task says (step 8); with `-p 80:8080` as in the instructor's version, the URL has no port.
 - **`release`** — runs only with `RELEASE=true` (*New pipeline*, step 12).
-- If `mvn package` fails on the archetype's tests (`AppTest`) because the task's `pom.xml` lacks the JUnit dependency, `mvn package -DskipTests` helps.
 - **Webhook** (step 14): *Settings → Webhooks*, URL `https://www.pushsafer.com/gitlab?k=<PRIVATE_KEY>`, *Trigger: Pipeline events* — see [chapter 16](/devops-notes/en/gitlab-cicd/webhooky/#notifications-through-pushsafer).
 </Solution>
 

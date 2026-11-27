@@ -51,7 +51,7 @@ With the project token from [chapter 18](/devops-notes/en/gitlab-cicd/package-re
 curl --header "PRIVATE-TOKEN: <TOKEN>" "https://gitlab.com/api/v4/projects/<ID>/pipelines" | jq
 ```
 
-The output is an array of pipelines (ID, status, branch, `web_url`…). `jq` formats it — without it the JSON is one long line.
+The output is an array of pipelines (ID, status, branch, `web_url`…). `jq` formats it — without it the JSON is one long line. Page through long output with `| jq | less`.
 
 The project list — `…/api/v4/projects` — returned **everyone's public projects** on gitlab.com, not just your own. For your own projects you need a **personal** token and the `owned=true` parameter (a student suggested it):
 
