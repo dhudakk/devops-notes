@@ -1,0 +1,162 @@
+---
+title: Package Registry
+description: A package registry in the project (Maven, npm, PyPI, Composer…) and the generic type for any file. Uploading and downloading a file from a pipeline with CI_JOB_TOKEN, and by hand with curl and a project access token.
+kind: chapter
+day: 4
+sidebar:
+  order: 18
+  label: 18 · Package Registry
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- The **Package Registry** is a private package registry in the project — for Maven, npm, PyPI, Composer… The overview is in *Deploy → **Package registry***.
+- The **generic** type takes **any file**: `…/projects/<ID>/packages/generic/<package>/<version>/<file>`. The version is required.
+- From a pipeline you authenticate with the **`JOB-TOKEN: $CI_JOB_TOKEN`** header — nothing to set up.
+- By hand: a **project access token** (*Settings → Access tokens*, scope `api`) and `curl --header "PRIVATE-TOKEN: …" --upload-file …`.
+- The token is shown **only once** — copy it straight away.
+</KeyPoints>
+
+## What for
+
+Yesterday we had the Container Registry for Docker images. The Package Registry is the same for **packages** — libraries and build outputs you install elsewhere: `pip install` from your own registry instead of PyPI, a Maven dependency in `pom.xml`, an npm package…
+
+From the slides — GitLab supports e.g. Composer (PHP), Conan, Go, Maven (Java), npm (JavaScript), NuGet, PyPI (Python), RubyGems. The advantage: no third party or web server of your own for packages — it's under one roof with the project that builds the package. E.g. a proprietary library you don't want in public registries.
+
+The instructor didn't go through the individual package managers (there are many steps). They showed the principle with the **generic** type.
+
+## Generic packages
+
+From the slide: publish generic files, like release binaries, in your project's Package Registry, then install them whenever you need them as a dependency.
+
+A file's address:
+
+```text
+https://gitlab.com/api/v4/projects/<ID>/packages/generic/<package>/<version>/<file>
+```
+
+### From a pipeline
+
+A project imported from `https://github.com/kriru/firstJava.git` (as on day 2). The pipeline compiles `HelloWorld.java`, uploads `HelloWorld.class` to the registry, and another job downloads and runs it:
+
+```yaml title=".gitlab-ci.yml"
+stages:
+  - compile
+  - upload
+  - download
+
+cache:
+  paths:
+    - HelloWorld.class
+
+compile:
+  image: ubuntu
+  stage: compile
+  script:
+    - apt update && apt install -y default-jdk
+    - javac HelloWorld.java
+
+upload:
+  image: alpine
+  stage: upload
+  script:
+    - apk add --no-cache curl
+    - 'curl --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file ./HelloWorld.class "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/my_package/1.0.1/HelloWorld.class"'
+
+download:
+  image: ubuntu
+  stage: download
+  script:
+    - apt update && apt install -y default-jdk wget
+    - 'wget --header="JOB-TOKEN: $CI_JOB_TOKEN" "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/my_package/1.0.1/HelloWorld.class"'
+    - java HelloWorld
+```
+
+- `$CI_JOB_TOKEN` — the job's temporary token, with access to its own project,
+- `$CI_API_V4_URL`, `$CI_PROJECT_ID` — predefined variables (the API address, the project ID),
+- lines with `: ` in the string are in **single quotes** — otherwise YAML would read `JOB-TOKEN: …` as a key,
+- the instructor had a global image with `curl` for `upload`; here it's `alpine` with `curl` installed.
+
+After the pipeline, *Deploy → Package registry* shows `my_package` version `1.0.1` with the file `HelloWorld.class`. The `download` job fetches it and prints *Hello World*.
+
+On the course the pipeline first failed for students — the indentation fell apart when copying from Webex. Check it in the Pipeline editor.
+
+### By hand with curl
+
+1. Project → *Settings → **Access tokens*** → *Add new token*: a name, expiry, a role (*Owner*), scope **`api`** → *Create project access token*.
+2. **Copy the token straight away** — it can't be shown again, only replaced with a new one.
+3. **The project ID** is on the project's main page (in the ⋮ menu → *Copy project ID*).
+
+From the slide — upload, download (two ways to authenticate):
+
+```bash
+curl --header "PRIVATE-TOKEN: <TOKEN>" \
+     --upload-file path/to/file.txt \
+     "https://gitlab.com/api/v4/projects/<ID>/packages/generic/my_package/0.0.1/file.txt"
+
+curl --header "PRIVATE-TOKEN: <TOKEN>" \
+     "https://gitlab.com/api/v4/projects/<ID>/packages/generic/my_package/0.0.1/file.txt"
+
+curl --user "user:<TOKEN>" \
+     "https://gitlab.com/api/v4/projects/<ID>/packages/generic/my_package/0.0.1/file.txt"
+```
+
+The instructor uploaded `/etc/passwd` as `file.txt` — the response was `{"message":"201 Created"}`. The registry shows for each package whether it came from a pipeline or by hand.
+
+What came up on the course:
+
+- **the version is required** — without `0.0.1` in the address, GitLab refused the file,
+- a *no URL specified* error — copying through Webex put line breaks and invisible characters into the command. Copying it from the shared document helped.
+
+:::note[Release vs. package]
+A question from the course: isn't this the same as a release? A release labels the state of the whole repository. The Package Registry stores **outputs** (a library, a JAR, a package) you use elsewhere as a dependency — e.g. a JAR from the registry as a dependency in another project's `pom.xml`.
+:::
+
+## Test yourself
+
+<Question q="What can you store in the generic Package Registry?">
+Any file — under a package name, a version, and a file name.
+</Question>
+
+<Question q="How does a job authenticate to its own project's Package Registry?">
+With the `JOB-TOKEN: $CI_JOB_TOKEN` header — GitLab provides the job token automatically.
+</Question>
+
+<Question q="What do you need to upload a file by hand with curl?">
+An access token with the `api` scope (project or personal), the project ID, and the address `…/packages/generic/<package>/<version>/<file>`.
+</Question>
+
+<Question q='Why is the line `curl --header "JOB-TOKEN: …"` in single quotes?'>
+It contains `: ` — without quotes, YAML would read it as a key and value, not a command.
+</Question>
+
+## Exercises
+
+### 18.1 · HelloWorld in the registry
+
+From the slides (Lab):
+
+- a pipeline with an image that has a JDK (the slide says `openjdk` — that image no longer exists, see [chapter 7](/devops-notes/en/gitlab-cicd/typy-pipeline/#an-image-with-java)),
+- create a `HelloWorld.java` file:
+
+  ```java
+  public class HelloWorld {
+      public static void main(String[] args) {
+          return;
+      }
+  }
+  ```
+
+- compile it (`javac HelloWorld.java`) and store `HelloWorld.class` in the Package Registry,
+- another job downloads it (`curl`) and runs it (`java HelloWorld`).
+
+<p class="practises">Practises: generic packages, `CI_JOB_TOKEN`, `CI_API_V4_URL`.</p>
+
+<Solution>
+The pipeline from the demo above, with `HelloWorld.java` from the task. (The slide had `return 0;` — that wouldn't compile in a `void` method, hence `return;`.) The program prints nothing, but `java HelloWorld` ends with exit code 0 and the job passes.
+
+The instructor didn't set this exercise on the course — the steps are the same as in the demo.
+</Solution>

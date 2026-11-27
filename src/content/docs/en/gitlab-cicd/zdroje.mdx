@@ -6,22 +6,22 @@ sidebar:
   order: 99
 ---
 
-The **GitLab CI/CD** course (four days) is taught by Anton. The notes for days 1 to 3 were made **from the recordings only** — from a transcript of the audio and screenshots. Neither the slides nor the lab document were available as files. Code the instructor typed on screen is copied from the recording. Text that was only on the slides and wasn't said by the instructor is marked "from the slides".
+The **GitLab CI/CD** course (four days) was taught by Anton. The notes for all four days were made **from the recordings only** — from a transcript of the audio and screenshots. Neither the slides nor the lab document were available as files. Code the instructor typed on screen is copied from the recording. Text that was only on the slides and wasn't said by the instructor is marked "from the slides".
 
 :::note[What's deliberately missing]
-The runner token (`glrt-…`) was on screen several times — the notes use `<RUNNER_TOKEN>`. On day 2 a private SSH key was printed on screen — it isn't in the notes. Lab machine IP addresses are `<IP>`, the address of the Publican lab archive `<DEVOPS_TAR_URL>`. On day 3, trigger tokens, a personal access token, and a Pushsafer private key were on screen and in the slide notes — the notes use `<TOKEN>`, `<ID>`, and `<PRIVATE_KEY>`; the registry address with the instructor's name is `<namespace>/<project>` or `$CI_REGISTRY_IMAGE`. Participants' names and faces from the video call, project URLs with the instructor's name, variable values, and screens shared by participants are not in the notes. Screenshots are cropped to the slide or graph content only.
+The runner token (`glrt-…`) was on screen several times — the notes use `<RUNNER_TOKEN>`. On day 2 a private SSH key was printed on screen — it isn't in the notes. Lab machine IP addresses are `<IP>`, the address of the Publican lab archive `<DEVOPS_TAR_URL>`. On day 3, trigger tokens, a personal access token, and a Pushsafer private key were on screen and in the slide notes — the notes use `<TOKEN>`, `<ID>`, and `<PRIVATE_KEY>`; the registry address with the instructor's name is `<namespace>/<project>` or `$CI_REGISTRY_IMAGE`. On day 4, project and personal access tokens (some in the slide notes), project IDs, and AWS instance details — none of them are in the notes. Participants' names and faces from the video call, project URLs with the instructor's name, variable values, and screens shared by participants are not in the notes. Screenshots are cropped to the slide or graph content only.
 :::
 
 :::caution[The pipelines were not run]
-No GitLab Runner, Docker, or Java was available while writing the notes. The pipelines are copied from the recording, where they passed on the course. Tested locally: `calc.c`, `test.sh`, and the scripts of lab 5.1 (gcc, bash), the build with variables from chapter 8, loading the SSH key through `ssh-agent` from chapter 9, and the `$((2+3))` expression from lab 15.1. The YAML of every example was checked with a parser. The Java, sshpass, Publican, MySQL service, trigger, registry, and webhook solutions were not run.
+No GitLab Runner, Docker, or Java was available while writing the notes. The pipelines are copied from the recording, where they passed on the course. Tested locally: `calc.c`, `test.sh`, and the scripts of lab 5.1 (gcc, bash), the build with variables from chapter 8, loading the SSH key through `ssh-agent` from chapter 9, and the `$((2+3))` expression from lab 15.1. The YAML of every example was checked with a parser. The Java, sshpass, Publican, MySQL service, trigger, registry, webhook, release, REST API, and final-task solutions were not run (the `jq` filter in chapter 19 was tested).
 :::
 
 ## Materials
 
 | Material | Content |
 | --- | --- |
-| day 1 (5 h 50 min), day 2 (4 h 34 min), and day 3 (5 h 46 min) recordings | audio transcript (Soniox), screenshots |
-| *GitLab CI/CD* slides (Google Slides, only in the video) | CI/CD intro, definitions, config, architecture, runners, using pipelines, checking build status, pipeline types, environment variables, GitLab Pages, environments, troubleshooting, services, REST API, container registry, webhooks |
+| day 1 (5 h 50 min), day 2 (4 h 34 min), day 3 (5 h 46 min), and day 4 (4 h 53 min) recordings | audio transcript (Soniox), screenshots |
+| *GitLab CI/CD* slides (Google Slides, only in the video) | CI/CD intro, definitions, config, architecture, runners, using pipelines, checking build status, pipeline types, environment variables, GitLab Pages, environments, troubleshooting, services, REST API, container registry, webhooks, releases, package registry, self-managed GitLab, runners autoscale |
 | shared document with code | `calc.c`, `test.sh`, pipeline states during the day, the DAG example, students' solutions, the SSH job, environments, MySQL, the registry; a *docker* document with the Container Registry steps |
 | the *Pipelines* task | the end-of-day lab ([exercise 5.1](/devops-notes/en/gitlab-cicd/riadenie-jobov/#51--pipelines-end-of-day-lab)) |
 | [GitLab CI/CD ↗](https://docs.gitlab.com/ee/ci/), [CI/CD YAML syntax reference ↗](https://docs.gitlab.com/ee/ci/yaml/) | documentation the instructor pointed to |
@@ -47,6 +47,10 @@ No GitLab Runner, Docker, or Java was available while writing the notes. The pip
 | [14 · Triggering via API](/devops-notes/en/gitlab-cicd/triggre/) | day 3 — recording 03:57–04:21 (trigger tokens, curl, variables, `jq`, the another-project lab); slides *GitLab's REST API*, *Pipeline trigger*, *Trigger variables*, *Lab* |
 | [15 · Container Registry](/devops-notes/en/gitlab-cicd/container-registry/) | day 3 — recording 04:22–05:00 (the registry, Docker-in-Docker, build/push/run, the 2 + 3 lab); slides *GitLab Container Registry*, *Build and push images using GitLab CI/CD*, *Example*, *Lab*; the *docker* document |
 | [16 · Webhooks](/devops-notes/en/gitlab-cicd/webhooky/) | day 3 — recording 05:00–05:45 (Pushsafer, events, a webhook triggering another project); slides *GitLab Webhooks*, *Webhooks*, *Pushsafer*, *Demo*, *Lab* |
+| [17 · Tags and releases](/devops-notes/en/gitlab-cicd/vydania/) | day 4 — recording 00:06–00:36 (tags, a manual release, a release from a pipeline with `RELEASE`); slides *GitLab Releases*, *Create Release*, *Create release from GitLab CI*, *Lab* |
+| [18 · Package Registry](/devops-notes/en/gitlab-cicd/package-registry/) | day 4 — recording 00:36–01:05 (package types, generic from a pipeline and with curl, the required version, release vs. package); slides *GitLab Package Registry*, *Package Registry*, *Generic Packages Repository*, *Demo*, *Lab* |
+| [19 · REST API](/devops-notes/en/gitlab-cicd/rest-api/) | day 4 — recording 01:27–01:44 (pipelines, projects, `owned=true`, a personal token, `jq`); slides *GitLab REST API*, *API*, *Self-managed GitLab*, *Runners autoscale* |
+| [20 · Final task](/devops-notes/en/gitlab-cicd/zaverecna-uloha/) | day 4 — recording 01:44–04:52 (the task, tips, questions); the *Task* document; a picture of the AWS port setup |
 
 Screenshots of slides are marked "from the slides"; the pipeline graphs are from GitLab in the recording. Each has its time in the recording.
 
@@ -79,4 +83,12 @@ Compared with the lecture, according to GitLab's documentation:
 - **`CI_DEBUG_TRACE`** prints all variables into the log, masked ones included — this wasn't mentioned on the course.
 - **The `alpine/curl` image** has `curl` as its ENTRYPOINT; in a job it's safer to turn it off (`entrypoint: [""]`).
 - **`MAINTAINER`** in a Dockerfile is deprecated; today it's `LABEL maintainer=…`. GitLab's documentation for Docker-in-Docker uses a service with a `dind` tag and `docker login --password-stdin`.
+
+**Day 4**
+
+- **The release `url`** — the instructor had `http://$CI_PAGES_URL/$CI_PROJECT_NAME/program`. `$CI_PAGES_URL` already contains `https://` and the project address.
+- **`HelloWorld.java` on the slide** has `return 0;` in a `void main` method — it doesn't compile; correct is `return;`.
+- **The `openjdk` lab** — the `openjdk` image no longer exists (see day 2).
+- **`release-cli`** is being replaced by `glab`; the `release` keyword stays.
+- **The final task** — the instructor's solution wasn't in the recording; the solution in the notes is my own and wasn't run.
 

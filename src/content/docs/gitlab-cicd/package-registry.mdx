@@ -1,0 +1,162 @@
+---
+title: Package Registry
+description: Register balíkov v projekte (Maven, npm, PyPI, Composer…) a generický typ pre ľubovoľný súbor. Nahratie a stiahnutie súboru z pipeline cez CI_JOB_TOKEN a ručne cez curl s projektovým prístupovým tokenom.
+kind: chapter
+day: 4
+sidebar:
+  order: 18
+  label: 18 · Package Registry
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **Package Registry** je súkromný register balíkov v projekte — pre Maven, npm, PyPI, Composer… Prehľad v *Deploy → **Package registry***.
+- **Generic** typ prijme **ľubovoľný súbor**: `…/projects/<ID>/packages/generic/<balík>/<verzia>/<súbor>`. Verzia je povinná.
+- Z pipeline sa autentifikuješ hlavičkou **`JOB-TOKEN: $CI_JOB_TOKEN`** — netreba nič nastavovať.
+- Ručne: **projektový prístupový token** (*Settings → Access tokens*, rozsah `api`) a `curl --header "PRIVATE-TOKEN: …" --upload-file …`.
+- Token sa zobrazí **iba raz** — hneď si ho skopíruj.
+</KeyPoints>
+
+## Na čo
+
+Včera sme mali Container Registry na Docker obrazy. Package Registry je to isté pre **balíky** — knižnice a výstupy buildu, ktoré potom inde nainštaluješ: `pip install` z vlastného registra namiesto PyPI, Maven závislosť v `pom.xml`, npm balík…
+
+Zo slajdov — GitLab podporuje napr. Composer (PHP), Conan, Go, Maven (Java), npm (JavaScript), NuGet, PyPI (Python), RubyGems. Výhoda: netreba tretiu stranu ani vlastný webový server na balíky — je to pod jednou strechou s projektom, ktorý balík vytvára. Napr. proprietárna knižnica, ktorú nechceš dávať do verejných registrov.
+
+Lektor technológie jednotlivých balíčkovačov neprechádzal (je tam veľa krokov). Ukázal princíp na type **generic**.
+
+## Generic packages
+
+Zo slajdu: do Package Registry publikuješ ľubovoľné súbory, napr. binárky vydaní, a potom ich inštaluješ, keď ich potrebuješ ako závislosť.
+
+Adresa súboru:
+
+```text
+https://gitlab.com/api/v4/projects/<ID>/packages/generic/<balík>/<verzia>/<súbor>
+```
+
+### Z pipeline
+
+Projekt importovaný z `https://github.com/kriru/firstJava.git` (ako na 2. deň). Pipeline skompiluje `HelloWorld.java`, nahrá `HelloWorld.class` do registra a ďalší job ho stiahne a spustí:
+
+```yaml title=".gitlab-ci.yml"
+stages:
+  - compile
+  - upload
+  - download
+
+cache:
+  paths:
+    - HelloWorld.class
+
+compile:
+  image: ubuntu
+  stage: compile
+  script:
+    - apt update && apt install -y default-jdk
+    - javac HelloWorld.java
+
+upload:
+  image: alpine
+  stage: upload
+  script:
+    - apk add --no-cache curl
+    - 'curl --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file ./HelloWorld.class "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/my_package/1.0.1/HelloWorld.class"'
+
+download:
+  image: ubuntu
+  stage: download
+  script:
+    - apt update && apt install -y default-jdk wget
+    - 'wget --header="JOB-TOKEN: $CI_JOB_TOKEN" "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/my_package/1.0.1/HelloWorld.class"'
+    - java HelloWorld
+```
+
+- `$CI_JOB_TOKEN` — dočasný token jobu, má prístup k vlastnému projektu,
+- `$CI_API_V4_URL`, `$CI_PROJECT_ID` — preddefinované premenné (adresa API, ID projektu),
+- riadky s `:` v reťazci sú v **jednoduchých úvodzovkách** — inak by YAML `JOB-TOKEN: …` bral ako kľúč,
+- lektor mal obraz pre `upload` globálny (s `curl`); tu je `alpine` a `curl` sa doinštaluje.
+
+Po pipeline je v *Deploy → Package registry* balík `my_package` verzie `1.0.1` so súborom `HelloWorld.class`. Job `download` ho stiahne a vypíše *Hello World*.
+
+Na kurze študentom pipeline najprv nešla — odsadenie sa pri kopírovaní z Webexu rozsypalo. Skontroluj ho v Pipeline editore.
+
+### Ručne cez curl
+
+1. Projekt → *Settings → **Access tokens*** → *Add new token*: meno, expirácia, rola (*Owner*), rozsah **`api`** → *Create project access token*.
+2. Token si **hneď skopíruj** — potom sa už zobraziť nedá, iba vytvoriť nový.
+3. **ID projektu** je na hlavnej stránke projektu (v ponuke ⋮ → *Copy project ID*).
+
+Zo slajdu — nahratie, stiahnutie (dva spôsoby autentifikácie):
+
+```bash
+curl --header "PRIVATE-TOKEN: <TOKEN>" \
+     --upload-file path/to/file.txt \
+     "https://gitlab.com/api/v4/projects/<ID>/packages/generic/my_package/0.0.1/file.txt"
+
+curl --header "PRIVATE-TOKEN: <TOKEN>" \
+     "https://gitlab.com/api/v4/projects/<ID>/packages/generic/my_package/0.0.1/file.txt"
+
+curl --user "user:<TOKEN>" \
+     "https://gitlab.com/api/v4/projects/<ID>/packages/generic/my_package/0.0.1/file.txt"
+```
+
+Lektor nahral `/etc/passwd` ako `file.txt` — odpoveď `{"message":"201 Created"}`. V registri je pri balíku vidno, či prišiel z pipeline, alebo ručne.
+
+Na kurze sa ukázalo:
+
+- **verzia je povinná** — bez `0.0.1` v adrese GitLab súbor neprijal,
+- chyba *no URL specified* — pri kopírovaní cez Webex sa do príkazu dostali zalomenia riadkov a neviditeľné znaky. Pomohlo skopírovať príkaz zo zdieľaného dokumentu.
+
+:::note[Release vs. package]
+Otázka z kurzu: nie je to to isté ako vydanie? Vydanie označuje stav celého repozitára. Do Package Registry ukladáš **výstupy** (knižnicu, JAR, balík), ktoré inde použiješ ako závislosť — napr. JAR z registra ako dependency v `pom.xml` iného projektu.
+:::
+
+## Otestuj sa
+
+<Question q="Čo môžeš uložiť do generic Package Registry?">
+Ľubovoľný súbor — pod menom balíka, verziou a menom súboru.
+</Question>
+
+<Question q="Ako sa job autentifikuje do Package Registry vlastného projektu?">
+Hlavičkou `JOB-TOKEN: $CI_JOB_TOKEN` — token jobu dáva GitLab automaticky.
+</Question>
+
+<Question q="Čo potrebuješ na ručné nahratie súboru cez curl?">
+Prístupový token s rozsahom `api` (projektový alebo osobný), ID projektu a adresu `…/packages/generic/<balík>/<verzia>/<súbor>`.
+</Question>
+
+<Question q='Prečo je riadok `curl --header "JOB-TOKEN: …"` v jednoduchých úvodzovkách?'>
+Obsahuje `: ` — bez úvodzoviek by ho YAML vyhodnotil ako kľúč a hodnotu, nie ako príkaz.
+</Question>
+
+## Cvičenia
+
+### 18.1 · HelloWorld v registri
+
+Zo slajdov (Lab):
+
+- pipeline s obrazom s JDK (na slajde `openjdk` — ten už neexistuje, pozri [kapitolu 7](/devops-notes/gitlab-cicd/typy-pipeline/#obraz-s-javou)),
+- vytvor súbor `HelloWorld.java`:
+
+  ```java
+  public class HelloWorld {
+      public static void main(String[] args) {
+          return;
+      }
+  }
+  ```
+
+- skompiluj ho (`javac HelloWorld.java`) a `HelloWorld.class` ulož do Package Registry,
+- ďalší job ho stiahne (`curl`) a spustí (`java HelloWorld`).
+
+<p class="practises">Precvičíš: generic packages, `CI_JOB_TOKEN`, `CI_API_V4_URL`.</p>
+
+<Solution>
+Pipeline z ukážky vyššie, s `HelloWorld.java` zo zadania. (Na slajde bolo `return 0;` — v `void` metóde by to neprešlo kompiláciou, preto `return;`.) Program nič nevypíše, ale `java HelloWorld` skončí s návratovou hodnotou 0 a job prejde.
+
+Lektor na kurze toto cvičenie nezadával — postup bol rovnaký ako v ukážke.
+</Solution>

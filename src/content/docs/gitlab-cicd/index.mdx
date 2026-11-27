@@ -1,6 +1,6 @@
 ---
 title: GitLab CI/CD
-description: Štvordňový kurz GitLab CI/CD (lektor Anton). Od SDLC, DevOps a pojmov CI/CD cez prvú pipeline a vlastný GitLab Runner, cache, artefakty, riadenie jobov, DAG pipeline, premenné, SSH a GitLab Pages až po prostredia, služby, spúšťanie cez API, vlastný register obrazov a webhooky.
+description: Štvordňový kurz GitLab CI/CD (lektor Anton). Od SDLC, DevOps a pojmov CI/CD cez prvú pipeline a vlastný GitLab Runner, cache, artefakty, riadenie jobov, DAG pipeline, premenné, SSH a GitLab Pages až po prostredia, služby, spúšťanie cez API, registre obrazov a balíkov, webhooky, vydania a záverečnú úlohu, ktorá to všetko spája.
 kind: overview
 sidebar:
   order: 0
@@ -26,6 +26,7 @@ import ChapterList from '../../../components/ChapterList.astro';
 1. **Deň 1** — SDLC, DevOps, CI a CD, prečo GitLab. Pojmy pipeline, stage, job, runner, premenné, artefakt a cache. Účet na gitlab.com, prvá pipeline v Pipeline editore, vypnutie CI/CD a `[skip ci]`. Architektúra GitLab + Runner, inštalácia a registrácia vlastného runnera, `tags`. Pipeline pre program v C: `cache`, `artifacts`, `when`, `only`/`except`, `before_script`/`after_script`, `image` pre job, skryté joby a `include`.
 2. **Deň 2** — `cache: key` a `artifacts: name`, notifikácie, ručné spustenie a plánované pipeline (cron), import projektu z GitHubu (Java). Základná a DAG pipeline s `needs`, zdieľaný vs. vlastný runner. Premenné — preddefinované, v `.gitlab-ci.yml`, v nastaveniach projektu (Variable/File, masked, protected) a pri spustení. SSH z jobu na vzdialený stroj. GitLab Pages a dokumentácia z XML (Publican).
 3. **Deň 3** — prostredia (`environment`, staging/production, dynamické prostredia, *Operate → Environments*). Ladenie s `CI_DEBUG_TRACE`. Služby (`services`) — MySQL popri jobe. Spúšťanie pipeline cez REST API (trigger tokeny, premenné, iný projekt). Container Registry — build, push a run obrazu v pipeline. Webhooky — notifikácie cez Pushsafer a spustenie pipeline iného projektu.
+4. **Deň 4** — tagy a vydania (ručne aj z pipeline s premennou `RELEASE`). Package Registry — generic balíky z pipeline (`CI_JOB_TOKEN`) aj cez curl. REST API s prístupovými tokenmi. Záverečná úloha: Java aplikácia → Maven → Docker obraz → nasadenie cez SSH, s prostredím, Pages, vydaním, balíkom a webhookom.
 
 :::note[Pokus: poznámky z videa]
 Tieto poznámky vznikli iba zo záznamov prednášok (prepis a snímky obrazovky). Slajdy ako súbor k dispozícii neboli, takže text zo slajdov je prepísaný zo záznamu a označený „zo slajdov“.

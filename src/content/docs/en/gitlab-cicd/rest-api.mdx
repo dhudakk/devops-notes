@@ -1,0 +1,105 @@
+---
+title: REST API
+description: GitLab's REST API from the command line — project and personal access tokens, a project's pipelines, the project list and the owned=true parameter, JSON output through jq, and what else the API can do.
+kind: chapter
+day: 4
+sidebar:
+  order: 19
+  label: 19 · REST API
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- Almost everything you click in GitLab can be done through the **REST API** — `https://gitlab.com/api/v4/…`; the response is **JSON**.
+- Authenticate with the **`PRIVATE-TOKEN: <token>`** header.
+- A **project** token (*Settings → Access tokens*) sees one project. A **personal** one (*Edit profile → Access tokens*) sees all your projects.
+- `GET /projects/<ID>/pipelines` — a project's pipelines; `GET /projects?owned=true` — only your projects.
+- Uses: dashboards and monitoring across several projects (microservices), automation (creating/deleting a project from a pipeline).
+</KeyPoints>
+
+## What for
+
+The web interface calls an API behind the scenes. You can call the same API yourself — from the command line, a script, or a pipeline. A typical use: **a summary view** — which pipelines passed and which didn't, across several projects. With a microservices architecture, for example, each service is its own project (container), and together they form one product.
+
+The most common client is **`curl`** — "a web browser on the command line" that you give lots of parameters. Postman is similar (with a graphical interface, paid in some versions). Documentation: [docs.gitlab.com/ee/api ↗](https://docs.gitlab.com/ee/api/).
+
+## Examples from the slide
+
+```bash
+# a valid request — token in a header or a parameter
+curl "https://gitlab.com/api/v4/projects"
+curl "https://gitlab.com/api/v4/projects?private_token=<TOKEN>"
+
+# a project's pipelines and one specific pipeline
+curl --header "PRIVATE-TOKEN: <TOKEN>" "https://gitlab.com/api/v4/projects/<ID>/pipelines"
+curl --header "PRIVATE-TOKEN: <TOKEN>" "https://gitlab.com/api/v4/projects/<ID>/pipelines/46"
+
+# creating a project
+curl --request POST --header "PRIVATE-TOKEN: <TOKEN>" "https://gitlab.com/api/v4/projects?name=foo"
+```
+
+A token in the URL (`?private_token=`) easily ends up in history and logs — a header is better.
+
+## On the course
+
+With the project token from [chapter 18](/devops-notes/en/gitlab-cicd/package-registry/#by-hand-with-curl):
+
+```bash
+curl --header "PRIVATE-TOKEN: <TOKEN>" "https://gitlab.com/api/v4/projects/<ID>/pipelines" | jq
+```
+
+The output is an array of pipelines (ID, status, branch, `web_url`…). `jq` formats it — without it the JSON is one long line.
+
+The project list — `…/api/v4/projects` — returned **everyone's public projects** on gitlab.com, not just your own. For your own projects you need a **personal** token and the `owned=true` parameter (a student suggested it):
+
+1. Top right, profile → *Edit profile → **Access tokens*** (*Personal access tokens*) → *Add new token*.
+2. A name, expiry, scopes e.g. `read_api` (read only) or `api` → *Create token*, and **copy it straight away**.
+
+```bash
+curl --header "PRIVATE-TOKEN: <PERSONAL_TOKEN>" "https://gitlab.com/api/v4/projects?owned=true" | jq
+```
+
+The API can also create or delete a project, run a pipeline (see [triggers](/devops-notes/en/gitlab-cicd/triggre/)), and more. The instructor's advice: look up the specific call in the documentation or ask an AI.
+
+:::note[From the slides — gitlab.com vs. your own GitLab, and autoscaling]
+The *Self-managed GitLab* slide compares gitlab.com (GitLab manages the infrastructure, instance settings are the same for everyone) with your own installation (you manage it and have full control). *Runners autoscale* — runners are started and stopped according to load so they don't run needlessly (the instructor once tried it with VirtualBox). The instructor only mentioned both as admin topics.
+:::
+
+## Test yourself
+
+<Question q="How do you authenticate to the GitLab API?">
+With the `PRIVATE-TOKEN: <token>` header (a project or personal access token).
+</Question>
+
+<Question q="Why did `GET /projects` return other people's projects?">
+Without a filter it also returns others' public projects. You get only yours with `?owned=true` and a personal token.
+</Question>
+
+<Question q="What's the difference between a project and a personal access token?">
+A project token can access only one project. A personal one can access everything your account can (within the chosen scopes).
+</Question>
+
+<Question q="What is `| jq` for?">
+It formats the JSON response readably (and can pick fields out of it).
+</Question>
+
+## Exercises
+
+### 19.1 · Pipeline status through the API
+
+Use the API to print the ID and status of your project's latest pipelines.
+
+<p class="practises">Practises: access tokens, `curl`, `jq`.</p>
+
+<Solution>
+```bash
+curl -s --header "PRIVATE-TOKEN: <TOKEN>" \
+     "https://gitlab.com/api/v4/projects/<ID>/pipelines?per_page=5" \
+  | jq '.[] | {id, status, ref}'
+```
+
+`per_page=5` limits the number of results; `jq '.[] | {…}'` picks three fields from each pipeline. The `jq` filter was tested locally on sample JSON; the API call wasn't run.
+</Solution>

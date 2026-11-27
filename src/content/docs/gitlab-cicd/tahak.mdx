@@ -238,6 +238,43 @@ iný projekt:   https://gitlab.com/api/v4/projects/<ID>/ref/main/trigger/pipelin
 
 </div>
 
+## Vydania, balíky, REST API
+
+<div class="sheet-grid">
+
+```yaml title="Vydanie z pipeline" wrap
+release_job:
+  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  script: echo "release"
+  rules:
+    - if: $RELEASE == "true"      # New pipeline → RELEASE = true
+  release:
+    name: "Verzia 1.0"
+    tag_name: "v1.0"
+    description: "popis"
+    assets:
+      links:
+        - name: "app"
+          url: "$CI_PAGES_URL/app.war"
+```
+
+```bash title="Generic package" wrap
+# z jobu
+curl --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file ./subor \
+  "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/my_package/1.0.1/subor"
+# ručne (verzia je povinná)
+curl --header "PRIVATE-TOKEN: <TOKEN>" --upload-file file.txt \
+  "https://gitlab.com/api/v4/projects/<ID>/packages/generic/my_package/0.0.1/file.txt"
+```
+
+```bash title="REST API" wrap
+curl --header "PRIVATE-TOKEN: <TOKEN>" "https://gitlab.com/api/v4/projects/<ID>/pipelines" | jq
+curl --header "PRIVATE-TOKEN: <TOKEN>" "https://gitlab.com/api/v4/projects?owned=true" | jq
+curl --request POST --header "PRIVATE-TOKEN: <TOKEN>" "https://gitlab.com/api/v4/projects?name=foo"
+```
+
+</div>
+
 ## GitLab Runner
 
 <div class="sheet-grid">
@@ -296,6 +333,12 @@ concurrent = 1                # koľko jobov naraz
 | trigger token | *Settings → CI/CD → Pipeline trigger tokens* |
 | register obrazov | *Deploy → Container registry* |
 | webhooky | *Settings → Webhooks → Add new webhook* |
+| tagy | *Code → Tags → New tag* |
+| vydania | *Deploy → Releases → New release* |
+| register balíkov | *Deploy → Package registry* |
+| projektový prístupový token | *Settings → Access tokens* |
+| osobný prístupový token | profil → *Edit profile → Access tokens* |
+| ID projektu | hlavná stránka projektu → ⋮ → *Copy project ID* |
 
 ## Pojmy
 
@@ -319,6 +362,10 @@ concurrent = 1                # koľko jobov naraz
 | trigger token | token na spustenie pipeline cez API |
 | Container Registry | súkromný register Docker obrazov projektu |
 | webhook | GitLab zavolá externú URL pri udalosti v projekte |
+| tag | meno pre stav repozitára (`v1.0`) |
+| release | stránka vydania nad tagom — popis, zdrojáky, odkazy |
+| Package Registry | súkromný register balíkov projektu (generic, Maven, PyPI…) |
+| access token | token na API — projektový alebo osobný |
 
 ## Pasce na skúšku
 
@@ -364,3 +411,10 @@ concurrent = 1                # koľko jobov naraz
 | `CMD ["echo", "$((2+3))"]` vypíše 5 | bez shellu sa nevyhodnotí — `sh -c` |
 | webhook = trigger | opačný smer: GitLab volá von |
 | webhook platí pre všetky projekty | iba pre projekt, kde je nastavený |
+| release job pri každom commite | `rules: - if: $RELEASE == "true"` |
+| `http://$CI_PAGES_URL` | `$CI_PAGES_URL` už obsahuje `https://` |
+| generic package bez verzie | verzia v adrese je povinná |
+| prístupový token si pozriem neskôr | zobrazí sa iba raz |
+| `GET /projects` = moje projekty | aj cudzie verejné — `?owned=true` |
+| `JOB-TOKEN: …` v YAML bez úvodzoviek | `: ` v reťazci → celý riadok v `'…'` |
+| `docker run` na serveri ako bežný používateľ | používateľ v skupine `docker` |

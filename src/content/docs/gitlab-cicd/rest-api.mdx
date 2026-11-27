@@ -1,0 +1,105 @@
+---
+title: REST API
+description: GitLab REST API z príkazového riadku — projektový a osobný prístupový token, zoznam pipeline projektu, zoznam projektov a parameter owned=true, výstup v JSON cez jq a čo sa dá cez API ďalej robiť.
+kind: chapter
+day: 4
+sidebar:
+  order: 19
+  label: 19 · REST API
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Takmer všetko, čo klikáš v GitLabe, sa dá urobiť cez **REST API** — `https://gitlab.com/api/v4/…`, odpoveď je **JSON**.
+- Autentifikácia hlavičkou **`PRIVATE-TOKEN: <token>`**.
+- **Projektový** token (*Settings → Access tokens*) vidí jeden projekt. **Osobný** (*Edit profile → Access tokens*) všetky tvoje projekty.
+- `GET /projects/<ID>/pipelines` — pipeline projektu; `GET /projects?owned=true` — iba tvoje projekty.
+- Využitie: dashboardy a monitoring cez viac projektov (mikroslužby), automatizácia (vytvoriť/zmazať projekt z pipeline).
+</KeyPoints>
+
+## Na čo
+
+Webové rozhranie volá na pozadí API. To isté API vieš volať sám — z príkazového riadku, skriptu alebo pipeline. Typické použitie: **súhrnný pohľad** — ktoré pipeline prebehli a ktoré nie, naprieč viacerými projektmi. Napr. pri architektúre mikroslužieb je každá služba samostatný projekt (kontajner) a spolu tvoria jeden produkt.
+
+Najčastejší klient je **`curl`** — „webový prehliadač na príkazovom riadku“, ktorému zadáš množstvo parametrov. Podobný je Postman (s grafickým rozhraním, v niektorých verziách platený). Dokumentácia: [docs.gitlab.com/ee/api ↗](https://docs.gitlab.com/ee/api/).
+
+## Ukážky zo slajdu
+
+```bash
+# platná požiadavka — token v hlavičke alebo v parametri
+curl "https://gitlab.com/api/v4/projects"
+curl "https://gitlab.com/api/v4/projects?private_token=<TOKEN>"
+
+# pipeline projektu a jedna konkrétna pipeline
+curl --header "PRIVATE-TOKEN: <TOKEN>" "https://gitlab.com/api/v4/projects/<ID>/pipelines"
+curl --header "PRIVATE-TOKEN: <TOKEN>" "https://gitlab.com/api/v4/projects/<ID>/pipelines/46"
+
+# vytvorenie projektu
+curl --request POST --header "PRIVATE-TOKEN: <TOKEN>" "https://gitlab.com/api/v4/projects?name=foo"
+```
+
+Token v parametri URL (`?private_token=`) sa ľahko dostane do histórie a logov — hlavička je lepšia.
+
+## Na kurze
+
+S projektovým tokenom z [kapitoly 18](/devops-notes/gitlab-cicd/package-registry/#ručne-cez-curl):
+
+```bash
+curl --header "PRIVATE-TOKEN: <TOKEN>" "https://gitlab.com/api/v4/projects/<ID>/pipelines" | jq
+```
+
+Výstup je pole pipeline (ID, stav, vetva, `web_url`…). `jq` ho naformátuje — bez neho je JSON jeden dlhý riadok.
+
+Zoznam projektov — `…/api/v4/projects` — vrátil **verejné projekty všetkých** používateľov gitlab.com, nielen vlastné. Na vlastné projekty treba **osobný** token a parameter `owned=true` (navrhol ho študent):
+
+1. Vpravo hore profil → *Edit profile → **Access tokens*** (*Personal access tokens*) → *Add new token*.
+2. Meno, expirácia, rozsahy napr. `read_api` (iba čítanie) alebo `api` → *Create token* a **hneď skopírovať**.
+
+```bash
+curl --header "PRIVATE-TOKEN: <PERSONAL_TOKEN>" "https://gitlab.com/api/v4/projects?owned=true" | jq
+```
+
+Cez API vieš aj projekt vytvoriť alebo zmazať, spustiť pipeline (pozri [triggre](/devops-notes/gitlab-cicd/triggre/)) a ďalšie. Lektorova rada: konkrétne volanie si nájdi v dokumentácii alebo sa spýtaj AI.
+
+:::note[Zo slajdov — gitlab.com vs. vlastný GitLab a autoscaling]
+Slajd *Self-managed GitLab* porovnáva gitlab.com (infraštruktúru spravuje GitLab, nastavenia inštancie rovnaké pre všetkých) s vlastnou inštaláciou (spravuješ ju sám, máš plnú kontrolu). *Runners autoscale* — runnery sa spúšťajú a vypínajú podľa záťaže, aby nebežali zbytočne (lektor to kedysi skúšal s VirtualBoxom). Obe témy lektor iba spomenul ako administrátorské.
+:::
+
+## Otestuj sa
+
+<Question q="Ako sa autentifikuješ do GitLab API?">
+Hlavičkou `PRIVATE-TOKEN: <token>` (projektový alebo osobný prístupový token).
+</Question>
+
+<Question q="Prečo `GET /projects` vrátil cudzie projekty?">
+Bez filtra vracia aj verejné projekty ostatných. Iba tvoje dostaneš s `?owned=true` a osobným tokenom.
+</Question>
+
+<Question q="Aký je rozdiel medzi projektovým a osobným prístupovým tokenom?">
+Projektový má prístup iba k jednému projektu. Osobný ku všetkému, k čomu má prístup tvoj účet (v rámci zvolených rozsahov).
+</Question>
+
+<Question q="Na čo je `| jq`?">
+Naformátuje JSON odpoveď do čitateľnej podoby (a vie z nej vyberať polia).
+</Question>
+
+## Cvičenia
+
+### 19.1 · Stav pipeline cez API
+
+Vypíš cez API ID a stav posledných pipeline svojho projektu.
+
+<p class="practises">Precvičíš: prístupový token, `curl`, `jq`.</p>
+
+<Solution>
+```bash
+curl -s --header "PRIVATE-TOKEN: <TOKEN>" \
+     "https://gitlab.com/api/v4/projects/<ID>/pipelines?per_page=5" \
+  | jq '.[] | {id, status, ref}'
+```
+
+`per_page=5` obmedzí počet výsledkov, `jq '.[] | {…}'` vyberie z každej pipeline iba tri polia. Filter `jq` je odskúšaný lokálne na ukážkovom JSON, volanie API spustené nebolo.
+</Solution>

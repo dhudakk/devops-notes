@@ -1,0 +1,135 @@
+---
+title: Tags and releases
+description: A tag as a label for the repository's state, a release by hand through Code → Tags and Deploy → Releases, release notes and links, and an automatic release from a pipeline that runs only with a RELEASE variable.
+kind: chapter
+day: 4
+sidebar:
+  order: 17
+  label: 17 · Tags and releases
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- A **tag** labels the state of all the repository's files with one name (e.g. `v1.0`) instead of commit hashes.
+- A **release** = a tag + a description, downloadable source code, and links (*assets*). The overview is in *Deploy → **Releases***.
+- By hand: *Code → **Tags** → New tag* (with a message = an annotated tag), then *Deploy → Releases → **New release***.
+- From a pipeline: the **`release`** keyword in a job with the `release-cli` image.
+- You don't want a release on every commit — limit the job with `rules: - if: $RELEASE == "true"` and set the variable in *New pipeline*.
+</KeyPoints>
+
+## Tags and releases
+
+Commits are identified by a hash. At some point in the life cycle you want to label the whole state of the repository with **one name** — release 1, 2, 3, version 1.1 with a fix, or a code name like Linux distributions use. That's a **tag** (you know it from the Git course: `git tag`).
+
+GitLab builds a **release** on top of a tag — a page with a description, the source code from that moment to download (zip, tar.gz…), and links. The project keeps the whole release history.
+
+## By hand
+
+1. *Code → **Tags** → New tag*:
+   - **Tag name** — e.g. `v1.0`,
+   - **Create from** — a branch (`main`/`master` by default) or a commit,
+   - **Message** — a description; with it you get an **annotated** tag that's part of the history.
+2. *Deploy → **Releases** → New release* (or straight from the tag's page):
+   - **Tag name** — pick the existing tag (or create a new one),
+   - **Release title** — e.g. `App version 1.0`,
+   - **Release notes** — a description in Markdown (links, formatting),
+   - **Release assets** — links: a **URL**, a **Link title** (the link text, anything you like), and a type (*Image*, *Package*, *Runbook*, *Other*),
+   - *Create release*.
+
+The instructor noted that GitHub can attach pipeline results (artifacts) to releases nicely. In GitLab you do it through the links in *assets*.
+
+## A release from a pipeline
+
+The instructor's demo — an `ios-release` job in the last stage creates a release with the `release` keyword:
+
+```yaml title=".gitlab-ci.yml"
+image: registry.gitlab.com/gitlab-org/release-cli:latest
+
+stages:
+  - compile
+  - storage
+  - release
+
+compiling:
+  stage: compile
+  image: gcc
+  script:
+    - test -d public || mkdir public
+    - echo abcd > public/program
+  artifacts:
+    paths:
+      - public
+
+pages:
+  stage: storage
+  artifacts:
+    paths:
+      - public
+  script: echo
+
+ios-release:
+  stage: release
+  script:
+    - echo "iOS release job $CI_COMMIT_SHORT_SHA"
+  rules:
+    - if: $RELEASE == "true"
+  release:
+    name: "Release iOS $CI_COMMIT_SHORT_SHA"
+    tag_name: "$CI_COMMIT_SHORT_SHA"
+    description: "iOS release v1.0.0 $CI_COMMIT_SHORT_SHA"
+    assets:
+      links:
+        - name: "iOS"
+          url: "$CI_PAGES_URL/program"
+```
+
+- the `release-cli` image contains the tool that creates the release in GitLab,
+- `tag_name` — if the tag doesn't exist, it's created (here from the short commit hash),
+- `assets: links:` — links as in a manual release (here to a file on Pages),
+- `rules: - if: $RELEASE == "true"` — a **safeguard**. A normal commit doesn't run the job; otherwise you'd get hundreds of releases. Make a release with *Build → Pipelines → New pipeline* and a `RELEASE` variable = `true`.
+
+The instructor's demo had `http://$CI_PAGES_URL/$CI_PROJECT_NAME/program` in the `url` — `$CI_PAGES_URL` already contains `https://` and the project address, so `$CI_PAGES_URL/program` is enough (see [Corrections](/devops-notes/en/gitlab-cicd/zdroje/#corrections)).
+
+For one student no release appeared — they ran the pipeline without the `RELEASE` variable. "It's just a safeguard so that every change doesn't make a release."
+
+:::note[Beyond the lecture]
+GitLab is now replacing `release-cli` with the `glab` tool (image `registry.gitlab.com/gitlab-org/cli`). The `release` keyword in `.gitlab-ci.yml` stays the same.
+:::
+
+## Test yourself
+
+<Question q="What's the difference between a tag and a release?">
+A tag is a name for a state of the repository (Git). A release is a GitLab page on top of a tag — a description, downloadable source code, and links.
+</Question>
+
+<Question q="Where in GitLab do you create a tag, and where a release?">
+A tag in *Code → Tags → New tag*, a release in *Deploy → Releases → New release*.
+</Question>
+
+<Question q='Why does the job with `release` have the condition `$RELEASE == "true"`?'>
+So that a release isn't created on every commit. It runs only in a pipeline with the variable `RELEASE=true` (e.g. from *New pipeline*).
+</Question>
+
+<Question q="What is the Link title in release assets?">
+The link text — any name under which the URL is shown.
+</Question>
+
+## Exercises
+
+### 17.1 · Releases
+
+From the slides (Lab):
+
+- create a manual release of your favourite project,
+- create a release from CI in another project.
+
+<p class="practises">Practises: *Tags*, *Releases*, `release`, `rules`.</p>
+
+<Solution>
+By hand: *Code → Tags → New tag* (`v1.0`, a message) → *Deploy → Releases → New release* (tag `v1.0`, title, notes, a link) → *Create release*.
+
+From CI: add the `ios-release` job from the demo (with the `release-cli` image) to the pipeline and run *New pipeline* with a `RELEASE` variable = `true`. A release named after the commit appears in *Deploy → Releases*.
+</Solution>

@@ -1,0 +1,213 @@
+---
+title: Záverečná úloha
+description: Úloha, ktorá spája celý kurz — Java aplikácia pre Tomcat zostavená Mavenom, Docker obraz v Container Registry, nasadenie cez SSH na laboratórny stroj, prostredie, Pages, vydanie, Package Registry a webhook.
+kind: chapter
+day: 4
+sidebar:
+  order: 20
+  label: 20 · Záverečná úloha
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Pipeline v štyroch stage: **generate** (kostra aplikácie Mavenom) → **compile** (`mvn package` → `hello-world-1.war`) → **docker_image** (build a push) → **deploy** (SSH na server, `docker run`).
+- Adresár `src` sa medzi jobmi prenáša **globálnou cache**.
+- Obraz spúšťa **Tomcat** na porte **8080** — na serveri treba port povoliť vo firewalle (v AWS security group).
+- Na serveri sa treba prihlásiť do registra (`docker login`) a používateľ musí smieť spúšťať Docker (skupina `docker`).
+- Navrch: `environment`, Pages s `.war`, vydanie v1.0, artefakt + generic package, webhook na Pushsafer.
+</KeyPoints>
+
+## Zadanie
+
+Lektor: „Nikto nechce, aby ste vedeli programovať v Jave, ovládali Maven alebo vedeli, ako má vyzerať Dockerfile — to je pripravené. Vašou úlohou sú veci okolo pipeline.“ Výsledkom je aplikácia dostupná na `http://<IP>:8080/hello-world-1/`.
+
+Zadanie (z dokumentu *Task*, preložené):
+
+1. Vytvor nový projekt.
+2. Pridaj do projektu `pom.xml` (z dokumentu úlohy — Spring Boot aplikácia balená ako `war`, výsledný súbor `hello-world-1.war`).
+3. Pridaj do projektu `App.java`.
+4. Pridaj do projektu `Dockerfile`.
+5. Vytvor pipeline, kde job **`generate`** vytvorí kostru Java aplikácie Mavenom (stage `S1`, obraz `maven`):
+   - `rm -r src || true; mkdir src`
+   - `cd src; mvn archetype:generate -DgroupId=com.app.example -DartifactId=java-app -DarchetypeArtifactId=maven-archetype-quickstart -DinteractiveMode=false`
+   - výsledkom je adresárová štruktúra `java-app/pom.xml`, `src/main/java/com/app/example/App.java`, `src/test/java/com/app/example/AppTest.java`,
+   - na prenos adresára `src` do ďalších jobov použi **globálnu cache**.
+6. Job **`compile`** vytvorí výslednú aplikáciu pre aplikačný server Mavenom (stage `S2`, obraz `maven`):
+   - `cp pom.xml src/java-app`
+   - `cp App.java src/java-app/src/main/java/com/app/example/App.java`
+   - `cd src/java-app/ ; mvn package`
+7. Job **`docker_image`** vytvorí kontajner z Dockerfile (stage `S3`, obraz `docker` a služby).
+8. Otestuj spustenie obrazu na laboratórnom stroji (bash):
+   - vo firewalle povoľ port 8080,
+   - `docker login registry.gitlab.com…`,
+   - `docker run -d -p 8080:8080 --name skolenie CONTAINER_IMAGE_URL`,
+   - v prehliadači `http://<IP>:8080/hello-world-1/`.
+9. Job **`deploy`** automaticky nasadí obraz na laboratórny stroj cez **ssh** (stage `S4`) — iba na hlavnej vetve.
+10. Do jobu `deploy` pridaj **environments** s URL nasadenej aplikácie (z bodu 8).
+11. Vyzdieľaj výsledný `hello-world-1.war` cez **Pages**.
+12. Ak všetko funguje, označ projekt **vydaním** verzie 1.0 a pridaj doň odkaz na aplikáciu v Pages.
+13. Z `hello-world-1.war` sprav **artefakt** a ulož ho do **generic package** registra.
+14. Vytvor **webhook** na Pushsafer pri udalostiach pipeline.
+
+### Súbory
+
+```java title="App.java"
+package com.app.example;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.servlet.support.SpringBootServletInitializer;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@SpringBootApplication
+@RestController
+public class App extends SpringBootServletInitializer {
+    @Override
+    protected SpringApplicationBuilder configure(SpringApplicationBuilder application) {
+        return application.sources(App.class);
+    }
+
+    public static void main(String[] args) {
+        SpringApplication.run(App.class, args);
+    }
+
+    @RequestMapping(value = "/")
+    public String hello() {
+        return "<center>Hello World</center>";
+    }
+}
+```
+
+Telo `configure` a `main` nebolo na zázname čitateľné — sú doplnené v bežnom tvare pre Spring Boot aplikáciu nasadzovanú do Tomcatu.
+
+```dockerfile title="Dockerfile"
+FROM tomcat:9
+ADD src/java-app/target/hello-world-1.war /usr/local/tomcat/webapps/
+EXPOSE 8080
+CMD ["catalina.sh", "run"]
+```
+
+Tomcat rozbalí `hello-world-1.war` z `webapps/` a aplikácia je na ceste `/hello-world-1/`.
+
+### Port 8080 v AWS
+
+Lektor pridal obrázok postupu: inštancia → *Security* → security group → *Edit inbound rules* → *Add rule*: *Custom TCP*, port **8080**, zdroj podľa potreby → *Save rules*. (Zdroj `0.0.0.0/0` znamená celý internet — AWS na to upozorní.)
+
+### Rady z kurzu
+
+- **Docker na serveri bez roota** — používateľ `skolenie` z [kapitoly 9](/devops-notes/gitlab-cicd/ssh-z-pipeline/) musí smieť spúšťať Docker. Najjednoduchšie: `usermod -aG docker skolenie` (alebo `sudo`).
+- **Push do registra zlyhal** — v jobe chýbal `docker login`. V [ukážke z 3. dňa](/devops-notes/gitlab-cicd/container-registry/#ukážka) je v `before_script`.
+- **`docker login` na serveri** — pri ručnom teste meno a heslo GitLabu (alebo token). V pipeline cez premenné `$CI_REGISTRY_*`.
+- **Hláška o cache v Google** — pri prvom behu cache ešte neexistuje a job to v logu spomenie. Job napriek tomu prejde.
+
+<Solution>
+Riešenie podľa zadania (lektor svoje riešenie na zázname neukázal). Nebolo spustené — chýbal Docker, Java aj server. YAML je overený parserom.
+
+Premenné projektu (*Settings → CI/CD → Variables*): `SSH_PRIVATE_KEY` a `AWS_IP` (verejná IP servera).
+
+```yaml title=".gitlab-ci.yml"
+stages:
+  - S1
+  - S2
+  - S3
+  - S4
+  - release
+
+cache:
+  paths:
+    - src
+
+generate:
+  stage: S1
+  image: maven
+  script:
+    - rm -r src || true; mkdir src
+    - cd src
+    - mvn archetype:generate -DgroupId=com.app.example -DartifactId=java-app -DarchetypeArtifactId=maven-archetype-quickstart -DinteractiveMode=false
+
+compile:
+  stage: S2
+  image: maven
+  script:
+    - cp pom.xml src/java-app
+    - cp App.java src/java-app/src/main/java/com/app/example/App.java
+    - cd src/java-app/ ; mvn package
+  artifacts:
+    paths:
+      - src/java-app/target/hello-world-1.war
+
+docker_image:
+  stage: S3
+  image: docker
+  services:
+    - docker
+  script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - docker build -t $CI_REGISTRY_IMAGE .
+    - docker push $CI_REGISTRY_IMAGE
+
+upload_package:
+  stage: S3
+  image: alpine
+  script:
+    - apk add --no-cache curl
+    - 'curl --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file src/java-app/target/hello-world-1.war "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/hello-world/1.0/hello-world-1.war"'
+
+pages:
+  stage: S3
+  image: busybox
+  script:
+    - mkdir -p public
+    - cp src/java-app/target/hello-world-1.war public/
+  artifacts:
+    paths:
+      - public
+
+deploy:
+  stage: S4
+  image: alpine
+  script:
+    - apk add --no-cache openssh-client
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add - > /dev/null
+    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
+    - ssh-keyscan $AWS_IP >> ~/.ssh/known_hosts
+    - ssh skolenie@$AWS_IP "docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY && (docker rm -f skolenie || true) && docker run -d -p 8080:8080 --name skolenie $CI_REGISTRY_IMAGE"
+  environment:
+    name: production
+    url: http://$AWS_IP:8080/hello-world-1/
+  only:
+    - main
+
+release:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  script:
+    - echo "release v1.0"
+  rules:
+    - if: $RELEASE == "true"
+  release:
+    name: "Verzia 1.0"
+    tag_name: "v1.0"
+    description: "hello-world-1 verzia 1.0"
+    assets:
+      links:
+        - name: "hello-world-1.war"
+          url: "$CI_PAGES_URL/hello-world-1.war"
+```
+
+- **`cache: src`** globálne prenáša kostru z `generate` do `compile` (podľa zadania). Spoľahlivejšie by boli artefakty — pozri [kapitolu 4](/devops-notes/gitlab-cicd/cache-a-artefakty/#cache-alebo-artefakt).
+- **`compile`** dáva `.war` ako artefakt — dostanú ho joby `docker_image`, `upload_package` a `pages` v ďalšej stage (bod 13).
+- **`deploy`** — premenné v `"…"` sa rozvinú ešte v jobe, takže na server prídu hotové prihlasovacie údaje. Token `$CI_REGISTRY_PASSWORD` platí iba počas jobu, na `docker run` stačí. `docker rm -f` zmaže kontajner z predchádzajúceho nasadenia, inak by `--name skolenie` kolidoval.
+- **`release`** — spustí sa iba s `RELEASE=true` (*New pipeline*, bod 12).
+- Ak `mvn package` padne na testoch z archetypu (`AppTest`) kvôli chýbajúcej závislosti JUnit v `pom.xml` úlohy, pomôže `mvn package -DskipTests`.
+- **Webhook** (bod 14): *Settings → Webhooks*, URL `https://www.pushsafer.com/gitlab?k=<PRIVATE_KEY>`, *Trigger: Pipeline events* — pozri [kapitolu 16](/devops-notes/gitlab-cicd/webhooky/#notifikácie-cez-pushsafer).
+</Solution>
+
+## Na záver
+
+Po tejto úlohe kurz skončil. Upratovať projekty na gitlab.com netreba — sú na tvojom účte, môžeš v nich ďalej skúšať.

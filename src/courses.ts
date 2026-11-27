@@ -79,8 +79,8 @@ export const courses: Course[] = [
     status: 'active',
     label: { sk: 'GitLab CI/CD', en: 'GitLab CI/CD' },
     summary: {
-      sk: 'CI/CD a DevOps, pipeline zo stage a jobov v .gitlab-ci.yml, vlastné GitLab Runnery, cache a artefakty, riadenie jobov, DAG s needs, premenné, SSH, GitLab Pages, prostredia, služby, triggre, Container Registry a webhooky.',
-      en: 'CI/CD and DevOps, pipelines of stages and jobs in .gitlab-ci.yml, your own GitLab Runners, cache and artifacts, controlling jobs, DAGs with needs, variables, SSH, GitLab Pages, environments, services, triggers, the Container Registry, and webhooks.',
+      sk: 'CI/CD a DevOps, pipeline zo stage a jobov v .gitlab-ci.yml, vlastné GitLab Runnery, cache a artefakty, riadenie jobov, DAG s needs, premenné, SSH, GitLab Pages, prostredia, služby, triggre, registre obrazov a balíkov, webhooky, vydania a REST API.',
+      en: 'CI/CD and DevOps, pipelines of stages and jobs in .gitlab-ci.yml, your own GitLab Runners, cache and artifacts, controlling jobs, DAGs with needs, variables, SSH, GitLab Pages, environments, services, triggers, image and package registries, webhooks, releases, and the REST API.',
     },
   },
   {

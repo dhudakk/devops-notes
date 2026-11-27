@@ -1,6 +1,6 @@
 ---
 title: GitLab CI/CD
-description: Four-day GitLab CI/CD course (instructor Anton). From the SDLC, DevOps, and CI/CD terms, through a first pipeline, your own GitLab Runner, cache, artifacts, controlling jobs, DAG pipelines, variables, SSH, and GitLab Pages, to environments, services, triggering through the API, your own image registry, and webhooks.
+description: Four-day GitLab CI/CD course (instructor Anton). From the SDLC, DevOps, and CI/CD terms, through a first pipeline, your own GitLab Runner, cache, artifacts, controlling jobs, DAG pipelines, variables, SSH, and GitLab Pages, to environments, services, triggering through the API, image and package registries, webhooks, releases, and a final task that ties it all together.
 kind: overview
 sidebar:
   order: 0
@@ -26,6 +26,7 @@ import ChapterList from '../../../../components/ChapterList.astro';
 1. **Day 1** — the SDLC, DevOps, CI and CD, why GitLab. The terms pipeline, stage, job, runner, variables, artifact, and cache. An account on gitlab.com, a first pipeline in the Pipeline editor, turning CI/CD off and `[skip ci]`. GitLab + Runner architecture, installing and registering your own runner, `tags`. A pipeline for a C program: `cache`, `artifacts`, `when`, `only`/`except`, `before_script`/`after_script`, a per-job `image`, hidden jobs, and `include`.
 2. **Day 2** — `cache: key` and `artifacts: name`, notifications, running pipelines by hand and on a schedule (cron), importing a project from GitHub (Java). Basic and DAG pipelines with `needs`, shared vs. own runner. Variables — predefined, in `.gitlab-ci.yml`, in the project settings (Variable/File, masked, protected), and at run time. SSH from a job to a remote machine. GitLab Pages and documentation from XML (Publican).
 3. **Day 3** — environments (`environment`, staging/production, dynamic environments, *Operate → Environments*). Debugging with `CI_DEBUG_TRACE`. Services (`services`) — MySQL next to a job. Running pipelines through the REST API (trigger tokens, variables, another project). The Container Registry — building, pushing, and running an image in a pipeline. Webhooks — notifications through Pushsafer and running another project's pipeline.
+4. **Day 4** — tags and releases (by hand and from a pipeline with a `RELEASE` variable). The Package Registry — generic packages from a pipeline (`CI_JOB_TOKEN`) and with curl. The REST API with access tokens. The final task: a Java application → Maven → a Docker image → deployment over SSH, with an environment, Pages, a release, a package, and a webhook.
 
 :::note[Experiment: notes from a video]
 These notes were made from the lecture recordings only (a transcript and screenshots). The slides weren't available as a file, so slide text is copied from the recording and marked "from the slides".

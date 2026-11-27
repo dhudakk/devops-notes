@@ -238,6 +238,43 @@ another project:  https://gitlab.com/api/v4/projects/<ID>/ref/main/trigger/pipel
 
 </div>
 
+## Releases, packages, REST API
+
+<div class="sheet-grid">
+
+```yaml title="A release from a pipeline" wrap
+release_job:
+  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  script: echo "release"
+  rules:
+    - if: $RELEASE == "true"      # New pipeline → RELEASE = true
+  release:
+    name: "Version 1.0"
+    tag_name: "v1.0"
+    description: "notes"
+    assets:
+      links:
+        - name: "app"
+          url: "$CI_PAGES_URL/app.war"
+```
+
+```bash title="Generic package" wrap
+# from a job
+curl --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file ./file \
+  "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/my_package/1.0.1/file"
+# by hand (the version is required)
+curl --header "PRIVATE-TOKEN: <TOKEN>" --upload-file file.txt \
+  "https://gitlab.com/api/v4/projects/<ID>/packages/generic/my_package/0.0.1/file.txt"
+```
+
+```bash title="REST API" wrap
+curl --header "PRIVATE-TOKEN: <TOKEN>" "https://gitlab.com/api/v4/projects/<ID>/pipelines" | jq
+curl --header "PRIVATE-TOKEN: <TOKEN>" "https://gitlab.com/api/v4/projects?owned=true" | jq
+curl --request POST --header "PRIVATE-TOKEN: <TOKEN>" "https://gitlab.com/api/v4/projects?name=foo"
+```
+
+</div>
+
 ## GitLab Runner
 
 <div class="sheet-grid">
@@ -296,6 +333,12 @@ concurrent = 1                # how many jobs at once
 | trigger token | *Settings → CI/CD → Pipeline trigger tokens* |
 | image registry | *Deploy → Container registry* |
 | webhooks | *Settings → Webhooks → Add new webhook* |
+| tags | *Code → Tags → New tag* |
+| releases | *Deploy → Releases → New release* |
+| package registry | *Deploy → Package registry* |
+| project access token | *Settings → Access tokens* |
+| personal access token | profile → *Edit profile → Access tokens* |
+| project ID | project main page → ⋮ → *Copy project ID* |
 
 ## Terms
 
@@ -319,6 +362,10 @@ concurrent = 1                # how many jobs at once
 | trigger token | a token for running a pipeline through the API |
 | Container Registry | the project's private Docker image registry |
 | webhook | GitLab calls an external URL when something happens in the project |
+| tag | a name for a state of the repository (`v1.0`) |
+| release | a release page on top of a tag — notes, source code, links |
+| Package Registry | the project's private package registry (generic, Maven, PyPI…) |
+| access token | a token for the API — project or personal |
 
 ## Exam traps
 
@@ -364,3 +411,10 @@ concurrent = 1                # how many jobs at once
 | `CMD ["echo", "$((2+3))"]` prints 5 | not evaluated without a shell — `sh -c` |
 | webhook = trigger | the opposite direction: GitLab calls out |
 | a webhook applies to all projects | only to the project where it's set |
+| a release job on every commit | `rules: - if: $RELEASE == "true"` |
+| `http://$CI_PAGES_URL` | `$CI_PAGES_URL` already contains `https://` |
+| a generic package without a version | the version in the address is required |
+| I'll look at the access token later | it's shown only once |
+| `GET /projects` = my projects | others' public ones too — `?owned=true` |
+| `JOB-TOKEN: …` in YAML without quotes | `: ` in a string → the whole line in `'…'` |
+| `docker run` on the server as a normal user | the user must be in the `docker` group |

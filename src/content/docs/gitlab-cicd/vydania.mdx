@@ -1,0 +1,135 @@
+---
+title: Tagy a vydania
+description: Tag ako označenie stavu repozitára, vydanie (release) ručne cez Code → Tags a Deploy → Releases, poznámky a odkazy vydania a automatické vydanie z pipeline, ktoré sa spustí iba s premennou RELEASE.
+kind: chapter
+day: 4
+sidebar:
+  order: 17
+  label: 17 · Tagy a vydania
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **Tag** označí stav všetkých súborov repozitára jedným menom (napr. `v1.0`) namiesto hashov commitov.
+- **Vydanie** (*release*) = tag + popis, zdrojové kódy na stiahnutie a odkazy (*assets*). Prehľad v *Deploy → **Releases***.
+- Ručne: *Code → **Tags** → New tag* (s popisom = anotovaný tag), potom *Deploy → Releases → **New release***.
+- Z pipeline: kľúčové slovo **`release`** v jobe s obrazom `release-cli`.
+- Vydanie nechceš pri každom commite — job obmedz `rules: - if: $RELEASE == "true"` a premennú zadaj pri *New pipeline*.
+</KeyPoints>
+
+## Tag a vydanie
+
+Commity majú ako identifikátor hash. V určitom bode životného cyklu chceš celý stav repozitára označiť **jedným menom** — vydanie 1, 2, 3, verzia 1.1 s opravou, alebo kódové meno ako pri linuxových distribúciách. To je **tag** (poznáš ho z kurzu Gitu: `git tag`).
+
+GitLab nad tagom stavia **vydanie** — stránku s popisom, zdrojovými kódmi z toho okamihu na stiahnutie (zip, tar.gz…) a odkazmi. V projekte je tak celá história vydaní.
+
+## Ručne
+
+1. *Code → **Tags** → New tag*:
+   - **Tag name** — napr. `v1.0`,
+   - **Create from** — vetva (predvolene `main`/`master`) alebo commit,
+   - **Message** — popis; s ním vznikne **anotovaný** tag, ktorý je súčasťou histórie.
+2. *Deploy → **Releases** → New release* (alebo rovno zo stránky tagu):
+   - **Tag name** — vyber existujúci tag (alebo vytvor nový),
+   - **Release title** — napr. `App verzia 1.0`,
+   - **Release notes** — popis v Markdowne (odkazy, formátovanie),
+   - **Release assets** — odkazy: **URL**, **Link title** (text odkazu, ľubovoľný) a typ (*Image*, *Package*, *Runbook*, *Other*),
+   - *Create release*.
+
+Lektor pripomenul, že na GitHube vedia vydania pekne pripojiť aj výsledky pipeline (artefakty). V GitLabe sa to dá cez odkazy v *assets*.
+
+## Vydanie z pipeline
+
+Lektorova ukážka — job `ios-release` v poslednej stage vytvorí vydanie pomocou kľúčového slova `release`:
+
+```yaml title=".gitlab-ci.yml"
+image: registry.gitlab.com/gitlab-org/release-cli:latest
+
+stages:
+  - compile
+  - storage
+  - release
+
+compiling:
+  stage: compile
+  image: gcc
+  script:
+    - test -d public || mkdir public
+    - echo abcd > public/program
+  artifacts:
+    paths:
+      - public
+
+pages:
+  stage: storage
+  artifacts:
+    paths:
+      - public
+  script: echo
+
+ios-release:
+  stage: release
+  script:
+    - echo "iOS release job $CI_COMMIT_SHORT_SHA"
+  rules:
+    - if: $RELEASE == "true"
+  release:
+    name: "Release iOS $CI_COMMIT_SHORT_SHA"
+    tag_name: "$CI_COMMIT_SHORT_SHA"
+    description: "iOS release v1.0.0 $CI_COMMIT_SHORT_SHA"
+    assets:
+      links:
+        - name: "iOS"
+          url: "$CI_PAGES_URL/program"
+```
+
+- obraz `release-cli` obsahuje nástroj, ktorý vydanie v GitLabe vytvorí,
+- `tag_name` — ak tag neexistuje, vytvorí sa (tu podľa krátkeho hashu commitu),
+- `assets: links:` — odkazy ako pri ručnom vydaní (tu na súbor z Pages),
+- `rules: - if: $RELEASE == "true"` — **poistka**. Bežný commit job nespustí, inak by vznikali stovky vydaní. Vydanie spravíš cez *Build → Pipelines → New pipeline* s premennou `RELEASE` = `true`.
+
+Lektorova ukážka mala v `url` `http://$CI_PAGES_URL/$CI_PROJECT_NAME/program` — `$CI_PAGES_URL` už obsahuje `https://` aj adresu projektu, takže stačí `$CI_PAGES_URL/program` (pozri [Opravy](/devops-notes/gitlab-cicd/zdroje/#opravy)).
+
+Študentovi sa vydanie nevytvorilo — spustil pipeline bez premennej `RELEASE`. „Je to len taká poistka, aby každá zmena nerobila release.“
+
+:::note[Mimo prednášky]
+GitLab dnes `release-cli` nahrádza nástrojom `glab` (obraz `registry.gitlab.com/gitlab-org/cli`). Kľúčové slovo `release` v `.gitlab-ci.yml` sa nemení.
+:::
+
+## Otestuj sa
+
+<Question q="Aký je rozdiel medzi tagom a vydaním?">
+Tag je meno pre stav repozitára (Git). Vydanie je stránka v GitLabe nad tagom — popis, zdrojové kódy na stiahnutie a odkazy.
+</Question>
+
+<Question q="Kde v GitLabe vytvoríš tag a kde vydanie?">
+Tag v *Code → Tags → New tag*, vydanie v *Deploy → Releases → New release*.
+</Question>
+
+<Question q='Prečo má job s `release` podmienku `$RELEASE == "true"`?'>
+Aby vydanie nevznikalo pri každom commite. Spustí sa iba pri pipeline s premennou `RELEASE=true` (napr. z *New pipeline*).
+</Question>
+
+<Question q="Čo je Link title pri assets vydania?">
+Text odkazu — ľubovoľné meno, pod ktorým sa URL zobrazí.
+</Question>
+
+## Cvičenia
+
+### 17.1 · Vydania
+
+Zo slajdov (Lab):
+
+- vytvor ručné vydanie svojho obľúbeného projektu,
+- vytvor vydanie z CI v inom projekte.
+
+<p class="practises">Precvičíš: *Tags*, *Releases*, `release`, `rules`.</p>
+
+<Solution>
+Ručne: *Code → Tags → New tag* (`v1.0`, popis) → *Deploy → Releases → New release* (tag `v1.0`, názov, poznámky, odkaz) → *Create release*.
+
+Z CI: pridaj do pipeline job `ios-release` z ukážky (s obrazom `release-cli`) a spusti *New pipeline* s premennou `RELEASE` = `true`. V *Deploy → Releases* pribudne vydanie pomenované podľa commitu.
+</Solution>
