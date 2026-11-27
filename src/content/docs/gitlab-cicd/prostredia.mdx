@@ -1,0 +1,268 @@
+---
+title: Prostredia
+description: Kľúčové slovo environment — kam sa kód nasadil, Operate → Environments, staging a production, ručné nasadenie do produkcie, dynamické prostredia pre vetvy a labák s GitLab Pages.
+kind: chapter
+day: 3
+sidebar:
+  order: 11
+  label: 11 · Prostredia
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **`environment`** v jobe označí, **kam** sa kód nasadil — `name` (povinné) a `url` (voliteľné).
+- Prehľad je v *Operate → **Environments*** — história nasadení, odkaz *Open*, **Re-deploy**, zastavenie.
+- Typicky: `staging` automaticky, `production` cez `when: manual` a iba z hlavnej vetvy.
+- **Dynamické prostredia** — meno z premennej, napr. `review/$CI_COMMIT_REF_NAME`, takže každá vetva má vlastné. V zozname sú zoskupené ako „priečinok“ `review`.
+- `$CI_ENVIRONMENT_NAME` je meno prostredia, `$CI_ENVIRONMENT_SLUG` jeho „vyčistená“ verzia pre URL a DNS.
+</KeyPoints>
+
+## Kam sme to nasadili
+
+Výsledok CI/CD sa väčšinou niekam **nasadí** — často je to webová aplikácia, ku ktorej sa dostaneš cez URL. Nasadenie môže ísť na produkciu, na dočasný systém (*staging*) alebo do prostredia konkrétneho vývojára či vlastnosti. Hlavná vetva `main`/`master` zvyčajne znamená produkciu.
+
+GitLab vie tieto miesta **označiť**. Job, ktorý nasadzuje, dostane `environment` a GitLab si pamätá, čo je kde nasadené, s celou históriou.
+
+## environment v jobe
+
+Príklad zo slajdu *Configuring manual deployments*:
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+stages:
+  - test
+  - build
+  - deploy
+
+test:
+  stage: test
+  script: echo "Running tests"
+
+build:
+  stage: build
+  script: echo "Building the app"
+
+deploy_staging:
+  stage: deploy
+  script:
+    - echo "Deploy to staging server"
+  environment:
+    name: staging
+    url: https://staging.example.com
+  only:
+    - master
+
+deploy_prod:
+  stage: deploy
+  script:
+    - echo "Deploy to production server"
+  environment:
+    name: production
+    url: https://example.com
+  when: manual
+  only:
+    - master
+```
+
+- `environment: name:` — meno prostredia; ak neexistuje, GitLab ho vytvorí,
+- `url:` — kam sa dá priamo prekliknúť; nepovinné (záleží, či je výsledok web, inštalátor, kontajner…),
+- `when: manual` pri produkcii — na stagingu si overíš, že je všetko v poriadku, a do produkcie pošleš tlačidlom.
+
+`script: echo "…"` bez pomlčky — `script` môže byť aj jeden reťazec namiesto zoznamu.
+
+## Operate → Environments
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/environments.webp" alt="Stránka Environments v GitLabe: aktívne prostredia production a staging, pri každom posledné úspešné nasadenie s commitom Update .gitlab-ci.yml file, tlačidlá Open, Stop a ponuka s Re-deploy to environment." width="835" height="240" loading="lazy" />
+  <figcaption>Prostredia production a staging, ponuka Re-deploy. Záznam 00:07:02.</figcaption>
+</figure>
+
+Pri každom prostredí vidíš posledné nasadenie (commit, kto a kedy), tlačidlo **Open** (otvorí `url`), **Stop** a **Re-deploy to environment** — ak niečo nefunguje, nasadíš ten istý stav znova.
+
+Zmysel: nemusíš čítať pipeline, aby si vedel, kam sa dáta poslali. Názov prostredia povie, čo kde beží.
+
+## Dynamické prostredia
+
+Pre vetvy mimo hlavnej vznikajú prostredia **za behu** — meno je z premennej. Príklad zo slajdu *Configuring dynamic environments*:
+
+```yaml
+deploy_review:
+  stage: deploy
+  script:
+    - echo "Deploy a review app"
+  environment:
+    name: review/$CI_COMMIT_REF_NAME
+    url: https://$CI_ENVIRONMENT_SLUG.example.com
+  only:
+    - branches
+  except:
+    - master
+```
+
+- `$CI_COMMIT_REF_NAME` — meno vetvy (alebo tagu), na ktorej pipeline beží,
+- `$CI_ENVIRONMENT_NAME` — meno prostredia (napr. `review/feature-x`),
+- `$CI_ENVIRONMENT_SLUG` — „vyčistené“ meno (malé písmená, bez lomky…) vhodné do URL a DNS.
+
+Lektor to ukázal tak, že pri úprave súboru zvolil *Commit to a new branch*. Pipeline na novej vetve vytvorila prostredie `review/<vetva>`. V *Environments* sú prostredia s lomkou zoskupené ako priečinok `review` — po rozbalení je v ňom každá vetva.
+
+Na `master` sa job nespustí (`except: master`). Lektor ho najprv skúšal na `master` a nedialo sa nič — preto nová vetva.
+
+## Ukážka s GitLab Pages
+
+Lektorova ukážka spája prostredia s Pages z 2. dňa — build vytvorí stránku, vetvy a hlavná vetva do nej pridajú riadok a `pages` ju zverejní:
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+stages:
+  - build
+  - deploy
+  - page
+
+cache:
+  paths:
+    - public
+
+job_build:
+  stage: build
+  script:
+    - test -d public || mkdir public
+    - echo "devops vytvorenie vysledneho kodu" > public/index.html
+
+job_branch:
+  stage: deploy
+  except:
+    - main
+  script:
+    - echo "data na $CI_ENVIRONMENT_SLUG" >> public/index.html
+  environment:
+    name: staging/$CI_COMMIT_REF_NAME
+    url: $CI_PAGES_URL
+
+job_master:
+  stage: deploy
+  only:
+    - main
+  script:
+    - echo "data na produkcii" >> public/index.html
+  environment:
+    name: production
+    url: $CI_PAGES_URL
+
+pages:
+  stage: page
+  script:
+    - echo
+  artifacts:
+    paths:
+      - public
+```
+
+- `cache` je tu **globálna** — platí pre všetky joby, aby sa `public` prenášal ďalej (lektor: „boli sme leniví a dali sme to na jedno miesto“). Cache v jobe a globálna sa správajú rovnako, v jobe len vieš vybrať, kde áno a kde nie,
+- poradie kľúčových slov v jobe (`script`, `environment`, `except`…) je ľubovoľné — ide len o čitateľnosť,
+- stage bez jobov (napr. `test`, keď v nej nič nie je) nevadí, GitLab ju preskočí.
+
+:::note[Predvolený obraz]
+Otázka z kurzu: čo ak pipeline nemá `image`? Použije sa predvolený obraz runnera (zadáva sa pri registrácii). Zdieľané runnery gitlab.com majú nastavené Ruby. Runner bez predvoleného obrazu by job hneď zhodil.
+:::
+
+## Otestuj sa
+
+<Question q="Čo pridá do jobu kľúčové slovo `environment` a kde to uvidíš?">
+Označí, do ktorého prostredia job nasadzuje (`name`, voliteľne `url`). Prehľad s históriou je v *Operate → Environments*.
+</Question>
+
+<Question q="Ako zariadiš, aby sa do produkcie nasadzovalo až po kliknutí?">
+Job s `environment: production` dostane `when: manual` (a typicky `only: main`).
+</Question>
+
+<Question q="Čo znamená `name: review/$CI_COMMIT_REF_NAME`?">
+Dynamické prostredie — každá vetva má vlastné prostredie `review/<vetva>`. V *Environments* sú zoskupené pod `review`.
+</Question>
+
+<Question q="Aký je rozdiel medzi `$CI_ENVIRONMENT_NAME` a `$CI_ENVIRONMENT_SLUG`?">
+`NAME` je meno, ako je v `.gitlab-ci.yml` (s rozvinutými premennými), `SLUG` je jeho vyčistená verzia vhodná do URL a DNS.
+</Question>
+
+<Question q="Na čo je tlačidlo Re-deploy to environment?">
+Znova nasadí aktuálny stav prostredia — keď niečo po nasadení nefunguje podľa predstáv.
+</Question>
+
+<Question q="Čo použije job bez `image`?">
+Predvolený obraz runnera. Ak ho runner nemá nastavený, job zlyhá.
+</Question>
+
+## Cvičenia
+
+### 11.1 · Prostredie pre každú vetvu
+
+Labák nadväzuje na GitLab Pages z 2. dňa. Do repozitára daj `index.html`. Pipeline ho skopíruje do `public/<vetva>` — každá vetva do vlastného podpriečinka — a nasadí do prostredia:
+
+- na hlavnej vetve prostredie `main`,
+- na ostatných vetvách prostredie `branch`,
+- `url` prostredia vedie na stránku danej vetvy v Pages.
+
+Vytvor druhú vetvu a over oba odkazy v *Operate → Environments*.
+
+<p class="practises">Precvičíš: `environment`, `only`/`except`, `$CI_COMMIT_REF_NAME`, `$CI_PAGES_URL`, globálna `cache`.</p>
+
+<Solution variant="hint">
+`mkdir -p public/$CI_COMMIT_REF_NAME` a `cp index.html public/$CI_COMMIT_REF_NAME`. `url: $CI_PAGES_URL/$CI_COMMIT_REF_NAME`. Aby `pages` videl `public` z deploy jobu, daj globálnu `cache` a `pages` do **poslednej** stage.
+</Solution>
+
+<Solution>
+Riešenie z kurzu (opravené o `stage: page` pri `pages`, ktorú si všimol študent):
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+stages:
+  - test
+  - build
+  - deploy
+  - page
+
+cache:
+  paths:
+    - public
+
+job1:
+  stage: deploy
+  environment:
+    name: branch
+    url: $CI_PAGES_URL/$CI_COMMIT_REF_NAME
+  except:
+    - main
+  script:
+    - mkdir -p public/$CI_COMMIT_REF_NAME
+    - cp index.html public/$CI_COMMIT_REF_NAME
+
+job2:
+  stage: deploy
+  environment:
+    name: main
+    url: $CI_PAGES_URL/$CI_COMMIT_REF_NAME
+  only:
+    - main
+  script:
+    - mkdir -p public/$CI_COMMIT_REF_NAME
+    - cp index.html public/$CI_COMMIT_REF_NAME
+
+pages:
+  stage: page
+  script: echo
+  artifacts:
+    paths:
+      - public
+```
+
+Bez `stage` by `pages` patril do stage `test` a bežal by **pred** deploy jobmi.
+
+Študent dostal pri otvorení adresy z *Deploy → Pages* chybu **404**. Stránka je v podpriečinku, takže na koreňovej adrese nič nie je — treba pridať `/main` (alebo meno vetvy). Odkaz z *Environments* funguje, lebo `url` podpriečinok obsahuje.
+
+Pipeline nebola pri písaní poznámok spustená; YAML je overený parserom.
+</Solution>

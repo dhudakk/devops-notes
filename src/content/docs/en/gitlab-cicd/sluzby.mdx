@@ -1,0 +1,166 @@
+---
+title: Services
+description: The services keyword — another container that runs next to the job, e.g. a MySQL database for tests. The mysql image's variables, the service's host name, a demo, and a lab with the classicmodels sample database.
+kind: chapter
+day: 3
+sidebar:
+  order: 13
+  label: 13 · Services
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- **`services`** starts **another container** next to the job's container — most often a database.
+- The job reaches the service through a **host name** = the image name (`mysql:5.7` → `mysql`) or an `alias`.
+- The service's image is configured with **variables** (for `mysql`: `MYSQL_DATABASE`, `MYSQL_ROOT_PASSWORD`…). `MYSQL_DATABASE` creates the database right at startup.
+- A service lives **only while the job runs** — you can't connect to it from outside.
+- A service needs a moment to start — hence a `sleep` before the first query.
+</KeyPoints>
+
+## What services are
+
+Every job runs in a container from its `image`, with the repository cloned into it. With the **`services`** keyword you start **another container in parallel** with some service.
+
+From the slides: `services` defines a Docker image that runs during a job, linked to the image from `image`. The service can be any application; most commonly a **database**.
+
+The use: your tests need e.g. MySQL — you load data into it and point the application at it through environment variables. Or LDAP, Apache, Nginx, Tomcat — anything you want to check briefly before deploying to production, without deploying and maintaining something on your own servers.
+
+From the *MySql Docker* slide: put secret values (`$MYSQL_DB`, `$MYSQL_PASS`) in project variables and only use them in `.gitlab-ci.yml`:
+
+```yaml
+services:
+  - mysql:latest
+
+variables:
+  # Configure mysql environment variables
+  MYSQL_DATABASE: $MYSQL_DB
+  MYSQL_ROOT_PASSWORD: $MYSQL_PASS
+```
+
+The application then connects to the host `mysql` with that password and database.
+
+## A MySQL demo
+
+```yaml title=".gitlab-ci.yml"
+variables:
+  MYSQL_DATABASE: "db_name"
+  MYSQL_ROOT_PASSWORD: "dbpass"
+  MYSQL_USER: "username"
+  MYSQL_PASSWORD: "dbpass"
+  MYSQL_HOST: mysql
+
+test:
+  image: python:latest
+  services:
+    - mysql:5.7
+  script:
+    - apt-get update && apt-get install -y git curl libmcrypt-dev default-mysql-client
+    - mysql --version
+    - sleep 5
+    - echo "create database kurz; SHOW databases;" | mysql --skip-ssl -u root -p"$MYSQL_ROOT_PASSWORD" -h "${MYSQL_HOST}"
+```
+
+- `MYSQL_*` are variables of the **`mysql` image** (described on Docker Hub). `MYSQL_DATABASE` creates a database at startup, `MYSQL_ROOT_PASSWORD` sets the root password, `MYSQL_USER`/`MYSQL_PASSWORD` an extra user,
+- the variables are in `variables`, so both the job and the service see them,
+- `MYSQL_HOST: mysql` — the service's host name comes from the image name,
+- the MySQL client (`default-mysql-client`) is installed into the `python` image. `git curl libmcrypt-dev` aren't needed here; they're from the slide,
+- `sleep 5` — waits for MySQL to come up,
+- the command creates a `kurz` ("course") database and lists all databases.
+
+The job log shows the `mysql` image being pulled, the service starting, the repository being cloned, and finally the database list — with both `kurz` and `db_name` (created from `MYSQL_DATABASE`).
+
+The passwords in the demo are for practice. Real ones belong in project variables, as on the *MySql Docker* slide.
+
+:::note[Connect from outside?]
+A question from the course: can you connect to this database from your own computer? No. The service runs only while the job runs, on an internal network between the job's containers, and disappears afterwards. gitlab.com's runners are cloud VMs (AWS, Google). On a company GitLab it would run on company infrastructure.
+:::
+
+## Test yourself
+
+<Question q="What is `services` in a job for?">
+It starts another container (e.g. a database) next to the job's container, which the job talks to while it runs.
+</Question>
+
+<Question q="At what address does the job reach the `mysql:5.7` service?">
+At the host `mysql` — the name derived from the image (or the `alias`, if you set one).
+</Question>
+
+<Question q="How does the `db_name` database come to exist without a `CREATE DATABASE` command?">
+The `mysql` image creates it at startup because the `MYSQL_DATABASE` variable is set.
+</Question>
+
+<Question q="Why is there a `sleep` in the job before the first query?">
+The service needs a moment to start. Without waiting, the client would try to connect before MySQL is listening.
+</Question>
+
+<Question q="Can you connect to the service's database from your own computer?">
+No — it runs only while the job runs, on the containers' internal network, and then disappears.
+</Question>
+
+## Exercises
+
+### 13.1 · The sample database
+
+From the slides (Lab):
+
+- a pipeline with a MySQL service,
+- import the sample data `mysqlsampledatabase.zip` (the **classicmodels** database from [mysqltutorial.org ↗](https://www.mysqltutorial.org/mysql-sample-database.aspx); the instructor linked their own copy),
+- select all data from the `customers` table of the `classicmodels` database.
+
+The hint from the slide:
+
+```bash
+unzip mysqlsampledatabase.zip
+cat mysqlsampledatabase.sql | mysql --skip-ssl -u root --password=heslo -h mysql
+echo "select * from customers" | mysql --skip-ssl -u root --password=heslo -h mysql classicmodels
+```
+
+(`heslo` = "password".)
+
+<p class="practises">Practises: `services`, the `mysql` image's variables, a MySQL client in a job.</p>
+
+<Solution variant="hint">
+You can download the file on your machine and commit the `.sql` to the repository, or download it in the job with `wget` (without `-O`, so it keeps its original name) and unpack it with `unzip`. Don't forget `-h "$MYSQL_HOST"` — otherwise the client looks for a server in the job's own container.
+</Solution>
+
+<Solution>
+A student's solution from the course (the `.sql` committed to the repository root):
+
+```yaml title=".gitlab-ci.yml"
+variables:
+  MYSQL_DATABASE: "classicmodels"
+  MYSQL_ROOT_PASSWORD: "heslo"
+  MYSQL_USER: "username"
+  MYSQL_PASSWORD: "dbpass"
+  MYSQL_HOST: "mysql"
+
+test:
+  image: python:latest
+  services:
+    - name: mysql:5.7
+      alias: mysql
+  script:
+    - apt-get update && apt-get install -y git curl libmcrypt-dev default-mysql-client
+    - mysql --version
+    - sleep 10
+    - cat mysqlsampledatabase.sql | mysql --skip-ssl -u root --password="$MYSQL_ROOT_PASSWORD" -h "$MYSQL_HOST"
+    - echo "SELECT * FROM customers;" | mysql --skip-ssl -u root --password="$MYSQL_ROOT_PASSWORD" -h "$MYSQL_HOST" classicmodels
+```
+
+- `services` in its long form — `name` and `alias` (the host name),
+- the `.sql` script creates and fills `classicmodels` itself, so the import has no database name; the `SELECT` does,
+- if you download the `.sql` in the job: `wget <URL>` and `unzip mysqlsampledatabase.zip` before the import (the `python` image needs `unzip` installed).
+
+Mistakes students ran into:
+
+- **`https` instead of `http`** in `wget` of the instructor's link — the server had no HTTPS,
+- **a missing `-h "$MYSQL_HOST"`** — the client tried to connect to a local server in the job's container,
+- **an SSL error** — `--skip-ssl` helped, as in the demo,
+- **`create database kurz` from the demo** — the database already existed; comment the line out with `#`,
+- **a user without privileges** — for importing a whole database, `-u root` with `$MYSQL_ROOT_PASSWORD` is simpler.
+
+The pipeline wasn't run while writing the notes; on the course it printed the whole `customers` table for students.
+</Solution>

@@ -157,6 +157,87 @@ pages:                        # the job must be called pages
 
 </div>
 
+## Environments, services, debugging
+
+<div class="sheet-grid">
+
+```yaml title="environment" wrap
+deploy_prod:
+  stage: deploy
+  script: echo "deploy"
+  environment:
+    name: production          # Operate → Environments
+    url: https://example.com
+  when: manual
+  only: [main]
+deploy_review:
+  environment:
+    name: review/$CI_COMMIT_REF_NAME          # dynamic — one per branch
+    url: https://$CI_ENVIRONMENT_SLUG.example.com
+  except: [main]
+```
+
+```yaml title="services (MySQL)" wrap
+variables:
+  MYSQL_DATABASE: "classicmodels"   # the mysql image creates it
+  MYSQL_ROOT_PASSWORD: "heslo"
+  MYSQL_HOST: mysql                 # host = the service's name
+test:
+  image: python:latest
+  services:
+    - name: mysql:5.7
+      alias: mysql
+  script:
+    - apt-get update && apt-get install -y default-mysql-client
+    - sleep 10                      # wait for the service to start
+    - echo "SHOW databases;" | mysql --skip-ssl -u root -p"$MYSQL_ROOT_PASSWORD" -h "$MYSQL_HOST"
+```
+
+```yaml title="Debugging" wrap
+job:
+  variables:
+    CI_DEBUG_TRACE: "true"    # detailed log — prints secrets too!
+# or New pipeline → a CI_DEBUG_TRACE variable = true
+# variables missing? Settings → CI/CD → Variables →
+#   Minimum role to use pipeline variables → Developer
+```
+
+</div>
+
+## API, registry, webhooks
+
+<div class="sheet-grid">
+
+```bash title="Trigger through the API" wrap
+curl -X POST --fail \
+     -F token=<TOKEN> \
+     -F ref=main \
+     -F "variables[CI_DEBUG_TRACE]=true" \
+     https://gitlab.com/api/v4/projects/<ID>/trigger/pipeline | jq
+```
+
+```yaml title="Container Registry" wrap
+image: docker
+services:
+  - docker                    # Docker-in-Docker (the daemon)
+before_script:
+  - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+build:
+  script:
+    - docker build -t $CI_REGISTRY_IMAGE .
+    - docker push $CI_REGISTRY_IMAGE
+run:
+  script:
+    - docker run $CI_REGISTRY_IMAGE
+```
+
+```text title="Webhook URL" wrap
+Pushsafer:        https://www.pushsafer.com/gitlab?k=<PRIVATE_KEY>
+another project:  https://gitlab.com/api/v4/projects/<ID>/ref/main/trigger/pipeline?token=<TOKEN>
+```
+
+</div>
+
 ## GitLab Runner
 
 <div class="sheet-grid">
@@ -210,6 +291,11 @@ concurrent = 1                # how many jobs at once
 | the Pages site address | *Deploy → Pages* |
 | Pages visibility | *Settings → General → Visibility → Pages* |
 | failure emails | profile → *Edit profile → Notifications* |
+| environments, Re-deploy | *Operate → Environments* |
+| variables in New pipeline | *Settings → CI/CD → Variables → Minimum role to use pipeline variables* |
+| trigger token | *Settings → CI/CD → Pipeline trigger tokens* |
+| image registry | *Deploy → Container registry* |
+| webhooks | *Settings → Webhooks → Add new webhook* |
 
 ## Terms
 
@@ -228,6 +314,11 @@ concurrent = 1                # how many jobs at once
 | schedule | running a pipeline regularly on a cron schedule |
 | masked / protected | hidden in the log / only on protected branches and tags |
 | GitLab Pages | a static website from the `public` folder of the `pages` job |
+| environment | a label for where a job deployed (staging, production…) |
+| service | another container next to the job (e.g. a database) |
+| trigger token | a token for running a pipeline through the API |
+| Container Registry | the project's private Docker image registry |
+| webhook | GitLab calls an external URL when something happens in the project |
 
 ## Exam traps
 
@@ -261,3 +352,15 @@ concurrent = 1                # how many jobs at once
 | SSH in a job without `ssh-keyscan` | the job hangs on the yes/no question |
 | Pages from any folder | the `public` folder, a `pages` job, an artifact |
 | the Pages site disappears after a while | it stays until you turn it off |
+| `environment` is just a name with no effect | GitLab tracks deployments, *Re-deploy*, *Stop* |
+| a job with `except: master` runs on master | it doesn't — create another branch |
+| `pages` without `stage` runs last | it belongs to `test` — runs before the deploy jobs |
+| `CI_DEBUG_TRACE` is safe | it prints masked variables into the log too |
+| I can connect to a service from outside | it lives only during the job, on an internal network |
+| the service's host is `localhost` | the service's name (`mysql`) or `alias` |
+| a query right after the service starts | `sleep` — the service needs time to start |
+| `docker build` in a job without a service | needs `services: - docker` (the daemon) |
+| `docker run` of a private image without login | `docker login` first |
+| `CMD ["echo", "$((2+3))"]` prints 5 | not evaluated without a shell — `sh -c` |
+| webhook = trigger | the opposite direction: GitLab calls out |
+| a webhook applies to all projects | only to the project where it's set |

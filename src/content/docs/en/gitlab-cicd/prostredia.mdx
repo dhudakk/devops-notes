@@ -1,0 +1,270 @@
+---
+title: Environments
+description: The environment keyword — where the code was deployed, Operate → Environments, staging and production, manual deployment to production, dynamic environments for branches, and a lab with GitLab Pages.
+kind: chapter
+day: 3
+sidebar:
+  order: 11
+  label: 11 · Environments
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- **`environment`** in a job marks **where** the code was deployed — `name` (required) and `url` (optional).
+- The overview is in *Operate → **Environments*** — deployment history, an *Open* link, **Re-deploy**, stopping.
+- Typically: `staging` automatically, `production` with `when: manual` and only from the main branch.
+- **Dynamic environments** — the name comes from a variable, e.g. `review/$CI_COMMIT_REF_NAME`, so each branch has its own. The list groups them as a `review` "folder".
+- `$CI_ENVIRONMENT_NAME` is the environment's name, `$CI_ENVIRONMENT_SLUG` its "cleaned-up" version for URLs and DNS.
+</KeyPoints>
+
+## Where did we deploy it
+
+The result of CI/CD is usually **deployed** somewhere — often a web application you reach through a URL. The deployment may go to production, to a temporary system (*staging*), or to the environment of a specific developer or feature. The main branch `main`/`master` usually means production.
+
+GitLab can **label** these places. The deploying job gets an `environment`, and GitLab remembers what is deployed where, with the whole history.
+
+## environment in a job
+
+The example from the *Configuring manual deployments* slide:
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+stages:
+  - test
+  - build
+  - deploy
+
+test:
+  stage: test
+  script: echo "Running tests"
+
+build:
+  stage: build
+  script: echo "Building the app"
+
+deploy_staging:
+  stage: deploy
+  script:
+    - echo "Deploy to staging server"
+  environment:
+    name: staging
+    url: https://staging.example.com
+  only:
+    - master
+
+deploy_prod:
+  stage: deploy
+  script:
+    - echo "Deploy to production server"
+  environment:
+    name: production
+    url: https://example.com
+  when: manual
+  only:
+    - master
+```
+
+- `environment: name:` — the environment's name; if it doesn't exist, GitLab creates it,
+- `url:` — where you can click through to; optional (it depends whether the result is a website, an installer, a container…),
+- `when: manual` on production — you check on staging that everything is fine, and send it to production with a button.
+
+`script: echo "…"` without a dash — `script` can also be a single string instead of a list.
+
+## Operate → Environments
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/environments.webp" alt="The Environments page in GitLab: active environments production and staging, each with its latest successful deployment from the commit Update .gitlab-ci.yml file, Open and Stop buttons, and a menu with Re-deploy to environment." width="835" height="240" loading="lazy" />
+  <figcaption>The production and staging environments, the Re-deploy menu. Recording 00:07:02.</figcaption>
+</figure>
+
+Each environment shows its latest deployment (commit, who and when), an **Open** button (opens the `url`), **Stop**, and **Re-deploy to environment** — if something doesn't work, you deploy the same state again.
+
+The point: you don't need to read the pipeline to know where the data went. The environment's name tells you what runs where.
+
+## Dynamic environments
+
+For branches other than the main one, environments are created **on the fly** — the name comes from a variable. The example from the *Configuring dynamic environments* slide:
+
+```yaml
+deploy_review:
+  stage: deploy
+  script:
+    - echo "Deploy a review app"
+  environment:
+    name: review/$CI_COMMIT_REF_NAME
+    url: https://$CI_ENVIRONMENT_SLUG.example.com
+  only:
+    - branches
+  except:
+    - master
+```
+
+- `$CI_COMMIT_REF_NAME` — the name of the branch (or tag) the pipeline runs on,
+- `$CI_ENVIRONMENT_NAME` — the environment's name (e.g. `review/feature-x`),
+- `$CI_ENVIRONMENT_SLUG` — the "cleaned-up" name (lowercase, no slash…) fit for URLs and DNS.
+
+The instructor showed it by choosing *Commit to a new branch* when editing a file. The pipeline on the new branch created a `review/<branch>` environment. In *Environments*, environments with a slash are grouped as a `review` folder — expand it to see each branch.
+
+The job doesn't run on `master` (`except: master`). The instructor first tried it on `master` and nothing happened — hence the new branch.
+
+## A demo with GitLab Pages
+
+The instructor's demo combines environments with Pages from day 2 — the build creates a page, the branches and the main branch add a line to it, and `pages` publishes it:
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+stages:
+  - build
+  - deploy
+  - page
+
+cache:
+  paths:
+    - public
+
+job_build:
+  stage: build
+  script:
+    - test -d public || mkdir public
+    - echo "devops vytvorenie vysledneho kodu" > public/index.html
+
+job_branch:
+  stage: deploy
+  except:
+    - main
+  script:
+    - echo "data na $CI_ENVIRONMENT_SLUG" >> public/index.html
+  environment:
+    name: staging/$CI_COMMIT_REF_NAME
+    url: $CI_PAGES_URL
+
+job_master:
+  stage: deploy
+  only:
+    - main
+  script:
+    - echo "data na produkcii" >> public/index.html
+  environment:
+    name: production
+    url: $CI_PAGES_URL
+
+pages:
+  stage: page
+  script:
+    - echo
+  artifacts:
+    paths:
+      - public
+```
+
+(The texts are Slovak: "devops — building the resulting code", "data on (environment)", "data on production".)
+
+- the `cache` is **global** here — it applies to all jobs so that `public` is carried along (the instructor: "we were lazy and put it in one place"). A per-job and a global cache behave the same; per job you just choose where it applies,
+- the order of keywords in a job (`script`, `environment`, `except`…) doesn't matter — it's only about readability,
+- a stage without jobs (e.g. `test` when nothing is in it) is fine; GitLab skips it.
+
+:::note[The default image]
+A question from the course: what if a pipeline has no `image`? The runner's default image is used (set at registration). gitlab.com's shared runners use Ruby. A runner without a default image would fail the job straight away.
+:::
+
+## Test yourself
+
+<Question q="What does the `environment` keyword add to a job, and where do you see it?">
+It marks which environment the job deploys to (`name`, optionally `url`). The overview with history is in *Operate → Environments*.
+</Question>
+
+<Question q="How do you make production deployments happen only after a click?">
+The job with `environment: production` gets `when: manual` (and typically `only: main`).
+</Question>
+
+<Question q="What does `name: review/$CI_COMMIT_REF_NAME` mean?">
+A dynamic environment — each branch gets its own `review/<branch>` environment. In *Environments* they're grouped under `review`.
+</Question>
+
+<Question q="What's the difference between `$CI_ENVIRONMENT_NAME` and `$CI_ENVIRONMENT_SLUG`?">
+`NAME` is the name as in `.gitlab-ci.yml` (with variables expanded), `SLUG` is its cleaned-up version fit for URLs and DNS.
+</Question>
+
+<Question q="What is the Re-deploy to environment button for?">
+It deploys the environment's current state again — when something doesn't work as expected after deploying.
+</Question>
+
+<Question q="What does a job without `image` use?">
+The runner's default image. If the runner has none set, the job fails.
+</Question>
+
+## Exercises
+
+### 11.1 · An environment for each branch
+
+The lab builds on GitLab Pages from day 2. Put an `index.html` in the repository. The pipeline copies it to `public/<branch>` — each branch into its own subfolder — and deploys it to an environment:
+
+- on the main branch, the `main` environment,
+- on other branches, the `branch` environment,
+- the environment's `url` leads to that branch's page on Pages.
+
+Create a second branch and check both links in *Operate → Environments*.
+
+<p class="practises">Practises: `environment`, `only`/`except`, `$CI_COMMIT_REF_NAME`, `$CI_PAGES_URL`, a global `cache`.</p>
+
+<Solution variant="hint">
+`mkdir -p public/$CI_COMMIT_REF_NAME` and `cp index.html public/$CI_COMMIT_REF_NAME`. `url: $CI_PAGES_URL/$CI_COMMIT_REF_NAME`. For `pages` to see `public` from the deploy job, use a global `cache` and put `pages` in the **last** stage.
+</Solution>
+
+<Solution>
+The solution from the course (fixed with the `stage: page` on `pages` that a student noticed):
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+stages:
+  - test
+  - build
+  - deploy
+  - page
+
+cache:
+  paths:
+    - public
+
+job1:
+  stage: deploy
+  environment:
+    name: branch
+    url: $CI_PAGES_URL/$CI_COMMIT_REF_NAME
+  except:
+    - main
+  script:
+    - mkdir -p public/$CI_COMMIT_REF_NAME
+    - cp index.html public/$CI_COMMIT_REF_NAME
+
+job2:
+  stage: deploy
+  environment:
+    name: main
+    url: $CI_PAGES_URL/$CI_COMMIT_REF_NAME
+  only:
+    - main
+  script:
+    - mkdir -p public/$CI_COMMIT_REF_NAME
+    - cp index.html public/$CI_COMMIT_REF_NAME
+
+pages:
+  stage: page
+  script: echo
+  artifacts:
+    paths:
+      - public
+```
+
+Without a `stage`, `pages` would belong to the `test` stage and run **before** the deploy jobs.
+
+A student got a **404** when opening the address from *Deploy → Pages*. The page is in a subfolder, so there's nothing at the root address — add `/main` (or the branch name). The link from *Environments* works because its `url` includes the subfolder.
+
+The pipeline wasn't run while writing the notes; the YAML was checked with a parser.
+</Solution>

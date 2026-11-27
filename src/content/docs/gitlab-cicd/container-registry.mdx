@@ -1,0 +1,193 @@
+---
+title: Container Registry
+description: Vlastný register Docker obrazov v projekte — build a push obrazu v pipeline cez Docker-in-Docker, prihlásenie premennými CI_REGISTRY_*, spustenie obrazu v ďalšom jobe aj lokálne a labák s Dockerfile, ktorý počíta 2 + 3.
+kind: chapter
+day: 3
+sidebar:
+  order: 15
+  label: 15 · Container Registry
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Každý projekt má **vlastný register obrazov** — *Deploy → **Container registry***. Netreba Docker Hub.
+- Build v pipeline: `image: docker` + **služba** `docker` (Docker-in-Docker), lebo `docker build` potrebuje Docker daemon.
+- Prihlásenie bez hesiel v súbore: `docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY`.
+- Meno obrazu = adresa registra projektu, napr. `registry.gitlab.com/<namespace>/<projekt>` — je v premennej **`$CI_REGISTRY_IMAGE`**.
+- Register je **súkromný** — pred `docker run`/`pull` sa treba prihlásiť.
+</KeyPoints>
+
+## Register v projekte
+
+GitLab používa kontajnery na beh jobov, ale vie z projektu aj **buildovať obrazy** podľa `Dockerfile` a **ukladať ich** do vlastného registra. Na kurze Dockeru ste obraz nahrávali na Docker Hub — tu ostane priamo v projekte.
+
+*Deploy → **Container registry*** — prázdny register ukáže príkazy na prihlásenie, build a push s adresou tvojho projektu.
+
+## Docker-in-Docker
+
+Job beží v kontajneri. Na `docker build` však treba **Docker daemon** — preto:
+
+- `image: docker` — obraz s Docker klientom,
+- `services: - docker` — služba, v ktorej beží Docker daemon (ako keď sme v prvý deň inštalovali Docker na runner).
+
+Slajd *Build and push images using GitLab CI/CD* — automatizuj testovanie, build a nasadenie projektu z Docker obrazu:
+
+```yaml
+build:
+  image: docker:19.03.12
+  stage: build
+  services:
+    - docker:19.03.12-dind
+  script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - docker build -t $CI_REGISTRY/group/project/image:latest .
+    - docker push $CI_REGISTRY/group/project/image:latest
+```
+
+`dind` = *Docker in Docker* — variant obrazu, ktorý spúšťa Docker daemon. Premenné `CI_REGISTRY*` dáva GitLab každému jobu:
+
+| Premenná | Hodnota |
+| --- | --- |
+| `CI_REGISTRY` | adresa registra (`registry.gitlab.com`) |
+| `CI_REGISTRY_USER`, `CI_REGISTRY_PASSWORD` | dočasné prihlasovacie údaje jobu |
+| `CI_REGISTRY_IMAGE` | adresa obrazov projektu (`registry.gitlab.com/<namespace>/<projekt>`) |
+
+## Ukážka
+
+Nový prázdny projekt a v ňom `Dockerfile` — **veľké D**, meno súboru rozlišuje veľkosť písmen:
+
+```dockerfile title="Dockerfile"
+FROM busybox
+LABEL maintainer="<meno>"
+ENTRYPOINT ["/bin/cat"]
+CMD ["/etc/passwd"]
+```
+
+Kontajner spustí `cat /etc/passwd` — vypíše databázu používateľov systému. (Lektor mal `MAINTAINER <meno>`; tento príkaz je zastaraný, dnes `LABEL`.)
+
+Pipeline — lektor mal adresu svojho projektu napísanú natvrdo a študentom povedal, nech si ju skopírujú zo stránky *Container registry*. To isté je v `$CI_REGISTRY_IMAGE`:
+
+```yaml title=".gitlab-ci.yml"
+image: docker
+services:
+  - docker
+
+stages:
+  - s1
+  - s2
+
+before_script:
+  - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+
+build:
+  stage: s1
+  script:
+    - docker build -t $CI_REGISTRY_IMAGE .
+    - docker push $CI_REGISTRY_IMAGE
+
+run:
+  stage: s2
+  script:
+    - docker run $CI_REGISTRY_IMAGE
+```
+
+- `image` a `services` sú globálne — platia pre oba joby,
+- `before_script` prihlási každý job do registra,
+- `build` zostaví obraz z `Dockerfile` v koreni repozitára (`.`) a nahrá ho,
+- `run` v ďalšej stage obraz stiahne z registra a spustí — v logu je obsah `/etc/passwd`.
+
+Po pipeline je v *Container registry* obraz s tagom **`latest`** (bez tagu Docker použije `latest`) a tlačidlo na skopírovanie jeho cesty. Obraz tam ostane, kým existuje projekt (alebo ho zmažeš).
+
+Študentom pipeline najprv neprešla kvôli **medzere navyše** pred `stages` — pri skopírovanom YAML skontroluj odsadenie.
+
+### Spustenie u seba
+
+Register je súkromný, preto najprv prihlásenie (meno a heslo GitLabu alebo osobný prístupový token):
+
+```bash
+docker login registry.gitlab.com
+docker run registry.gitlab.com/<namespace>/<projekt>:latest
+```
+
+Takto by sa obraz dal nasadiť aj z pipeline — napr. cez [SSH z 2. dňa](/devops-notes/gitlab-cicd/ssh-z-pipeline/) na server: `docker login` a `docker run` ako služba. Alebo cez Kubernetes.
+
+### Tag podľa vetvy a commitu
+
+Lektorov dokument — každý build s vlastným tagom:
+
+```yaml
+build:
+  image: docker
+  stage: build
+  services:
+    - docker
+  variables:
+    IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-$CI_COMMIT_SHORT_SHA
+  script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - docker build -t $IMAGE_TAG .
+    - docker push $IMAGE_TAG
+```
+
+Napr. `…/projekt:main-a1b2c3d4` — vieš presne, z ktorej vetvy a commitu obraz je. Zo slajdu *Example* (podľa [článku na Medium ↗](https://medium.com/@jayden.chua/automate-deploying-a-php-project-with-docker-gitlab-ci-and-gitlab-repository-97eb7f30b2d6)): stage `build`, `test`, `release`, `deploy`, testovací obraz `$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG` a vydaný `$CI_REGISTRY_IMAGE:latest`, s TLS medzi klientom a službou (`DOCKER_HOST: tcp://docker:2376`, `DOCKER_TLS_CERTDIR: "/certs"`).
+
+:::tip[Mimo prednášky]
+`docker login -p …` vypíše varovanie, že heslo na príkazovom riadku nie je bezpečné. Dokumentácia GitLabu používa `echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"` a službu s tagom `dind` (napr. `docker:27-dind`).
+:::
+
+## Otestuj sa
+
+<Question q="Prečo job, ktorý buildí obraz, potrebuje `services: - docker`?">
+`docker build` potrebuje Docker daemon. Ten beží v službe (Docker-in-Docker), kontajner jobu má iba klienta.
+</Question>
+
+<Question q="Ako sa job prihlási do registra projektu bez hesla v súbore?">
+`docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY` — premenné dáva GitLab každému jobu.
+</Question>
+
+<Question q="Čo obsahuje `$CI_REGISTRY_IMAGE`?">
+Adresu obrazov projektu v registri, napr. `registry.gitlab.com/<namespace>/<projekt>`.
+</Question>
+
+<Question q="Prečo je potrebný `docker login` aj pred `docker run` u seba?">
+Register projektu je súkromný — obraz stiahneš iba po prihlásení.
+</Question>
+
+<Question q="Aký tag dostane obraz, keď v `docker build -t` žiadny neuvedieš?">
+`latest`.
+</Question>
+
+## Cvičenia
+
+### 15.1 · Dockerfile, ktorý počíta
+
+Zo slajdov (Lab):
+
+- vytvor Dockerfile, ktorý vypočíta **2 + 3** a vypíše výsledok,
+- pipeline ho zbuildí, nahrá do registra a spustí,
+- vyskúšaj obraz na zdieľanom runneri.
+
+Lektor odporučil najprv odladiť Dockerfile lokálne (napr. na laboratórnom stroji) — v pipeline ladenie trvá dlho.
+
+<p class="practises">Precvičíš: `Dockerfile`, `docker build`/`push`/`run` v pipeline, Container Registry.</p>
+
+<Solution variant="hint">
+Stačí `FROM busybox` a `CMD` so shellovou aritmetikou `$((2+3))`. Pipeline môže byť rovnaká ako v ukážke.
+</Solution>
+
+<Solution>
+```dockerfile title="Dockerfile"
+FROM busybox
+CMD ["sh", "-c", "echo $((2+3))"]
+```
+
+- `sh -c` spustí reťazec v shelli, `$((2+3))` je aritmetika shellu,
+- v tvare `CMD ["echo", "$((2+3))"]` by sa výraz nevyhodnotil — bez shellu sa premenné ani aritmetika nerozvinú.
+
+Pipeline je rovnaká ako v ukážke vyššie. Job `run` vypíše `5`.
+
+Výraz `sh -c 'echo $((2+3))'` je odskúšaný lokálne (vypíše `5`); obraz ani pipeline neboli spustené (nebol k dispozícii Docker).
+</Solution>

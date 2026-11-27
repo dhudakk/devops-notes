@@ -1,0 +1,108 @@
+---
+title: Ladenie pipeline
+description: Ako hľadať chybu v pipeline — log a návratová hodnota, premenná CI_DEBUG_TRACE, chýbajúce premenné pri New pipeline (Minimum role to use pipeline variables), webový terminál a skúšanie príkazov v rovnakom Docker obraze lokálne.
+kind: chapter
+day: 3
+sidebar:
+  order: 12
+  label: 12 · Ladenie
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Základ: log jobu a **návratová hodnota** príkazu (≠ 0 = chyba).
+- **`CI_DEBUG_TRACE: "true"`** — oveľa podrobnejší log: hodnoty premenných a každý vykonaný príkaz (ako `bash -x`). Daj ju do `variables` jobu alebo pri *New pipeline*.
+- Ak pri *New pipeline* chýbajú **Variables**, v *Settings → CI/CD → Variables* je **Minimum role to use pipeline variables** nastavené na *No one allowed* — prepni na *Developer* alebo *Owner*.
+- Príkazy jobu si vyskúšaj rýchlo lokálne: `docker run -it <obraz> sh`, `git clone` repozitára a príkazy po jednom.
+</KeyPoints>
+
+## Bežný postup
+
+Za tri dni už máš svoj postup, keď pipeline nezbehne: otvoriť zlyhaný job, pozrieť log, nájsť príkaz s **nenulovou návratovou hodnotou**. GitLab k tomu pridáva pár pomôcok.
+
+## Webový terminál
+
+Za určitých okolností má bežiaci job tlačidlo **Debug** — webový terminál priamo do kontajnera jobu, kde vieš interaktívne skúšať príkazy. Musí ho povoliť administrátor a lektor ho na zdieľaných runneroch gitlab.com nespojazdnil, takže sa na kurze neskúšal.
+
+## CI_DEBUG_TRACE
+
+Zo slajdov: GitLab Runner pri spracovaní jobu skrýva väčšinu detailov. Ladiaci výpis (*trace*) zapneš premennou `CI_DEBUG_TRACE` s hodnotou `true`:
+
+```yaml
+job_name:
+  variables:
+    CI_DEBUG_TRACE: "true"
+```
+
+Alebo bez zmeny súboru: *Build → Pipelines → **New pipeline*** a pridaj premennú `CI_DEBUG_TRACE` = `true`. Premenná sa prenesie do všetkých jobov pipeline.
+
+Log je potom plný riadkov s `+` — vidíš hodnoty preddefinovaných aj vlastných premenných a presne, čo sa s akými hodnotami spúšťa, podobne ako `bash -x`. Preklep typu „dve čiarky namiesto jednej“ ti to neodhalí, ale veľa iného áno.
+
+:::caution[Mimo prednášky: tajomstvá v logu]
+Debug trace vypíše **všetky** premenné, vrátane maskovaných hesiel a tokenov. Log jobu potom vidí každý, kto má prístup k projektu. Zapínaj ho len dočasne a nie v projektoch s citlivými premennými.
+:::
+
+### Pri New pipeline chýbajú premenné
+
+Dvom študentom formulár *New pipeline* tabuľku **Variables** vôbec neukázal. Riešenie našla spolužiačka: *Settings → CI/CD → Variables* → **Minimum role to use pipeline variables** bolo *No one allowed*. Po prepnutí na *Developer* (fungoval aj *Owner* — vlastník projektu má vyššiu rolu) sa premenné zobrazili.
+
+Ak nastavenie zmeniť nemôžeš, daj premennú priamo do `variables` v `.gitlab-ci.yml`.
+
+## Skúšanie príkazov lokálne
+
+Kým sa job spustí a dobehne, trvá to. Keď si nie si istý príkazmi alebo prepínačmi, spusti **ten istý obraz** u seba a skúšaj:
+
+```bash
+docker run -it --rm alpine sh          # obraz z image: v jobe
+# vo vnútri kontajnera:
+apk add git
+git clone https://gitlab.com/<namespace>/<projekt>.git
+cd <projekt>
+# príkazy zo script: po jednom
+```
+
+Nie vždy máš prostredie k dispozícii, ale keď áno, ušetríš veľa čakania.
+
+## Otestuj sa
+
+<Question q='Čo spraví `CI_DEBUG_TRACE: "true"`?'>
+Job vypíše podrobný log — hodnoty premenných a každý príkaz pred vykonaním (podobne ako `bash -x`).
+</Question>
+
+<Question q="Ako zapneš debug trace bez úpravy `.gitlab-ci.yml`?">
+*Build → Pipelines → New pipeline* a pridáš premennú `CI_DEBUG_TRACE` s hodnotou `true`.
+</Question>
+
+<Question q="Prečo nenechať debug trace zapnutý natrvalo?">
+Vypíše aj maskované premenné (heslá, tokeny) do logu, ktorý vidia ostatní.
+</Question>
+
+<Question q="Formulár New pipeline neponúka premenné. Čo skontroluješ?">
+*Settings → CI/CD → Variables → Minimum role to use pipeline variables* — ak je *No one allowed*, prepni na *Developer* alebo *Owner*.
+</Question>
+
+<Question q="Ako rýchlo vyskúšaš príkazy jobu bez spúšťania pipeline?">
+`docker run -it <obraz z jobu> sh`, v ňom `git clone` repozitára a príkazy zo `script` po jednom.
+</Question>
+
+## Cvičenia
+
+### 12.1 · Trace
+
+Zo slajdov (Lab): vyber si svoj obľúbený projekt (iný ako aktuálny) a spusti v ňom pipeline s debug trace — iba pre jeden job.
+
+<p class="practises">Precvičíš: `CI_DEBUG_TRACE`, `variables` v jobe.</p>
+
+<Solution>
+Do jedného jobu pridaj:
+
+```yaml
+  variables:
+    CI_DEBUG_TRACE: "true"
+```
+
+Commitni a porovnaj log tohto jobu s ostatnými — pribudnú riadky s `+`, exporty premenných a príkazy runnera. Ostatné joby majú bežný log, lebo premenná je iba v jednom jobe. Po skúške premennú zmaž.
+</Solution>

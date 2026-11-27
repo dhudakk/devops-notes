@@ -1,0 +1,157 @@
+---
+title: Spúšťanie cez API
+description: GitLab REST API a pipeline trigger tokens — spustenie pipeline na diaľku cez curl, premenné pri triggeri (variables[…]), výstup v JSON a spustenie pipeline iného projektu z jobu.
+kind: chapter
+day: 3
+sidebar:
+  order: 14
+  label: 14 · Spúšťanie cez API
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Webové rozhranie GitLabu volá na pozadí **REST API**. Cez API sa dá spustiť aj pipeline — z príkazového riadku, skriptu alebo iného jobu.
+- Token: *Settings → CI/CD → **Pipeline trigger tokens** → Add new token*. Je to tajomstvo.
+- `curl -X POST --form token=<TOKEN> --form ref=main https://gitlab.com/api/v4/projects/<ID>/trigger/pipeline`
+- Premenné pridáš cez `--form "variables[MENO]=hodnota"` — napr. `CI_DEBUG_TRACE` alebo vlastnú, na ktorú reagujú joby.
+- Odpoveď je **JSON** (čitateľnejšie cez `jq`).
+</KeyPoints>
+
+## Pipeline na diaľku
+
+Pipeline sa doteraz spúšťala zmenou v projekte, ručne (*New pipeline*) alebo plánom. Ďalšia možnosť: **zavolať špeciálnu URL** s tokenom z ľubovoľného externého nástroja. Lektor odhaduje, že takmer všetko, čo klikneš vo webovom rozhraní, volá na pozadí API.
+
+## Trigger token
+
+1. Projekt → *Settings → CI/CD → **Pipeline trigger tokens***.
+2. *Add new token* — **Description** (odkiaľ alebo na čo, napr. `skolenie`) a voliteľne **Expiration date**.
+3. *Create pipeline trigger token* a token si skopíruj (`glptt-…`).
+
+Pod tokenmi sú príklady volania — cez `curl`, z `.gitlab-ci.yml` a ako webhook — už s ID projektu. Stačí doplniť token a vetvu.
+
+Token je tajomstvo — kto ho má, spúšťa tvoje pipeline. V poznámkach je `<TOKEN>` a `<ID>` (ID projektu je na jeho hlavnej stránke).
+
+## Volanie cez curl
+
+Zo slajdu *Pipeline trigger*: `POST /projects/:id/trigger/pipeline`.
+
+```bash
+curl -X POST \
+     --fail \
+     -F token=<TOKEN> \
+     -F ref=main \
+     https://gitlab.com/api/v4/projects/<ID>/trigger/pipeline
+```
+
+- `-X POST` (= `--request POST`), `-F` (= `--form`) — parametre ako formulár,
+- `--fail` — pri chybe HTTP vráti `curl` nenulovú návratovú hodnotu,
+- `ref` — vetva alebo tag, na ktorom pipeline beží (u lektora `master`).
+
+Odpoveď je JSON s novou pipeline — `"status":"created"`. V *Build → Pipelines* pribudne pipeline spustená triggerom. Čitateľnejšie:
+
+```bash
+curl -s -X POST -F token=<TOKEN> -F ref=main \
+     https://gitlab.com/api/v4/projects/<ID>/trigger/pipeline | jq
+```
+
+## Premenné pri triggeri
+
+Zo slajdu *Trigger variables* — premennú pridáš ako ďalší parameter:
+
+```bash
+curl -X POST \
+     --fail \
+     -F token=<TOKEN> \
+     -F ref=main \
+     -F "variables[CI_DEBUG_TRACE]=true" \
+     https://gitlab.com/api/v4/projects/<ID>/trigger/pipeline
+```
+
+Prečo (zo slajdu):
+
+- **identifikovateľné joby** — premennú vidno v rozhraní, takže vieš, prečo pipeline beží (napr. `variables[UPLOAD_TO_S3]=true`),
+- **podmienené joby** — job, ktorý beží iba vtedy, keď premenná existuje.
+
+Premenné z triggera majú prednosť pred premennými projektu aj `.gitlab-ci.yml` (pozri [poradie premenných](/devops-notes/gitlab-cicd/premenne/#premenné-pri-spustení)).
+
+:::note[Mimo prednášky]
+Pipeline spustená triggerom má `$CI_PIPELINE_SOURCE` = `trigger`. Podľa toho vieš v `rules` spustiť job iba pri triggeri: `rules: - if: $CI_PIPELINE_SOURCE == "trigger"`.
+:::
+
+## Otestuj sa
+
+<Question q="Kde vytvoríš token na spúšťanie pipeline cez API?">
+*Settings → CI/CD → Pipeline trigger tokens → Add new token*.
+</Question>
+
+<Question q="Ktoré dva parametre musí mať volanie `trigger/pipeline`?">
+`token` (trigger token) a `ref` (vetva alebo tag).
+</Question>
+
+<Question q="Ako pošleš pri triggeri premennú `DEVOPS=vikend`?">
+Ďalším parametrom `-F "variables[DEVOPS]=vikend"`.
+</Question>
+
+<Question q="Čo vráti volanie trigger API?">
+JSON s údajmi o novej pipeline (ID, stav `created`, vetva…).
+</Question>
+
+<Question q="Prečo nepatrí trigger token do `.gitlab-ci.yml`?">
+Je to tajomstvo — kto ho má, spustí pipeline. V jobe ho čítaj z maskovanej premennej projektu.
+</Question>
+
+## Cvičenia
+
+### 14.1 · Trigger z vlastného počítača
+
+Zo slajdov (Lab):
+
+- vyber projekt s funkčnou pipeline,
+- pridaj trigger token a spusti pipeline s premennou `DEVOPS` s hodnotou `vikend`,
+- spusti ju zo svojho počítača (curl pre Windows je na [curl.se ↗](https://curl.se/windows/); vo Windows 10/11 už je).
+
+<p class="practises">Precvičíš: *Pipeline trigger tokens*, `curl`, `variables[…]`.</p>
+
+<Solution>
+```bash
+curl -X POST --fail \
+     -F token=<TOKEN> \
+     -F ref=main \
+     -F "variables[DEVOPS]=vikend" \
+     https://gitlab.com/api/v4/projects/<ID>/trigger/pipeline
+```
+
+Aby bolo vidno, že premenná prišla, pridaj do pipeline napr. `- echo "DEVOPS=$DEVOPS"`. V cmd na Windows zapíš príkaz na jeden riadok (alebo nahraď `\` znakom `^`).
+</Solution>
+
+### 14.2 · Pipeline z iného projektu
+
+Zo slajdov (Lab): spusti pipeline v projekte B z jobu v projekte A. Použi obraz `alpine/curl`.
+
+<p class="practises">Precvičíš: trigger token, premenné projektu, `$CI_API_V4_URL`.</p>
+
+<Solution variant="hint">
+V projekte B vytvor trigger token. V projekte A ho ulož ako maskovanú premennú (napr. `B_TRIGGER_TOKEN`) a job v A zavolá `curl` na `trigger/pipeline` projektu B.
+</Solution>
+
+<Solution>
+Projekt A, `.gitlab-ci.yml`:
+
+```yaml
+trigger_b:
+  image:
+    name: alpine/curl
+    entrypoint: [""]
+  script:
+    - curl -X POST --fail -F token="$B_TRIGGER_TOKEN" -F ref=main "$CI_API_V4_URL/projects/<ID_B>/trigger/pipeline"
+```
+
+- `$CI_API_V4_URL` je preddefinovaná adresa API (`https://gitlab.com/api/v4`),
+- obraz `alpine/curl` má ako ENTRYPOINT `curl`. `entrypoint: [""]` ho vypne, aby runner spustil skript jobu v shelli,
+- token je v maskovanej premennej projektu A (*Settings → CI/CD → Variables*).
+
+Riešenie nebolo spustené; na kurze študentom fungovalo podobné. Iný spôsob bez jobu — webhook — je v kapitole [Webhooky](/devops-notes/gitlab-cicd/webhooky/#pipeline-iného-projektu-cez-webhook).
+</Solution>

@@ -1,0 +1,105 @@
+---
+title: Webhooky
+description: Webhooky — GitLab zavolá externú URL, keď sa v projekte niečo udeje (push, pipeline…). Notifikácie cez službu Pushsafer, výber udalostí, test webhooku a spustenie pipeline iného projektu webhookom.
+kind: chapter
+day: 3
+sidebar:
+  order: 16
+  label: 16 · Webhooky
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **Webhook** je opačný smer ako trigger: keď sa v projekte niečo **udeje**, GitLab zavolá **externú URL** (HTTP POST).
+- *Settings → **Webhooks** → Add new webhook*: meno, **URL**, **Trigger** (push, tag, komentár, job, pipeline…).
+- Využitie: notifikácie (Slack, mobil), spustenie iného systému alebo **pipeline v inom projekte**.
+- Webhook patrí **jednému projektu** — pre iné projekty sa nastavuje zvlášť.
+- Dá sa **otestovať** bez skutočnej udalosti (tlačidlo *Test* pri webhooku).
+</KeyPoints>
+
+## Na čo
+
+V predchádzajúcej kapitole volal vonkajší svet GitLab (trigger). Webhook je naopak: keď sa v projekte niečo udeje — push, spustená pipeline, komentár — GitLab **zavolá vonkajší nástroj**. Napr. notifikačnú službu, e-mailový systém alebo Slack, ktorý ti „cinkne“ na mobil.
+
+Na slajde *Webhooks* sú producenti webhookov (Stripe, PayPal, GitLab, GitHub, Slack…), relé, ktoré ich prijme, upraví a prepošle, a konzumenti (cloud, Kubernetes, notifikácie, vlastné aplikácie).
+
+## Notifikácie cez Pushsafer
+
+Na ukážku lektor použil službu **[Pushsafer ↗](https://www.pushsafer.com/)**. Po zavolaní špeciálnej URL (alebo e-maile na špeciálnu adresu) pošle notifikáciu na mobil alebo do prehliadača. Po registrácii má cca 50 bezplatných volaní.
+
+1. **Registrácia** na pushsafer.com a prihlásenie.
+2. **Zariadenie:** *Dashboard → Register Guest-Devices*. Hore je *Web Push for* + meno tvojho prehliadača → *Subscribe to the Web Push Service* a povoľ notifikácie prehliadača. (Na mobile aplikácia Pushsafer pre Android/iOS.)
+3. **Kľúč:** na dashboarde je **Your private key** — tajomstvo, nedávaj ho nikam verejne.
+4. **GitLab:** projekt → *Settings → Webhooks → Add new webhook*:
+   - **Name:** napr. `pushsafer`,
+   - **URL:** `https://www.pushsafer.com/gitlab?k=<PRIVATE_KEY>` (formát z dokumentácie Pushsafer pre GitLab),
+   - **Trigger:** udalosti, pri ktorých sa má volať — napr. *Push events*,
+   - *Add webhook*.
+5. **Vyskúšaj:** pridaj do projektu nový súbor (push). Prehliadač ukáže notifikáciu *GitLab push hook* s detailmi.
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/webhook-triggers.webp" alt="Sekcia Trigger vo formulári webhooku v GitLabe: zaškrtnuté Push events (A commit or branch is pushed) pre všetky vetvy, ďalej nezaškrtnuté Tag push events, Comments, Confidential comments, Work item events, Confidential work item events, Merge request events, Job events, Pipeline events, Wiki page events a Deployment events." width="1000" height="545" loading="lazy" />
+  <figcaption>Udalosti, pri ktorých sa webhook zavolá. Záznam 05:17:21.</figcaption>
+</figure>
+
+Pri *Push events* sa dá obmedziť aj vetva — všetky, podľa zástupného vzoru (*wildcard*) alebo regulárneho výrazu. Pri uloženom webhooku je tlačidlo **Test** — nasimuluje vybranú udalosť bez skutočnej zmeny.
+
+Podobných služieb je viac. Vlastnú, ktorá prijme webhook a pošle notifikáciu, by si napísal aj sám, ale načo, keď je hotová a overená.
+
+## Pipeline iného projektu cez webhook
+
+V *Settings → CI/CD → Pipeline trigger tokens* je medzi príkladmi volania aj **Use webhook** — URL, ktorú stačí dať do webhooku iného projektu:
+
+```text
+https://gitlab.com/api/v4/projects/<ID_B>/ref/main/trigger/pipeline?token=<TOKEN_B>
+```
+
+- `<ID_B>` — ID projektu, ktorého pipeline sa má spustiť,
+- `main` — vetva v projekte B,
+- `<TOKEN_B>` — trigger token projektu B.
+
+Rovnaký výsledok ako [job s curl](/devops-notes/gitlab-cicd/triggre/#142--pipeline-z-iného-projektu), ale bez jobu — projekt A ani nemusí mať `.gitlab-ci.yml`.
+
+## Otestuj sa
+
+<Question q="Aký je rozdiel medzi webhookom a trigger tokenom?">
+Trigger: vonkajší svet zavolá GitLab a spustí pipeline. Webhook: GitLab zavolá vonkajšiu URL, keď sa v projekte niečo udeje.
+</Question>
+
+<Question q="Kde v projekte pridáš webhook?">
+*Settings → Webhooks → Add new webhook*.
+</Question>
+
+<Question q="Ako vyskúšaš webhook bez skutočného pushu?">
+Tlačidlom *Test* pri uloženom webhooku — nasimuluje vybranú udalosť.
+</Question>
+
+<Question q="Platí webhook pre všetky projekty?">
+Nie, nastavuje sa pre konkrétny projekt. Pre iné projekty treba vlastný.
+</Question>
+
+<Question q="Ako spustíš pipeline projektu B pri každom pushi do projektu A bez úpravy pipeline v A?">
+V B vytvoríš trigger token. V A pridáš webhook na *Push events* s URL `…/projects/<ID_B>/ref/main/trigger/pipeline?token=<TOKEN_B>`.
+</Question>
+
+## Cvičenia
+
+### 16.1 · Webhook spustí iný projekt
+
+Zo slajdov (Lab): v projekte (1) sprav webhook, ktorý pri pushi alebo commite spustí pipeline v inom projekte (2).
+
+- v projekte 2 pridaj trigger token,
+- URL: `$CI_API_V4_URL/projects/<ID>/ref/main/trigger/pipeline?token=<TOKEN>`.
+
+<p class="practises">Precvičíš: *Webhooks*, *Pipeline trigger tokens*.</p>
+
+<Solution>
+1. Projekt 2: *Settings → CI/CD → Pipeline trigger tokens → Add new token*. Pod tokenom je príklad *Use webhook* — skopíruj URL a doplň token a vetvu (`main`/`master`). Projekt 2 musí mať `.gitlab-ci.yml`.
+2. Projekt 1 (môže byť úplne prázdny, bez pipeline): *Settings → Webhooks → Add new webhook* — URL z kroku 1, *Trigger: Push events* → *Add webhook*.
+3. Pridaj do projektu 1 súbor. V projekte 2 v *Build → Pipelines* pribudne pipeline spustená triggerom.
+
+Token a webhook sú v rôznych menu: token v *CI/CD* cieľového projektu, webhook v *Webhooks* zdrojového.
+</Solution>

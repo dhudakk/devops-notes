@@ -1,0 +1,164 @@
+---
+title: Služby (services)
+description: Kľúčové slovo services — ďalší kontajner, ktorý beží popri jobe, napr. databáza MySQL pre testy. Premenné obrazu mysql, meno hostiteľa služby, ukážka a labák s ukážkovou databázou classicmodels.
+kind: chapter
+day: 3
+sidebar:
+  order: 13
+  label: 13 · Služby
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **`services`** spustí popri kontajneri jobu **ďalší kontajner** — najčastejšie databázu.
+- Job sa k službe pripojí cez **meno hostiteľa** = meno obrazu (`mysql:5.7` → `mysql`) alebo `alias`.
+- Obraz služby sa nastavuje **premennými** (pre `mysql`: `MYSQL_DATABASE`, `MYSQL_ROOT_PASSWORD`…). `MYSQL_DATABASE` databázu pri štarte rovno vytvorí.
+- Služba žije **iba počas jobu** — zvonku sa na ňu nepripojíš.
+- Služba potrebuje chvíľu na štart — preto `sleep` pred prvým dotazom.
+</KeyPoints>
+
+## Čo sú služby
+
+Každý job beží v kontajneri z `image`, do ktorého sa naklonuje repozitár. Kľúčovým slovom **`services`** spustíš **paralelne ďalší kontajner** s nejakou službou.
+
+Zo slajdov: `services` definuje Docker obraz, ktorý beží počas jobu a je prepojený s obrazom z `image`. Služba môže byť ľubovoľná aplikácia, najčastejšie **databáza**.
+
+Využitie: v testoch potrebuješ napr. MySQL, nahráš do nej dáta a aplikáciu cez premenné prostredia nasmeruješ na ňu. Alebo LDAP, Apache, Nginx, Tomcat — čokoľvek, voči čomu chceš pred nasadením na produkciu krátko overiť, že všetko funguje. Bez toho, aby si niečo nasadzoval na vlastné servery a staral sa o ne.
+
+Zo slajdu *MySql Docker*: tajné hodnoty (`$MYSQL_DB`, `$MYSQL_PASS`) daj do premenných projektu a v `.gitlab-ci.yml` ich iba použi:
+
+```yaml
+services:
+  - mysql:latest
+
+variables:
+  # Configure mysql environment variables
+  MYSQL_DATABASE: $MYSQL_DB
+  MYSQL_ROOT_PASSWORD: $MYSQL_PASS
+```
+
+Aplikácia sa potom pripája na hostiteľa `mysql` s týmto heslom a databázou.
+
+## Ukážka s MySQL
+
+```yaml title=".gitlab-ci.yml"
+variables:
+  MYSQL_DATABASE: "db_name"
+  MYSQL_ROOT_PASSWORD: "dbpass"
+  MYSQL_USER: "username"
+  MYSQL_PASSWORD: "dbpass"
+  MYSQL_HOST: mysql
+
+test:
+  image: python:latest
+  services:
+    - mysql:5.7
+  script:
+    - apt-get update && apt-get install -y git curl libmcrypt-dev default-mysql-client
+    - mysql --version
+    - sleep 5
+    - echo "create database kurz; SHOW databases;" | mysql --skip-ssl -u root -p"$MYSQL_ROOT_PASSWORD" -h "${MYSQL_HOST}"
+```
+
+- `MYSQL_*` sú premenné **obrazu `mysql`** (popis je na Docker Hube). `MYSQL_DATABASE` vytvorí pri štarte databázu, `MYSQL_ROOT_PASSWORD` nastaví heslo roota, `MYSQL_USER`/`MYSQL_PASSWORD` ďalšieho používateľa,
+- premenné sú v `variables`, takže ich vidí job aj služba,
+- `MYSQL_HOST: mysql` — meno hostiteľa služby je odvodené z mena obrazu,
+- do obrazu `python` sa doinštaluje MySQL klient (`default-mysql-client`). `git curl libmcrypt-dev` tu nie sú potrebné, sú zo slajdu,
+- `sleep 5` — počká, kým MySQL nabehne,
+- príkaz vytvorí databázu `kurz` a vypíše všetky databázy.
+
+V logu jobu vidno, ako sa stiahne obraz `mysql`, spustí služba, naklonuje repozitár a nakoniec zoznam databáz — je v ňom `kurz` aj `db_name` (vytvorená z `MYSQL_DATABASE`).
+
+Heslá v ukážke sú cvičné. Skutočné patria do premenných projektu, ako na slajde *MySql Docker*.
+
+:::note[Pripojiť sa zvonku?]
+Otázka z kurzu: dá sa na túto databázu pripojiť z vlastného počítača? Nie. Služba beží iba počas jobu, na internej sieti medzi kontajnermi jobu, a po jobe zanikne. Runnery gitlab.com sú virtuálky v cloude (AWS, Google). Na firemnom GitLabe by to bežalo na firemnej infraštruktúre.
+:::
+
+## Otestuj sa
+
+<Question q="Na čo slúži `services` v jobe?">
+Spustí popri kontajneri jobu ďalší kontajner (napr. databázu), s ktorým job počas behu komunikuje.
+</Question>
+
+<Question q="Na akú adresu sa job pripojí k službe `mysql:5.7`?">
+Na hostiteľa `mysql` — meno odvodené z obrazu (alebo `alias`, ak ho nastavíš).
+</Question>
+
+<Question q="Ako vznikne databáza `db_name` bez príkazu `CREATE DATABASE`?">
+Obraz `mysql` ju vytvorí pri štarte, lebo je nastavená premenná `MYSQL_DATABASE`.
+</Question>
+
+<Question q="Prečo je v jobe `sleep` pred prvým dotazom?">
+Služba potrebuje chvíľu na štart. Bez čakania by sa klient pokúsil pripojiť skôr, než MySQL počúva.
+</Question>
+
+<Question q="Môžeš sa na databázu zo služby pripojiť zo svojho počítača?">
+Nie — beží iba počas jobu na internej sieti kontajnerov a potom zanikne.
+</Question>
+
+## Cvičenia
+
+### 13.1 · Ukážková databáza
+
+Zo slajdov (Lab):
+
+- pipeline so službou MySQL,
+- naimportuj ukážkové dáta `mysqlsampledatabase.zip` (databáza **classicmodels** z [mysqltutorial.org ↗](https://www.mysqltutorial.org/mysql-sample-database.aspx); lektor dal odkaz na vlastnú kópiu),
+- vyber všetky údaje z tabuľky `customers` databázy `classicmodels`.
+
+Nápoveda zo slajdu:
+
+```bash
+unzip mysqlsampledatabase.zip
+cat mysqlsampledatabase.sql | mysql --skip-ssl -u root --password=heslo -h mysql
+echo "select * from customers" | mysql --skip-ssl -u root --password=heslo -h mysql classicmodels
+```
+
+<p class="practises">Precvičíš: `services`, premenné obrazu `mysql`, MySQL klient v jobe.</p>
+
+<Solution variant="hint">
+Súbor môžeš stiahnuť u seba a commitnúť `.sql` do repozitára, alebo ho v jobe stiahnuť cez `wget` (bez `-O`, uloží sa pod pôvodným menom) a rozbaliť `unzip`. Nezabudni na `-h "$MYSQL_HOST"` — inak klient hľadá server v tom istom kontajneri.
+</Solution>
+
+<Solution>
+Riešenie študenta z kurzu (`.sql` commitnutý do koreňa repozitára):
+
+```yaml title=".gitlab-ci.yml"
+variables:
+  MYSQL_DATABASE: "classicmodels"
+  MYSQL_ROOT_PASSWORD: "heslo"
+  MYSQL_USER: "username"
+  MYSQL_PASSWORD: "dbpass"
+  MYSQL_HOST: "mysql"
+
+test:
+  image: python:latest
+  services:
+    - name: mysql:5.7
+      alias: mysql
+  script:
+    - apt-get update && apt-get install -y git curl libmcrypt-dev default-mysql-client
+    - mysql --version
+    - sleep 10
+    - cat mysqlsampledatabase.sql | mysql --skip-ssl -u root --password="$MYSQL_ROOT_PASSWORD" -h "$MYSQL_HOST"
+    - echo "SELECT * FROM customers;" | mysql --skip-ssl -u root --password="$MYSQL_ROOT_PASSWORD" -h "$MYSQL_HOST" classicmodels
+```
+
+- `services` v dlhom tvare — `name` a `alias` (meno hostiteľa),
+- skript `.sql` databázu `classicmodels` sám vytvorí a naplní, preto pri importe nie je meno databázy; pri `SELECT` už áno,
+- ak `.sql` sťahuješ v jobe: `wget <URL>` a `unzip mysqlsampledatabase.zip` pred importom (v obraze `python` treba `unzip` doinštalovať).
+
+Chyby, na ktoré študenti narazili:
+
+- **`https` namiesto `http`** pri `wget` lektorovho odkazu — server HTTPS nemal,
+- **chýbajúci `-h "$MYSQL_HOST"`** — klient sa pokúšal pripojiť na lokálny server v kontajneri jobu,
+- **chyba SSL** — pomohlo `--skip-ssl` ako v ukážke,
+- **`create database kurz` z ukážky** — databáza už existovala, riadok stačí zakomentovať `#`,
+- **používateľ bez práv** — pri importe celej databázy je jednoduchšie `-u root` s `$MYSQL_ROOT_PASSWORD`.
+
+Pipeline nebola pri písaní poznámok spustená; na kurze študentom vypísala celú tabuľku `customers`.
+</Solution>

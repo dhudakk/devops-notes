@@ -1,0 +1,108 @@
+---
+title: Debugging pipelines
+description: How to find a pipeline error — the log and exit code, the CI_DEBUG_TRACE variable, missing variables in New pipeline (Minimum role to use pipeline variables), the web terminal, and trying commands locally in the same Docker image.
+kind: chapter
+day: 3
+sidebar:
+  order: 12
+  label: 12 · Debugging
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- The basics: the job log and the command's **exit code** (≠ 0 = error).
+- **`CI_DEBUG_TRACE: "true"`** — a much more detailed log: variable values and every command run (like `bash -x`). Put it in the job's `variables` or set it with *New pipeline*.
+- If **Variables** are missing in *New pipeline*, *Settings → CI/CD → Variables* has **Minimum role to use pipeline variables** set to *No one allowed* — switch it to *Developer* or *Owner*.
+- Try a job's commands quickly on your machine: `docker run -it <image> sh`, `git clone` the repository, and run the commands one by one.
+</KeyPoints>
+
+## The usual routine
+
+After three days you have your own routine when a pipeline fails: open the failed job, read the log, find the command with a **non-zero exit code**. GitLab adds a few helpers.
+
+## The web terminal
+
+Under certain conditions a running job has a **Debug** button — a web terminal straight into the job's container, where you can try commands interactively. An administrator has to enable it, and the instructor couldn't get it working on gitlab.com's shared runners, so it wasn't tried on the course.
+
+## CI_DEBUG_TRACE
+
+From the slides: GitLab Runner hides most of the details of what it is doing when processing a job. Turn on debug logs (*traces*) with the `CI_DEBUG_TRACE` variable set to `true`:
+
+```yaml
+job_name:
+  variables:
+    CI_DEBUG_TRACE: "true"
+```
+
+Or without changing the file: *Build → Pipelines → **New pipeline*** and add a `CI_DEBUG_TRACE` variable = `true`. The variable is passed to all jobs of the pipeline.
+
+The log is then full of lines starting with `+` — you see the values of predefined and your own variables, and exactly what runs with which values, much like `bash -x`. It won't reveal a typo like "two commas instead of one", but plenty else.
+
+:::caution[Beyond the lecture: secrets in the log]
+Debug trace prints **all** variables, including masked passwords and tokens. Anyone with access to the project can then see the job log. Turn it on only temporarily, and not in projects with sensitive variables.
+:::
+
+### Variables missing in New pipeline
+
+For two students, the *New pipeline* form didn't show the **Variables** table at all. A classmate found the fix: in *Settings → CI/CD → Variables*, **Minimum role to use pipeline variables** was *No one allowed*. After switching it to *Developer* (*Owner* worked too — the project owner has a higher role), the variables appeared.
+
+If you can't change that setting, put the variable straight into `variables` in `.gitlab-ci.yml`.
+
+## Trying commands locally
+
+Starting and finishing a job takes time. When you're unsure of commands or flags, run **the same image** on your machine and experiment:
+
+```bash
+docker run -it --rm alpine sh          # the image from the job's image:
+# inside the container:
+apk add git
+git clone https://gitlab.com/<namespace>/<project>.git
+cd <project>
+# the commands from script: one by one
+```
+
+You won't always have the environment at hand, but when you do, it saves a lot of waiting.
+
+## Test yourself
+
+<Question q='What does `CI_DEBUG_TRACE: "true"` do?'>
+The job prints a detailed log — variable values and every command before it runs (much like `bash -x`).
+</Question>
+
+<Question q="How do you turn on debug trace without editing `.gitlab-ci.yml`?">
+*Build → Pipelines → New pipeline* and add a `CI_DEBUG_TRACE` variable with the value `true`.
+</Question>
+
+<Question q="Why not leave debug trace on permanently?">
+It also prints masked variables (passwords, tokens) into a log others can see.
+</Question>
+
+<Question q="The New pipeline form offers no variables. What do you check?">
+*Settings → CI/CD → Variables → Minimum role to use pipeline variables* — if it's *No one allowed*, switch it to *Developer* or *Owner*.
+</Question>
+
+<Question q="How do you quickly try a job's commands without running the pipeline?">
+`docker run -it <the job's image> sh`, `git clone` the repository inside it, and run the commands from `script` one by one.
+</Question>
+
+## Exercises
+
+### 12.1 · Trace
+
+From the slides (Lab): pick your favourite project (not the current one) and run its pipeline with debug trace — for one job only.
+
+<p class="practises">Practises: `CI_DEBUG_TRACE`, `variables` in a job.</p>
+
+<Solution>
+Add to one job:
+
+```yaml
+  variables:
+    CI_DEBUG_TRACE: "true"
+```
+
+Commit and compare this job's log with the others — lines starting with `+`, variable exports, and the runner's commands appear. The other jobs have a normal log because the variable is only in one job. Remove the variable after trying it.
+</Solution>

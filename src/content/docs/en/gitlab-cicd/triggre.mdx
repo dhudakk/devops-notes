@@ -1,0 +1,157 @@
+---
+title: Triggering through the API
+description: GitLab's REST API and pipeline trigger tokens — running a pipeline remotely with curl, variables in a trigger (variables[…]), the JSON response, and running another project's pipeline from a job.
+kind: chapter
+day: 3
+sidebar:
+  order: 14
+  label: 14 · Triggering via API
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- GitLab's web interface calls a **REST API** behind the scenes. The API can also run a pipeline — from the command line, a script, or another job.
+- The token: *Settings → CI/CD → **Pipeline trigger tokens** → Add new token*. It's a secret.
+- `curl -X POST --form token=<TOKEN> --form ref=main https://gitlab.com/api/v4/projects/<ID>/trigger/pipeline`
+- Add variables with `--form "variables[NAME]=value"` — e.g. `CI_DEBUG_TRACE` or your own, which jobs react to.
+- The response is **JSON** (more readable through `jq`).
+</KeyPoints>
+
+## A pipeline from afar
+
+So far a pipeline ran after a change in the project, by hand (*New pipeline*), or on a schedule. Another option: **call a special URL** with a token from any external tool. The instructor estimates that almost everything you click in the web interface calls the API behind the scenes.
+
+## A trigger token
+
+1. Project → *Settings → CI/CD → **Pipeline trigger tokens***.
+2. *Add new token* — a **Description** (where from or what for, e.g. `skolenie`) and optionally an **Expiration date**.
+3. *Create pipeline trigger token* and copy the token (`glptt-…`).
+
+Below the tokens are example calls — with `curl`, from `.gitlab-ci.yml`, and as a webhook — with the project ID already filled in. Just add the token and the branch.
+
+The token is a secret — whoever has it can run your pipelines. The notes use `<TOKEN>` and `<ID>` (the project ID is on its main page).
+
+## Calling it with curl
+
+From the *Pipeline trigger* slide: `POST /projects/:id/trigger/pipeline`.
+
+```bash
+curl -X POST \
+     --fail \
+     -F token=<TOKEN> \
+     -F ref=main \
+     https://gitlab.com/api/v4/projects/<ID>/trigger/pipeline
+```
+
+- `-X POST` (= `--request POST`), `-F` (= `--form`) — the parameters as a form,
+- `--fail` — on an HTTP error, `curl` returns a non-zero exit code,
+- `ref` — the branch or tag the pipeline runs on (`master` for the instructor).
+
+The response is JSON with the new pipeline — `"status":"created"`. A pipeline started by the trigger appears in *Build → Pipelines*. More readable:
+
+```bash
+curl -s -X POST -F token=<TOKEN> -F ref=main \
+     https://gitlab.com/api/v4/projects/<ID>/trigger/pipeline | jq
+```
+
+## Variables in a trigger
+
+From the *Trigger variables* slide — add a variable as another parameter:
+
+```bash
+curl -X POST \
+     --fail \
+     -F token=<TOKEN> \
+     -F ref=main \
+     -F "variables[CI_DEBUG_TRACE]=true" \
+     https://gitlab.com/api/v4/projects/<ID>/trigger/pipeline
+```
+
+Why (from the slide):
+
+- **identifiable jobs** — the variable shows in the UI, so you know why the pipeline ran (e.g. `variables[UPLOAD_TO_S3]=true`),
+- **conditional jobs** — jobs that run only when a certain variable is present.
+
+Trigger variables take precedence over project variables and `.gitlab-ci.yml` (see [variable precedence](/devops-notes/en/gitlab-cicd/premenne/#variables-at-run-time)).
+
+:::note[Beyond the lecture]
+A pipeline started by a trigger has `$CI_PIPELINE_SOURCE` = `trigger`. You can use it in `rules` to run a job only on a trigger: `rules: - if: $CI_PIPELINE_SOURCE == "trigger"`.
+:::
+
+## Test yourself
+
+<Question q="Where do you create a token for running pipelines through the API?">
+*Settings → CI/CD → Pipeline trigger tokens → Add new token*.
+</Question>
+
+<Question q="Which two parameters does a `trigger/pipeline` call need?">
+`token` (the trigger token) and `ref` (the branch or tag).
+</Question>
+
+<Question q="How do you pass a variable `DEVOPS=vikend` in a trigger?">
+With another parameter, `-F "variables[DEVOPS]=vikend"`.
+</Question>
+
+<Question q="What does the trigger API return?">
+JSON with details of the new pipeline (ID, status `created`, branch…).
+</Question>
+
+<Question q="Why doesn't a trigger token belong in `.gitlab-ci.yml`?">
+It's a secret — whoever has it can run the pipeline. In a job, read it from a masked project variable.
+</Question>
+
+## Exercises
+
+### 14.1 · A trigger from your own computer
+
+From the slides (Lab):
+
+- pick a project with a working pipeline,
+- add a trigger token and run the pipeline with a variable `DEVOPS` with the value `vikend` ("weekend"),
+- run it from your own computer (curl for Windows is on [curl.se ↗](https://curl.se/windows/); Windows 10/11 already include it).
+
+<p class="practises">Practises: *Pipeline trigger tokens*, `curl`, `variables[…]`.</p>
+
+<Solution>
+```bash
+curl -X POST --fail \
+     -F token=<TOKEN> \
+     -F ref=main \
+     -F "variables[DEVOPS]=vikend" \
+     https://gitlab.com/api/v4/projects/<ID>/trigger/pipeline
+```
+
+To see that the variable arrived, add e.g. `- echo "DEVOPS=$DEVOPS"` to the pipeline. In Windows cmd, write the command on one line (or replace `\` with `^`).
+</Solution>
+
+### 14.2 · A pipeline from another project
+
+From the slides (Lab): run the pipeline of project B from a job in project A. Use the `alpine/curl` image.
+
+<p class="practises">Practises: trigger tokens, project variables, `$CI_API_V4_URL`.</p>
+
+<Solution variant="hint">
+Create a trigger token in project B. In project A, store it as a masked variable (e.g. `B_TRIGGER_TOKEN`), and a job in A calls `curl` on project B's `trigger/pipeline`.
+</Solution>
+
+<Solution>
+Project A, `.gitlab-ci.yml`:
+
+```yaml
+trigger_b:
+  image:
+    name: alpine/curl
+    entrypoint: [""]
+  script:
+    - curl -X POST --fail -F token="$B_TRIGGER_TOKEN" -F ref=main "$CI_API_V4_URL/projects/<ID_B>/trigger/pipeline"
+```
+
+- `$CI_API_V4_URL` is the predefined API address (`https://gitlab.com/api/v4`),
+- the `alpine/curl` image has `curl` as its ENTRYPOINT. `entrypoint: [""]` turns it off so the runner runs the job's script in a shell,
+- the token is in a masked variable of project A (*Settings → CI/CD → Variables*).
+
+The solution wasn't run; something similar worked for students on the course. Another way without a job — a webhook — is in the [Webhooks](/devops-notes/en/gitlab-cicd/webhooky/#another-projects-pipeline-through-a-webhook) chapter.
+</Solution>

@@ -1,0 +1,193 @@
+---
+title: Container Registry
+description: A project's own Docker image registry — building and pushing an image in a pipeline with Docker-in-Docker, logging in with the CI_REGISTRY_* variables, running the image in another job and locally, and a lab with a Dockerfile that computes 2 + 3.
+kind: chapter
+day: 3
+sidebar:
+  order: 15
+  label: 15 · Container Registry
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- Every project has **its own image registry** — *Deploy → **Container registry***. No Docker Hub needed.
+- Building in a pipeline: `image: docker` + a `docker` **service** (Docker-in-Docker), because `docker build` needs a Docker daemon.
+- Log in without passwords in the file: `docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY`.
+- The image name = the project's registry address, e.g. `registry.gitlab.com/<namespace>/<project>` — it's in **`$CI_REGISTRY_IMAGE`**.
+- The registry is **private** — log in before `docker run`/`pull`.
+</KeyPoints>
+
+## A registry in the project
+
+GitLab uses containers to run jobs, but it can also **build images** from a project's `Dockerfile` and **store them** in its own registry. On the Docker course you pushed an image to Docker Hub — here it stays right in the project.
+
+*Deploy → **Container registry*** — an empty registry shows the commands to log in, build, and push, with your project's address.
+
+## Docker-in-Docker
+
+A job runs in a container. `docker build` needs a **Docker daemon**, though — hence:
+
+- `image: docker` — an image with the Docker client,
+- `services: - docker` — a service running the Docker daemon (like installing Docker on the runner on day 1).
+
+The *Build and push images using GitLab CI/CD* slide — automate testing, building, and deploying your project from a Docker image:
+
+```yaml
+build:
+  image: docker:19.03.12
+  stage: build
+  services:
+    - docker:19.03.12-dind
+  script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - docker build -t $CI_REGISTRY/group/project/image:latest .
+    - docker push $CI_REGISTRY/group/project/image:latest
+```
+
+`dind` = *Docker in Docker* — an image variant that runs a Docker daemon. GitLab gives every job the `CI_REGISTRY*` variables:
+
+| Variable | Value |
+| --- | --- |
+| `CI_REGISTRY` | the registry address (`registry.gitlab.com`) |
+| `CI_REGISTRY_USER`, `CI_REGISTRY_PASSWORD` | the job's temporary credentials |
+| `CI_REGISTRY_IMAGE` | the project's image address (`registry.gitlab.com/<namespace>/<project>`) |
+
+## The demo
+
+A new empty project with a `Dockerfile` — **capital D**; the file name is case-sensitive:
+
+```dockerfile title="Dockerfile"
+FROM busybox
+LABEL maintainer="<name>"
+ENTRYPOINT ["/bin/cat"]
+CMD ["/etc/passwd"]
+```
+
+The container runs `cat /etc/passwd` — it prints the system's user database. (The instructor had `MAINTAINER <name>`; that instruction is deprecated, today it's `LABEL`.)
+
+The pipeline — the instructor hard-coded their project's address and told students to copy theirs from the *Container registry* page. The same value is in `$CI_REGISTRY_IMAGE`:
+
+```yaml title=".gitlab-ci.yml"
+image: docker
+services:
+  - docker
+
+stages:
+  - s1
+  - s2
+
+before_script:
+  - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+
+build:
+  stage: s1
+  script:
+    - docker build -t $CI_REGISTRY_IMAGE .
+    - docker push $CI_REGISTRY_IMAGE
+
+run:
+  stage: s2
+  script:
+    - docker run $CI_REGISTRY_IMAGE
+```
+
+- `image` and `services` are global — they apply to both jobs,
+- `before_script` logs every job in to the registry,
+- `build` builds the image from the `Dockerfile` in the repository root (`.`) and pushes it,
+- `run` in the next stage pulls the image from the registry and runs it — the log shows `/etc/passwd`.
+
+After the pipeline, *Container registry* shows the image with the tag **`latest`** (Docker uses `latest` when no tag is given) and a button to copy its path. The image stays there as long as the project exists (or until you delete it).
+
+The pipeline first failed for students because of **an extra space** before `stages` — check the indentation of copied YAML.
+
+### Running it yourself
+
+The registry is private, so log in first (your GitLab username and password, or a personal access token):
+
+```bash
+docker login registry.gitlab.com
+docker run registry.gitlab.com/<namespace>/<project>:latest
+```
+
+That's also how a pipeline could deploy the image — e.g. over [SSH from day 2](/devops-notes/en/gitlab-cicd/ssh-z-pipeline/) to a server: `docker login` and `docker run` as a service. Or with Kubernetes.
+
+### A tag per branch and commit
+
+From the instructor's document — each build with its own tag:
+
+```yaml
+build:
+  image: docker
+  stage: build
+  services:
+    - docker
+  variables:
+    IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-$CI_COMMIT_SHORT_SHA
+  script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - docker build -t $IMAGE_TAG .
+    - docker push $IMAGE_TAG
+```
+
+E.g. `…/project:main-a1b2c3d4` — you know exactly which branch and commit the image came from. From the *Example* slide (based on [an article on Medium ↗](https://medium.com/@jayden.chua/automate-deploying-a-php-project-with-docker-gitlab-ci-and-gitlab-repository-97eb7f30b2d6)): stages `build`, `test`, `release`, `deploy`, a test image `$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG` and a released `$CI_REGISTRY_IMAGE:latest`, with TLS between the client and the service (`DOCKER_HOST: tcp://docker:2376`, `DOCKER_TLS_CERTDIR: "/certs"`).
+
+:::tip[Beyond the lecture]
+`docker login -p …` warns that a password on the command line is insecure. GitLab's documentation uses `echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"` and a service with a `dind` tag (e.g. `docker:27-dind`).
+:::
+
+## Test yourself
+
+<Question q="Why does a job that builds an image need `services: - docker`?">
+`docker build` needs a Docker daemon. It runs in the service (Docker-in-Docker); the job's container only has the client.
+</Question>
+
+<Question q="How does a job log in to the project's registry without a password in the file?">
+`docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY` — GitLab gives every job these variables.
+</Question>
+
+<Question q="What does `$CI_REGISTRY_IMAGE` contain?">
+The address of the project's images in the registry, e.g. `registry.gitlab.com/<namespace>/<project>`.
+</Question>
+
+<Question q="Why do you need `docker login` before `docker run` on your machine too?">
+The project's registry is private — you can pull the image only after logging in.
+</Question>
+
+<Question q="What tag does an image get when `docker build -t` names none?">
+`latest`.
+</Question>
+
+## Exercises
+
+### 15.1 · A Dockerfile that computes
+
+From the slides (Lab):
+
+- create a Dockerfile that computes **2 + 3** and prints the result,
+- the pipeline builds it, pushes it to the registry, and runs it,
+- try the image on a shared runner.
+
+The instructor recommended debugging the Dockerfile locally first (e.g. on the lab machine) — debugging in a pipeline takes long.
+
+<p class="practises">Practises: `Dockerfile`, `docker build`/`push`/`run` in a pipeline, the Container Registry.</p>
+
+<Solution variant="hint">
+`FROM busybox` and a `CMD` with shell arithmetic `$((2+3))` are enough. The pipeline can be the same as in the demo.
+</Solution>
+
+<Solution>
+```dockerfile title="Dockerfile"
+FROM busybox
+CMD ["sh", "-c", "echo $((2+3))"]
+```
+
+- `sh -c` runs the string in a shell; `$((2+3))` is shell arithmetic,
+- in the form `CMD ["echo", "$((2+3))"]` the expression wouldn't be evaluated — without a shell, variables and arithmetic aren't expanded.
+
+The pipeline is the same as in the demo above. The `run` job prints `5`.
+
+The expression `sh -c 'echo $((2+3))'` was tested locally (it prints `5`); the image and pipeline weren't run (no Docker available).
+</Solution>

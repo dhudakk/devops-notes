@@ -1,0 +1,105 @@
+---
+title: Webhooks
+description: Webhooks — GitLab calls an external URL when something happens in the project (push, pipeline…). Notifications through the Pushsafer service, choosing events, testing a webhook, and running another project's pipeline with a webhook.
+kind: chapter
+day: 3
+sidebar:
+  order: 16
+  label: 16 · Webhooks
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- A **webhook** is the opposite direction to a trigger: when something **happens** in the project, GitLab calls an **external URL** (HTTP POST).
+- *Settings → **Webhooks** → Add new webhook*: a name, the **URL**, the **Trigger** events (push, tag, comment, job, pipeline…).
+- Uses: notifications (Slack, a phone), starting another system, or a **pipeline in another project**.
+- A webhook belongs to **one project** — other projects need their own.
+- It can be **tested** without a real event (the *Test* button on the webhook).
+</KeyPoints>
+
+## What for
+
+In the previous chapter the outside world called GitLab (a trigger). A webhook works the other way round: when something happens in the project — a push, a started pipeline, a comment — GitLab **calls an outside tool**. E.g. a notification service, an email system, or Slack, which pings your phone.
+
+The *Webhooks* slide shows webhook producers (Stripe, PayPal, GitLab, GitHub, Slack…), a relay that receives, transforms, and forwards them, and consumers (cloud, Kubernetes, notifications, your own applications).
+
+## Notifications through Pushsafer
+
+For the demo the instructor used the **[Pushsafer ↗](https://www.pushsafer.com/)** service. When a special URL is called (or an email sent to a special address), it sends a notification to a phone or a browser. After registering you get about 50 free calls.
+
+1. **Register** at pushsafer.com and log in.
+2. **A device:** *Dashboard → Register Guest-Devices*. At the top is *Web Push for* + your browser's name → *Subscribe to the Web Push Service*, and allow the browser's notifications. (On a phone, the Pushsafer app for Android/iOS.)
+3. **The key:** the dashboard shows **Your private key** — a secret; don't put it anywhere public.
+4. **GitLab:** project → *Settings → Webhooks → Add new webhook*:
+   - **Name:** e.g. `pushsafer`,
+   - **URL:** `https://www.pushsafer.com/gitlab?k=<PRIVATE_KEY>` (the format from Pushsafer's GitLab documentation),
+   - **Trigger:** the events that should call it — e.g. *Push events*,
+   - *Add webhook*.
+5. **Try it:** add a new file to the project (a push). The browser shows a *GitLab push hook* notification with details.
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/gitlab-cicd/webhook-triggers.webp" alt="The Trigger section of the webhook form in GitLab: Push events (A commit or branch is pushed) ticked for all branches, then unticked Tag push events, Comments, Confidential comments, Work item events, Confidential work item events, Merge request events, Job events, Pipeline events, Wiki page events, and Deployment events." width="1000" height="545" loading="lazy" />
+  <figcaption>The events that call the webhook. Recording 05:17:21.</figcaption>
+</figure>
+
+*Push events* can also be limited by branch — all branches, a wildcard pattern, or a regular expression. A saved webhook has a **Test** button — it simulates the chosen event without a real change.
+
+There are more similar services. You could write your own that receives a webhook and sends a notification, but why bother when a proven one exists.
+
+## Another project's pipeline through a webhook
+
+In *Settings → CI/CD → Pipeline trigger tokens*, the example calls include **Use webhook** — a URL you just put into another project's webhook:
+
+```text
+https://gitlab.com/api/v4/projects/<ID_B>/ref/main/trigger/pipeline?token=<TOKEN_B>
+```
+
+- `<ID_B>` — the ID of the project whose pipeline should run,
+- `main` — the branch in project B,
+- `<TOKEN_B>` — project B's trigger token.
+
+The same result as [a job with curl](/devops-notes/en/gitlab-cicd/triggre/#142--a-pipeline-from-another-project), but without a job — project A doesn't even need a `.gitlab-ci.yml`.
+
+## Test yourself
+
+<Question q="What's the difference between a webhook and a trigger token?">
+Trigger: the outside world calls GitLab and runs a pipeline. Webhook: GitLab calls an outside URL when something happens in the project.
+</Question>
+
+<Question q="Where in a project do you add a webhook?">
+*Settings → Webhooks → Add new webhook*.
+</Question>
+
+<Question q="How do you try a webhook without a real push?">
+With the *Test* button on the saved webhook — it simulates the chosen event.
+</Question>
+
+<Question q="Does a webhook apply to all projects?">
+No, it's set per project. Other projects need their own.
+</Question>
+
+<Question q="How do you run project B's pipeline on every push to project A without changing A's pipeline?">
+Create a trigger token in B. In A, add a webhook on *Push events* with the URL `…/projects/<ID_B>/ref/main/trigger/pipeline?token=<TOKEN_B>`.
+</Question>
+
+## Exercises
+
+### 16.1 · A webhook runs another project
+
+From the slides (Lab): in project (1), create a webhook that runs the pipeline of another project (2) on a push or commit.
+
+- add a trigger token in project 2,
+- the URL: `$CI_API_V4_URL/projects/<ID>/ref/main/trigger/pipeline?token=<TOKEN>`.
+
+<p class="practises">Practises: *Webhooks*, *Pipeline trigger tokens*.</p>
+
+<Solution>
+1. Project 2: *Settings → CI/CD → Pipeline trigger tokens → Add new token*. Below the token is the *Use webhook* example — copy the URL and fill in the token and branch (`main`/`master`). Project 2 needs a `.gitlab-ci.yml`.
+2. Project 1 (can be completely empty, with no pipeline): *Settings → Webhooks → Add new webhook* — the URL from step 1, *Trigger: Push events* → *Add webhook*.
+3. Add a file to project 1. Project 2's *Build → Pipelines* gains a pipeline started by the trigger.
+
+The token and the webhook are in different menus: the token in the target project's *CI/CD*, the webhook in the source project's *Webhooks*.
+</Solution>

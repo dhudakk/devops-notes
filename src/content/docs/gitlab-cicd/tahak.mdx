@@ -157,6 +157,87 @@ pages:                        # meno jobu musí byť pages
 
 </div>
 
+## Prostredia, služby, ladenie
+
+<div class="sheet-grid">
+
+```yaml title="environment" wrap
+deploy_prod:
+  stage: deploy
+  script: echo "deploy"
+  environment:
+    name: production          # Operate → Environments
+    url: https://example.com
+  when: manual
+  only: [main]
+deploy_review:
+  environment:
+    name: review/$CI_COMMIT_REF_NAME          # dynamické — každá vetva
+    url: https://$CI_ENVIRONMENT_SLUG.example.com
+  except: [main]
+```
+
+```yaml title="services (MySQL)" wrap
+variables:
+  MYSQL_DATABASE: "classicmodels"   # obraz mysql ju vytvorí
+  MYSQL_ROOT_PASSWORD: "heslo"
+  MYSQL_HOST: mysql                 # hostiteľ = meno služby
+test:
+  image: python:latest
+  services:
+    - name: mysql:5.7
+      alias: mysql
+  script:
+    - apt-get update && apt-get install -y default-mysql-client
+    - sleep 10                      # počkaj na štart služby
+    - echo "SHOW databases;" | mysql --skip-ssl -u root -p"$MYSQL_ROOT_PASSWORD" -h "$MYSQL_HOST"
+```
+
+```yaml title="Ladenie" wrap
+job:
+  variables:
+    CI_DEBUG_TRACE: "true"    # podrobný log — vypíše aj tajomstvá!
+# alebo New pipeline → premenná CI_DEBUG_TRACE = true
+# chýbajú premenné? Settings → CI/CD → Variables →
+#   Minimum role to use pipeline variables → Developer
+```
+
+</div>
+
+## API, register, webhooky
+
+<div class="sheet-grid">
+
+```bash title="Trigger cez API" wrap
+curl -X POST --fail \
+     -F token=<TOKEN> \
+     -F ref=main \
+     -F "variables[CI_DEBUG_TRACE]=true" \
+     https://gitlab.com/api/v4/projects/<ID>/trigger/pipeline | jq
+```
+
+```yaml title="Container Registry" wrap
+image: docker
+services:
+  - docker                    # Docker-in-Docker (daemon)
+before_script:
+  - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+build:
+  script:
+    - docker build -t $CI_REGISTRY_IMAGE .
+    - docker push $CI_REGISTRY_IMAGE
+run:
+  script:
+    - docker run $CI_REGISTRY_IMAGE
+```
+
+```text title="Webhook URL" wrap
+Pushsafer:     https://www.pushsafer.com/gitlab?k=<PRIVATE_KEY>
+iný projekt:   https://gitlab.com/api/v4/projects/<ID>/ref/main/trigger/pipeline?token=<TOKEN>
+```
+
+</div>
+
 ## GitLab Runner
 
 <div class="sheet-grid">
@@ -210,6 +291,11 @@ concurrent = 1                # koľko jobov naraz
 | adresa webu Pages | *Deploy → Pages* |
 | viditeľnosť Pages | *Settings → General → Visibility → Pages* |
 | e-maily o zlyhaní | profil → *Edit profile → Notifications* |
+| prostredia, Re-deploy | *Operate → Environments* |
+| premenné pri New pipeline | *Settings → CI/CD → Variables → Minimum role to use pipeline variables* |
+| trigger token | *Settings → CI/CD → Pipeline trigger tokens* |
+| register obrazov | *Deploy → Container registry* |
+| webhooky | *Settings → Webhooks → Add new webhook* |
 
 ## Pojmy
 
@@ -228,6 +314,11 @@ concurrent = 1                # koľko jobov naraz
 | schedule | plánované spúšťanie pipeline podľa cronu |
 | masked / protected | skryté v logu / iba na chránených vetvách a tagoch |
 | GitLab Pages | statický web z adresára `public` jobu `pages` |
+| environment | označenie, kam job nasadil (staging, production…) |
+| service | ďalší kontajner popri jobe (napr. databáza) |
+| trigger token | token na spustenie pipeline cez API |
+| Container Registry | súkromný register Docker obrazov projektu |
+| webhook | GitLab zavolá externú URL pri udalosti v projekte |
 
 ## Pasce na skúšku
 
@@ -261,3 +352,15 @@ concurrent = 1                # koľko jobov naraz
 | SSH v jobe bez `ssh-keyscan` | job zamrzne na otázke yes/no |
 | Pages z ľubovoľného adresára | adresár `public`, job `pages`, artefakt |
 | web na Pages po čase zmizne | ostane, kým ho nevypneš |
+| `environment` je iba názov bez efektu | GitLab eviduje nasadenia, *Re-deploy*, *Stop* |
+| job s `except: master` beží na master | nebeží — vytvor inú vetvu |
+| `pages` bez `stage` beží na konci | patrí do `test` — beží pred deploy jobmi |
+| `CI_DEBUG_TRACE` je bezpečný | vypíše do logu aj maskované premenné |
+| na službu sa pripojím zvonku | žije iba počas jobu, na internej sieti |
+| hostiteľ služby je `localhost` | meno služby (`mysql`) alebo `alias` |
+| hneď po štarte služby dotaz | `sleep` — služba potrebuje čas na štart |
+| `docker build` v jobe bez služby | potrebuje `services: - docker` (daemon) |
+| `docker run` súkromného obrazu bez loginu | najprv `docker login` |
+| `CMD ["echo", "$((2+3))"]` vypíše 5 | bez shellu sa nevyhodnotí — `sh -c` |
+| webhook = trigger | opačný smer: GitLab volá von |
+| webhook platí pre všetky projekty | iba pre projekt, kde je nastavený |
