@@ -41,6 +41,7 @@ src/
     en/python-basics/      ← English versions, same file names
   components/              ← KeyPoints, Question, Solution, course grid, chapter list…
   styles/custom.css        ← theme
+scripts/                   ← tools for making notes from lecture recordings (below)
 ```
 
 ## Adding a new course (e.g. Python Advanced)
@@ -77,6 +78,26 @@ For courses taught day by day, add `day: 1` (2, 3…) to a chapter's frontmatter
 ### Sub-sections inside a course (e.g. Mirekove múdrosti)
 
 A sub-folder inside a course folder becomes a nested sidebar group automatically — `python-advanced/mudrosti/` holds the instructor's tips. Give such pages `kind: wisdom` and a `sidebar.order` (91, 92…) to place the group after the chapters. Register the folder's display name in `sectionLabels` in `src/courses.ts`; otherwise the sidebar shows the raw folder name. To add a new tip, put a `## Heading` section on the matching page and end it with `<p class="wisdom-day">Deň N</p>`.
+
+### Notes from lecture recordings
+
+`scripts/` holds the tools for turning a lecture video into notes. Set them up once:
+
+```bash
+python3 -m venv scripts/.venv && scripts/.venv/bin/pip install -r scripts/requirements.txt
+```
+
+| Script | What it does |
+| --- | --- |
+| `soniox.py OUT_DIR part1.mp3 …` | transcribes audio with Soniox (key and terms from `~/transcribe/.env`, or `TRANSCRIBE_DIR`); deletes the uploaded file and transcription afterwards |
+| `join.py OUT_DIR OFFSET OVERLAP p1.json p2.json` | joins two transcript parts at a pause in the overlap and writes `transcript.txt` |
+| `scenes.py WORK_DIR` | finds stable screens among keyframes and draws contact sheets |
+| `grab.py VIDEO TIMES OUT_DIR prefix idx …` | full-resolution crop of the shared screen at chosen frames |
+| `checkyaml.py FILE.mdx …` | parses every YAML/TOML block in the pages |
+| `links.py COURSE` | checks links, anchors, and images in `dist/` |
+| `mobile.py COURSE [SLUG …]` | checks for horizontal overflow at 360–1280 px (needs `npx astro preview --port 4329`) |
+
+The crop boxes in `scenes.py` and `grab.py` are measured for one Webex layout — check them for each new course.
 
 ### Keep secrets out
 
