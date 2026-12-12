@@ -79,8 +79,8 @@ export const courses: Course[] = [
     status: 'active',
     label: { sk: 'Helm', en: 'Helm' },
     summary: {
-      sk: 'Balíčkovací systém pre Kubernetes: charty, releasy, repozitáre a Artifact Hub, inštalácia, upgrade a rollback a vlastné hodnoty cez --set a values.yaml.',
-      en: 'The package manager for Kubernetes: charts, releases, repositories and Artifact Hub, install, upgrade and rollback, and custom values with --set and values.yaml.',
+      sk: 'Balíčkovací systém pre Kubernetes: charty, releasy, repozitáre a Artifact Hub, inštalácia, upgrade a rollback, vlastné hodnoty, tvorba chartov so šablónami, závislosti, vlastný repozitár a pluginy.',
+      en: 'The package manager for Kubernetes: charts, releases, repositories and Artifact Hub, install, upgrade and rollback, custom values, building charts with templates, dependencies, your own repository, and plugins.',
     },
   },
   {

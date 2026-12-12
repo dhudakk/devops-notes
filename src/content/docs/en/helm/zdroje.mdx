@@ -13,7 +13,9 @@ The shared document contains the lab machines' password, their IP addresses with
 :::
 
 :::caution[What was and wasn't run]
-No Kubernetes cluster was available while writing the notes. Tested locally with Helm 4.3.3 (the course used 4.3.1): `helm repo add/list/update/remove`, `helm search hub/repo` including `--versions`, `helm pull`, `tar tvf`, `helm show`, the chart versions from the upgrade scenario (22.0.7 → 1.29.1, 22.0.10/22.0.11 → 1.29.2, 22.2.3 → 1.29.3), the precedence of `--set` and `-f`, and the solutions to both labs with `helm template`; the install output with `helm install --dry-run=client`. Installing into a cluster, `upgrade`, `rollback`, `uninstall`, `kubectl`, and k9s weren't run — their output is transcribed from the recording. Chart counts and latest versions are from the time of the course; they were higher when checked in December 2026.
+No Kubernetes cluster was available while writing the notes. Tested locally with Helm 4.3.3 (the course used 4.3.1). **Day 1:** `helm repo add/list/update/remove`, `helm search hub/repo` including `--versions`, `helm pull`, `tar tvf`, `helm show`, the chart versions from the upgrade scenario (22.0.7 → 1.29.1, 22.0.10/22.0.11 → 1.29.2, 22.2.3 → 1.29.3), the precedence of `--set` and `-f`, and the solutions to both labs with `helm template`; the install output with `helm install --dry-run=client`. Installing into a cluster, `upgrade`, `rollback`, `uninstall`, `kubectl`, and k9s weren't run — their output is transcribed from the recording. Chart counts and latest versions are from the time of the course; they were higher when checked in December 2026.
+
+**Day 2:** `helm create` and the skeleton's structure, `helm lint` including both errors, `helm package`, `helm template` with `--show-only`, `--set`, and a release name, the conditional Ingress, the Rambo chart in every step (including `quote`/`default`), starters with an absolute path and `<CHARTNAME>`, the umbrella chart with values for subcharts, the WordPress 34.2.6 + Adminer 1.1.1 dependencies (`helm dependency list/update`, `Chart.lock`, `package --dependency-update`), `helm repo index`, and the Headlamp chart with the lab's values (`helm template`, `install --dry-run=client`). Not run: installs into a cluster, `helm test`, serving the repository with `http.server` (a local server wasn't reachable in the environment), the helm diff and Helm Dashboard plugins, and the Headlamp UI — their output is from the recording.
 :::
 
 ## Materials
@@ -21,10 +23,12 @@ No Kubernetes cluster was available while writing the notes. Tested locally with
 | Material | Contents |
 | --- | --- |
 | day 1 recording (6 h; material 00:13–02:48, then labs) | audio transcript (Soniox), screenshots |
-| [Helm 101: Day 1 (PDF) ↗](http://mirek.s.cnl.sk/download/helm.101-day.1.pdf) | the *Helm (Distilled)* slides — the server didn't respond while the notes were written, so the slides are transcribed from the recording |
-| the course's shared document (*Helm 101* tab) | the krakazyabra repository, the assignment and solution of *Lab #1: Nginx Mods*, the assignment of *Lab #2: WordPress* |
+| day 2 recordings (morning 3 h 42 min, afternoon 1 h 11 min) | audio transcript (Soniox), screenshots |
+| [Helm 101: Day 1 (PDF) ↗](http://mirek.s.cnl.sk/download/helm.101-day.1.pdf), [Day 2 (PDF) ↗](http://mirek.s.cnl.sk/download/helm.101-day.2.pdf) | the *Helm (Distilled)* slides — the server didn't respond while the notes were written, so the slides are transcribed from the recording |
+| the course's shared document (*Helm 101* tab) | the krakazyabra repository, the assignment and solution of *Lab #1: Nginx Mods*, the assignment of *Lab #2: WordPress*; day 2: *Lab: Installing Headlamp* with values and solution, the WordPress + Adminer dependencies, the Helm Dashboard link |
 | [helm.sh ↗](https://helm.sh/), [Artifact Hub ↗](https://artifacthub.io/) | sites the lecturer showed |
 | [bitnami/nginx ↗](https://artifacthub.io/packages/helm/bitnami/nginx), [bitnami/wordpress ↗](https://artifacthub.io/packages/helm/bitnami/wordpress) | charts from the demos and labs |
+| [Headlamp ↗](https://headlamp.dev/), [helm-diff ↗](https://github.com/databus23/helm-diff), [Helm Dashboard ↗](https://github.com/komodorio/helm-dashboard), [Awesome Helm ↗](https://github.com/cdwv/awesome-helm) | day 2 tools |
 
 ## Which chapter came from what
 
@@ -36,9 +40,14 @@ No Kubernetes cluster was available while writing the notes. Tested locally with
 | [04 · Installing and Releases](/devops-notes/en/helm/instalacia/) | day 1 — recording 01:58–02:10 (`install`, NOTES, `status`, `list`, `kubectl get all`, NodePort, `get manifest`, `uninstall`) |
 | [05 · Upgrade and Rollback](/devops-notes/en/helm/upgrade-a-rollback/) | day 1 — recording 02:19–02:34 (`--version`, the name error, `upgrade`, revisions, `history`, `rollback`), 02:42 (k9s `:helm`) |
 | [06 · Custom Values](/devops-notes/en/helm/hodnoty/) | day 1 — recording 02:34–02:48 (`show values`, `--set`, `-f`, precedence, deployment manager, templates as f-strings), 03:59–04:17 (Lab #1), 04:21–05:57 (Lab #2 and the MariaDB problem); the environments slide; assignments and the Lab #1 solution from the shared document |
-| [Mirek's wisdoms](/devops-notes/en/helm/mudrosti/postrehy/) | day 1 transcript |
+| [07 · Headlamp with Helm](/devops-notes/en/helm/headlamp/) | day 2 — morning recording 00:17–00:24 (assignment), 00:49–00:57 (questions on versions and manual changes), 01:00–01:17 (solution, `--reuse-values`, catalog); assignment and values from the shared document |
+| [08 · Your Own Chart](/devops-notes/en/helm/vlastny-chart/) | day 2 — morning recording 01:43–02:25 (`helm create`, `Chart.yaml`, tests, `.helmignore`, `package`, `template`, `lint`) |
+| [09 · Templates](/devops-notes/en/helm/sablony/) | day 2 — morning recording 02:25–03:11 (Rambo, `.Values`, `.Release.Name`, `.Chart.Name`, functions and pipelines, `rambo-de`); slides *How Templating Works*, *Template Functions and Pipelines* |
+| [10 · Starters and Dependencies](/devops-notes/en/helm/zavislosti/) | day 2 — afternoon recording 00:06–00:46 (starters, umbrella charts, `dependencies`, `helm dependency`); slides *Helm Chart Dependencies*, *Umbrella Charts*, *Chart.yaml dependencies*; dependencies from the shared document |
+| [11 · Repository and Plugins](/devops-notes/en/helm/repozitar-a-pluginy/) | day 2 — afternoon recording 00:47–01:09 (`index.yaml`, `helm repo index`, `http.server`, helm diff, Helm Dashboard, Awesome Helm); slides *Helm Plugins*, *Helm Dashboard* |
+| [Mirek's wisdoms](/devops-notes/en/helm/mudrosti/postrehy/) | transcripts of both days |
 
-Screenshots from the slides are marked "from the slides" with the time in the recording.
+Screenshots from the slides are marked "from the slides" with the time in the recording. The Headlamp and Helm Dashboard screenshots are from the lecturer's browser, cropped to the application only.
 
 ## Corrections
 
@@ -47,4 +56,11 @@ Screenshots from the slides are marked "from the slides" with the time in the re
 - **Helm and `kubectl apply`** — the lecturer (deliberately simplifying, "to exaggerate") said Helm runs `kubectl apply` over the manifests behind the scenes. Helm neither needs nor calls `kubectl`; it sends the manifests straight to the Kubernetes API (over HTTPS).
 - **Bitnami and Broadcom** — it was said that "Bitnami first bought VMware". The other way round: VMware bought Bitnami (2019), and in 2023 Broadcom bought VMware.
 - **121 vs. 144 Bitnami charts** — the lecturer couldn't explain the difference between the count on Artifact Hub and the output of `helm search repo`. The repository also holds deprecated (`DEPRECATED`) charts, which the hub doesn't show.
-- **An older chart and the broken MariaDB image** — going back to an older WordPress chart didn't help because Bitnami charts use images tagged `latest`. The image can be changed with `mariadb.image.tag`.
+- **Why the WordPress lab failed** — in the course it looked like a broken MariaDB image. On day 2 the lecturer explained that the cause was AppArmor on the lab machines running Ubuntu 26.04 (a container wasn't allowed to signal itself). Going back to an older chart wouldn't have helped even with a broken image, because Bitnami charts use images tagged `latest`.
+
+**Day 2**
+
+- **Who created Helm** — it was said that Helm "was started by Microsoft" (supposedly why `.Values` has a capital V). Helm was created in 2015 at Deis, which Microsoft bought only in 2017; Helm 2 came from merging with a Google team. Today it's a CNCF project. The capitals in `.Values`, `.Release`, `.Chart` are a Go convention (exported fields).
+- **`quote` on a port** — the lecturer showed `{{ .Values.service.port | default 80 | quote }}`. The result `"80"` is a string, which the Kubernetes API rejects for a port; `quote` is for strings ([Templates](/devops-notes/en/helm/sablony/#functions-and-pipelines)).
+- **The Headlamp assignment** — the shared document says "you'll open *Portainer* at the address…"; it means Headlamp (the lecturer originally had the lab prepared for Portainer). The solution in the document uses `kubectl expose … --targetPort 4466`; the `kubectl` flag is `--target-port`.
+- **`-n` without `--create-namespace`** — the assignment's command `helm install headlamp headlamp/headlamp --namespace headlamp …` fails if the namespace doesn't exist; add `--create-namespace` or create it beforehand.

@@ -1,0 +1,329 @@
+---
+title: Vlastný repozitár a pluginy
+description: Repozitár chartov ako index.yaml na webovom serveri, helm repo index, sprístupnenie cez python -m http.server, pridanie vlastného repozitára, pluginy helm diff a Helm Dashboard a zoznam Awesome Helm.
+kind: chapter
+day: 2
+sidebar:
+  order: 11
+  label: 11 · Repozitár a pluginy
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **Repozitár chartov** = webové miesto so súborom **`index.yaml`** (katalóg — v podstate spojené `Chart.yaml` všetkých chartov) a archívmi `.tgz`.
+- `helm repo index charts/` vygeneruje `index.yaml` pre priečinok s balíkmi. Sprístupniť ho stačí aj cez `python3 -m http.server 9000`.
+- Používateľ: `helm repo add mirek http://<adresa>:9000` → `helm repo update` → `helm install umbrella mirek/umbrella`.
+- **Pluginy**: `helm plugin install <URL>`, `list`, `uninstall`. V Helme 4 nepodpísaný plugin treba inštalovať s `--verify=false`.
+- **helm diff** ukáže zmeny pred upgradom (`helm diff upgrade …`) aj medzi revíziami (`helm diff revision www 1 2`). **Helm Dashboard** je webové rozhranie pre releasy.
+</KeyPoints>
+
+## Čo je repozitár
+
+Repozitár Bitnami je na `https://charts.bitnami.com/bitnami`. Keď tú adresu otvoríš v prehliadači, dostaneš *access denied* — nič tam nie je. Dôležitý je súbor:
+
+```text
+https://charts.bitnami.com/bitnami/index.yaml
+```
+
+```yaml
+apiVersion: v1
+entries:
+  airflow:
+    - annotations:
+        # …
+      apiVersion: v2
+      appVersion: 3.0.5
+      dependencies:
+        - condition: redis.enabled
+          name: redis
+          # …
+      description: Apache Airflow is a tool to express and execute workflows …
+      name: airflow
+      urls:
+        - # …
+      version: …
+  # …
+```
+
+Pod `entries` je každý chart a pod ním zoznam jeho verzií. Každá položka je v podstate obsah **`Chart.yaml`** tej verzie (meno, verzie, popis, závislosti…) plus adresa archívu (`urls`) a odtlačok (`digest`). Toto si Helm stiahne pri `helm repo add` a `helm repo update` — a z toho vie, čo v repozitári je.
+
+Vytvoriť repozitár teda znamená **vytvoriť `index.yaml`** a dať ho s balíkmi na web. Index vyrobí Helm sám.
+
+## helm repo index
+
+Všetky balíky do jedného priečinka:
+
+```bash
+mkdir charts
+mv *.tgz charts/
+ls charts/
+# hello-world-0.1.0.tgz  rambo-2026.11.1.tgz  umbrella-0.1.0.tgz  wordpress-deps-0.1.0.tgz
+
+helm repo index charts/
+ls charts/
+# hello-world-0.1.0.tgz  index.yaml  rambo-2026.11.1.tgz  umbrella-0.1.0.tgz  wordpress-deps-0.1.0.tgz
+```
+
+`helm repo index` — *generate an index file given a directory containing packaged charts*:
+
+```yaml title="charts/index.yaml"
+apiVersion: v1
+entries:
+  hello-world:
+  - apiVersion: v2
+    appVersion: 1.16.0
+    created: "2026-11-05T13:36:32…"
+    description: A Helm chart for Kubernetes
+    digest: f9c96978b7…
+    name: hello-world
+    type: application
+    urls:
+    - hello-world-0.1.0.tgz
+    version: 0.1.0
+  rambo:
+  - # …
+    description: First Blood Chart
+    name: rambo
+    urls:
+    - rambo-2026.11.1.tgz
+    version: 2026.11.1
+  # …
+  wordpress-deps:
+  - # …
+    dependencies:
+    - name: wordpress
+      repository: https://charts.bitnami.com/bitnami
+      version: 34.2.6
+    - name: adminer
+      repository: https://startechnica.github.io/apps
+      version: 1.1.1
+# …
+generated: "2026-11-05T13:36:32…"
+```
+
+Pri `wordpress-deps` vidno aj závislosti. Keď pridáš nový balík, spusti `helm repo index` znova.
+
+## Na web
+
+Akýkoľvek webový server. Najrýchlejšie Python:
+
+```bash
+cd charts
+python3 -m http.server 9000
+```
+
+Modul `http.server` obsluhuje aktuálny priečinok na porte 9000. Lektorovi bol port 8080 obsadený (bežal na ňom Headlamp), preto 9000. Bez `index.html` server ukáže zoznam súborov (*Directory listing for /*) — `index.yaml` a balíky sú dostupné.
+
+Ak nechceš ukazovať zoznam súborov, daj do priečinka `index.html` (napr. s návodom na pridanie repozitára). Helm ho ignoruje, číta iba `index.yaml`:
+
+```html
+<h1>Kubernetes Helm charts by mirek</h1>
+```
+
+### Použitie
+
+Ako ktokoľvek iný:
+
+```bash
+helm repo add mirek http://localhost:9000      # Helm si sám doplní /index.yaml
+helm repo list
+helm repo update
+# ...Successfully got an update from the "mirek" chart repository
+helm search repo mirek/
+# mirek/hello-world      0.1.0       1.16.0  A Helm chart for Kubernetes
+# mirek/rambo            2026.11.1   1.16.0  First Blood Chart
+# mirek/umbrella         0.1.0       1.16.0  A Helm chart for Kubernetes
+# mirek/wordpress-deps   0.1.0       1.16.0  A Helm chart for Kubernetes
+
+helm install umbrella mirek/umbrella
+kubectl get all          # frontend, backend, database
+```
+
+(`mirek/rambo` lektorovi nešiel — v jeho starej verzii chartu bol ešte natvrdo NodePort, ktorý už bol obsadený.)
+
+Taký repozitár môžeš zaregistrovať na Artifact Hube a odvtedy ho nájde ktokoľvek na svete. Vidno aj to, že `helm repo add` je iba **alias**: Helm si pamätá meno a adresu, z ktorej ťahá `index.yaml`.
+
+## Pluginy
+
+Ako `kubectl` rozširuje **Krew**, Helm má **pluginy**. Zoznam je na stránke [Helm Plugins ↗](https://helm.sh/docs/community/related/); na GitHube ich nájdeš podľa tagu `helm-plugin`. Je ich veľa — otázka je, ktoré sa oplatí používať.
+
+```bash
+helm plugin list                          # nainštalované pluginy
+helm plugin install <URL alebo cesta>
+helm plugin uninstall <meno>
+```
+
+### helm diff
+
+Populárny plugin, ktorý ukáže **rozdiel** medzi tým, čo beží, a tým, čo by spravil upgrade — alebo medzi dvoma revíziami. Hodí sa napr. pri Bitnami, ktoré vie za deň vydať dve verzie chartu, a zmena je na jednom riadku.
+
+```bash
+helm plugin install https://github.com/databus23/helm-diff
+# Error: plugin source does not support verification. Use --verify=false to skip verification
+
+helm plugin install https://github.com/databus23/helm-diff --verify=false
+helm plugin list
+# NAME  VERSION  TYPE        APIVERSION  PROVENANCE  SOURCE
+# diff  3.15.15  cli/v1      legacy      unknown     unknown
+```
+
+Helm 4 predvolene overuje podpis pluginu; plugin inštalovaný z Git repozitára podpis nemá, preto `--verify=false` (*NOT recommended* — inštaluj iba pluginy, ktorým veríš). Pribudne príkaz `helm diff`:
+
+```bash
+helm install www bitnami/nginx --version 13.0.0
+
+# čo by zmenil upgrade na 14.0.0 — nič sa neinštaluje:
+helm diff upgrade www bitnami/nginx --version 14.0.0
+```
+
+```diff
+default, www-nginx, Service (v1) has changed:
+  # Source: nginx/templates/svc.yaml
+  apiVersion: v1
+  kind: Service
+  metadata:
+    name: www-nginx
+    namespace: "default"
+    labels:
+      app.kubernetes.io/name: nginx
+-     helm.sh/chart: nginx-13.0.0
++     helm.sh/chart: nginx-14.0.0
+      app.kubernetes.io/instance: www
+      app.kubernetes.io/managed-by: Helm
+  spec:
+    type: LoadBalancer
+…
+```
+
+Riadky s `-` zmiznú, s `+` pribudnú. Medzi verziami 13 a 14 sa tu menili hlavne štítky a pár drobností.
+
+Po skutočnom upgrade sa dajú porovnať aj **revízie** releasu:
+
+```bash
+helm upgrade www bitnami/nginx --version 14.0.0
+helm diff revision www 1 2
+```
+
+Odinštalovanie:
+
+```bash
+helm plugin uninstall diff
+# Uninstalled plugin: diff
+```
+
+### Helm Dashboard
+
+Headlamp vie Helm charty spravovať, ale samostatné webové rozhranie pre Helm je **Helm Dashboard** ([komodorio/helm-dashboard ↗](https://github.com/komodorio/helm-dashboard)). Inštaluje sa tiež ako plugin:
+
+```bash
+helm plugin install https://github.com/komodorio/helm-dashboard.git --verify=false
+helm dashboard --help
+helm dashboard --port 8000 --bind 0.0.0.0
+```
+
+Predvolene beží na porte 8080 a iba pre localhost. `--port 8000` lebo 8080 mal obsadený Headlamp, `--bind 0.0.0.0` aby sa dalo pripojiť z inej adresy (bezpečnostný kompromis — pripojiť sa potom môže ktokoľvek).
+
+<figure>
+  <img src="/devops-notes/images/helm/helm-dashboard.webp" alt="Helm Dashboard v prehliadači: záložky Installed, Repository a Help. Vľavo Clusters (default) a Namespaces (default, headlamp, kube-system). Vpravo Installed Charts (4): rampo — FAILED, chart rambo-2026.11.1, First Blood Chart; umbrella — DEPLOYED, umbrella-0.1.0; wordpress — DEPLOYED, wordpress-deps-0.1.0; pri každom revízia #1, menný priestor default a vek." width="1722" height="970" loading="lazy" />
+  <figcaption>Helm Dashboard — releasy zo dňa, aj neúspešný. Záznam 01:06:30 (popoludnie).</figcaption>
+</figure>
+
+Pri každom releasi vidno stav, chart, revíziu, menný priestor a po rozkliknutí podrobnosti. Záložka *Repository* ukazuje pridané repozitáre.
+
+### Awesome Helm
+
+[Awesome Helm ↗](https://github.com/cdwv/awesome-helm) — *a collaborative list of awesome Helm resources*: návody, repozitáre a huby okrem Artifact Hubu, repozitáre aplikácií, pluginy, nástroje, testovanie… Podobný zoznam lektor ukazoval aj pri Pythone či Dockeri.
+
+## Otestuj sa
+
+<Question q="Čo musí byť na webe, aby to bol Helm repozitár?">
+Súbor `index.yaml` (katalóg chartov a ich verzií) a archívy `.tgz`, na ktoré odkazuje. Vyrobí ho `helm repo index <priečinok>`.
+</Question>
+
+<Question q="Čo je v `index.yaml`?">
+Pod `entries` každý chart a zoznam jeho verzií. Každá verzia = údaje z `Chart.yaml` (meno, verzie, popis, závislosti) + `urls` archívu a `digest`.
+</Question>
+
+<Question q="Pridal si do priečinka nový balík. Čo treba spraviť, aby ho používatelia videli?">
+Znova `helm repo index` (aktualizuje `index.yaml`). Používatelia potom `helm repo update`.
+</Question>
+
+<Question q="Prečo pri `helm plugin install https://github.com/databus23/helm-diff` treba `--verify=false`?">
+Helm 4 predvolene overuje podpis pluginu a plugin z Git repozitára podpis nemá. `--verify=false` overenie preskočí — iba pre pluginy, ktorým veríš.
+</Question>
+
+<Question q="Na čo je `helm diff upgrade`?">
+Ukáže, čo by sa v klastri zmenilo, keby si spravil daný `helm upgrade` — bez inštalácie. `helm diff revision` porovná dve revízie releasu.
+</Question>
+
+<Question q="Čo robí `--bind 0.0.0.0` pri `helm dashboard`?">
+Dashboard počúva na všetkých adresách, nielen na localhoste — pripojíš sa z iného počítača. Zároveň sa pripojiť môže ktokoľvek, kto na port dosiahne.
+</Question>
+
+## Cvičenia
+
+### 11.1 · Vlastný repozitár
+
+Zabaľ dva svoje charty, vyrob z nich repozitár, sprístupni ho na porte 9000 a pridaj si ho pod menom `moje`. Nainštaluj z neho chart.
+
+<p class="practises">Precvičíš: `helm package`, `helm repo index`, `python3 -m http.server`, `helm repo add`.</p>
+
+<Solution>
+
+```bash
+helm package hello-world
+helm package umbrella
+mkdir -p charts && mv *.tgz charts/
+helm repo index charts/
+cd charts && python3 -m http.server 9000 &      # alebo v druhom termináli
+cd ..
+helm repo add moje http://localhost:9000
+helm repo update
+helm search repo moje/
+helm install u moje/umbrella
+```
+
+Na laboratórnom stroji musí byť port otvorený, ak sa má repozitár dať pridať aj z iného počítača.
+
+</Solution>
+
+### 11.2 · Nová verzia v repozitári
+
+Zvýš verziu chartu `hello-world` na 0.2.0, zabaľ ho, pridaj do repozitára a sprav upgrade releasu z repozitára. Čo musí spraviť správca repozitára a čo používateľ?
+
+<Solution>
+
+```bash
+sed -i 's/^version: 0.1.0/version: 0.2.0/' hello-world/Chart.yaml
+helm package hello-world -d charts/       # -d = cieľový priečinok
+helm repo index charts/                   # správca: aktualizuje index.yaml
+helm repo update                          # používateľ: stiahne nový katalóg
+helm search repo moje/hello-world --versions
+# moje/hello-world  0.2.0 …
+# moje/hello-world  0.1.0 …
+helm upgrade hello moje/hello-world
+```
+
+Bez `helm repo index` index o novom balíku nevie; bez `helm repo update` o ňom nevie lokálny katalóg používateľa.
+
+</Solution>
+
+### 11.3 · Rozdiel pred upgradom
+
+S pluginom `diff` zisti, čo by zmenil upgrade releasu `www` z `bitnami/nginx` 13.0.0 na 14.0.0, potom upgrade sprav a porovnaj revízie. Nakoniec plugin odinštaluj.
+
+<Solution>
+
+```bash
+helm plugin install https://github.com/databus23/helm-diff --verify=false
+helm install www bitnami/nginx --version 13.0.0
+helm diff upgrade www bitnami/nginx --version 14.0.0
+helm upgrade www bitnami/nginx --version 14.0.0
+helm diff revision www 1 2
+helm plugin uninstall diff
+```
+
+</Solution>

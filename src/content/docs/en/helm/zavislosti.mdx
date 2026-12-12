@@ -1,0 +1,338 @@
+---
+title: Starters and Dependencies
+description: Your own chart skeleton with helm create --starter, umbrella charts with subcharts in the charts folder, values for subcharts, dependencies in Chart.yaml (WordPress + Adminer), helm dependency list and update, Chart.lock, and helm package --dependency-update.
+kind: chapter
+day: 2
+sidebar:
+  order: 10
+  label: 10 · Starters and Dependencies
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- A **starter** is your own skeleton: `helm create hello-ng --starter /path/to/starter`. Without a path Helm looks in `~/.local/share/helm/starters/`.
+- Chart dependencies in three ways: **subcharts** in the `charts/` folder (*umbrella chart*), a **`dependencies` list in `Chart.yaml`**, or both.
+- Values for a subchart go under its name: `--set frontend.replicaCount=3`, in values `frontend:` → `replicaCount: 3`.
+- `dependencies` = `name`, `version`, `repository` (also `file://../path`). `helm dependency list` shows the status, **`helm dependency update`** downloads them into `charts/` and writes **`Chart.lock`**.
+- `helm package` fails without downloaded dependencies; `helm package --dependency-update` fetches them itself.
+</KeyPoints>
+
+## Starters
+
+Where does `helm create` get its skeleton? It's built in. But a company would like every new chart to look the same — the same README structure, the same templates following your rules. That's what a **starter** is: a folder with a chart that new charts are copied from.
+
+The lecturer made a starter from the usual skeleton and "signed" every YAML file in it with a first line:
+
+```bash
+helm create starter
+cd starter
+find . -name "*yaml" -exec sed -i '1i# Created by mirek (c) 2026\n' {} \;
+head -n 5 templates/deployment.yaml
+# # Created by mirek (c) 2026
+#
+# apiVersion: apps/v1
+# kind: Deployment
+# metadata:
+cd ..
+```
+
+`find` finds every `*yaml` and runs `sed` on each, which inserts the text before the first line (`1i`), in place (`-i`). `{} \;` is the placeholder for the file name and the end of the `-exec` command.
+
+A new chart from the starter:
+
+```bash
+helm create hello-ng --starter starter
+# Error: could not load /home/ubuntu/.local/share/helm/starters/starter: … no such file or directory
+```
+
+Given a **name**, Helm looks for the starter in the starters folder (`~/.local/share/helm/starters/`, more precisely `$HELM_DATA_HOME/starters`). Give your own folder as an **absolute path**:
+
+```bash
+helm create hello-ng --starter "$(pwd)/starter"
+head -n 2 hello-ng/templates/service.yaml
+# # Created by mirek (c) 2026
+```
+
+You can keep the starter in Git and sync it now and then — that way everyone in the company has the same base.
+
+:::tip[`<CHARTNAME>` in a starter]
+Outside the course: if you write `<CHARTNAME>` in a starter's templates or values, `helm create` replaces it with the new chart's name (checked with Helm 4.3.3; not in the README). Helper templates like `starter.fullname` work without it too — object names are built from `.Chart.Name`.
+:::
+
+## Three kinds of dependencies
+
+A chart can depend on other charts — WordPress needs a MariaDB database. In Linux it's the LibreOffice meta package, which has almost nothing itself, only dependencies on Writer, Calc…
+
+From the *Helm Chart Dependencies* slide:
+
+1. **as part of the current chart** — in the `charts/` folder; so-called **umbrella charts** (subcharts),
+2. **as a reference to other (existing) charts** — in `Chart.yaml`,
+3. **a combination of both**.
+
+## An umbrella chart
+
+A naive three-tier app — frontend, backend, database. The main chart will be just an "umbrella" with no templates of its own:
+
+```bash
+helm create umbrella
+cd umbrella
+rm -rf templates/* values.yaml      # Chart.yaml, an empty templates/, and charts/ remain
+cd charts
+helm create frontend
+helm create backend
+helm create database
+cd ../..
+```
+
+Each subchart is a **normal chart** with the full structure. Installing the whole:
+
+```bash
+helm install umbrella ./umbrella
+kubectl get all
+# deployment.apps/umbrella-backend    1/1
+# deployment.apps/umbrella-database   1/1
+# deployment.apps/umbrella-frontend   1/1
+# service/umbrella-backend, umbrella-database, umbrella-frontend …
+```
+
+All three run (each with the skeleton's Nginx for now — the content doesn't matter here). The package:
+
+```bash
+helm package umbrella        # umbrella-0.1.0.tgz
+```
+
+The archive has no `templates/` content, but a `charts/` folder with all three subcharts in their folders.
+
+### Values for subcharts
+
+We want three frontend replicas:
+
+```bash
+helm upgrade umbrella ./umbrella --set replicaCount=3
+```
+
+Nothing happens — a top-level `replicaCount` belongs to the main chart, not the subcharts. A value for a subchart goes **under its name**:
+
+```bash
+helm upgrade umbrella ./umbrella --set frontend.replicaCount=3
+```
+
+In a file it's nested YAML — under the subchart's name you put the whole content of its values:
+
+```yaml title="umbrella-values.yaml"
+frontend:
+  replicaCount: 2
+backend:
+  replicaCount: 3
+```
+
+```bash
+helm upgrade umbrella ./umbrella -f umbrella-values.yaml
+kubectl get pods        # 2 × frontend, 3 × backend, 1 × database
+```
+
+That's how we set MariaDB in the WordPress chart on day 1 (`mariadb.auth…`).
+
+## Dependencies in Chart.yaml
+
+The second way: the chart **doesn't** carry its dependencies, it just lists them in `Chart.yaml` under the `dependencies` key. From the slide:
+
+```yaml
+# Chart.yaml
+dependencies:
+  - name: nginx
+    version: "1.2.3"
+    repository: "https://repo.com/charts"
+
+    # path to local dependency chart
+    repository: "file://../path/to/nginx"
+```
+
+Each item has a **name**, a **version**, and a **repository** — an address as in `helm repo add`, or `file://` with a path to a chart on disk.
+
+The lecturer repackaged WordPress from Bitnami and added Adminer to it:
+
+```bash
+helm create wordpress-deps
+cd wordpress-deps
+rm -rf templates/* values.yaml charts
+```
+
+```yaml title="Chart.yaml"
+apiVersion: v2
+name: wordpress-deps
+description: A Helm chart for Kubernetes
+type: application
+version: 0.1.0
+appVersion: "1.16.0"
+
+dependencies:
+  - name: wordpress
+    version: 34.2.6
+    repository: https://charts.bitnami.com/bitnami
+
+  - name: adminer
+    repository: https://startechnica.github.io/apps
+    version: 1.1.1
+```
+
+Find the WordPress chart version on Artifact Hub or with `helm search repo bitnami/wordpress --versions`. For Adminer the search was for a chart that works: the first one (`ectobit`) had an invalid repository address (*404 Not Found* on `index.yaml`), the second was only in an OCI registry and the download failed. The one from `startechnica` worked — Artifact Hub shows the repository address in the **Install** window.
+
+### helm dependency
+
+```bash
+helm dependency list
+# NAME       VERSION  REPOSITORY                           STATUS
+# wordpress  34.2.6   https://charts.bitnami.com/bitnami   missing
+# adminer    1.1.1    https://startechnica.github.io/apps  missing
+```
+
+`missing` — they're not in `charts/` yet. This downloads them:
+
+```bash
+helm dependency update
+# Saving 2 charts
+# Downloading wordpress from repo https://charts.bitnami.com/bitnami
+# Pulled: registry-1.docker.io/bitnamicharts/wordpress:34.2.6
+# Downloading adminer from repo https://startechnica.github.io/apps
+# Deleting outdated charts
+
+helm dependency list            # STATUS: ok
+ls charts/
+# adminer-1.1.1.tgz  wordpress-34.2.6.tgz
+```
+
+| Command | What it does |
+| --- | --- |
+| `helm dependency list` | dependencies from `Chart.yaml` and their status |
+| `helm dependency update` | downloads dependencies per `Chart.yaml` into `charts/` and writes `Chart.lock` |
+| `helm dependency build` | downloads exactly the versions recorded in `Chart.lock` |
+
+**`Chart.lock`** records which versions were actually downloaded (with a digest) — like lock files in other package managers.
+
+Installing:
+
+```bash
+helm install wordpress .
+kubectl get all
+# deployment.apps/wordpress-wordpress   (WordPress)
+# statefulset.apps/wordpress-mariadb    (MariaDB — WordPress's dependency)
+# deployment.apps/wordpress-adminer     (Adminer)
+```
+
+Everything got installed: WordPress, its MariaDB, and Adminer.
+
+### A package with dependencies
+
+Delete `charts/` and `Chart.lock` and try to package:
+
+```bash
+helm package wordpress-deps
+# Error: found in Chart.yaml, but missing in charts/ directory: wordpress, adminer
+
+helm package wordpress-deps --dependency-update      # downloads the dependencies and packages
+```
+
+In the `charts/` folder the dependencies are `.tgz` files, but in the resulting package they're **unpacked** into `charts/wordpress/` and `charts/adminer/`. Why pack something that's already packed — a nested archive would only be bigger.
+
+So the result is the same as with an umbrella chart. The difference is where the subcharts come from: either you put (or create) them in `charts/` yourself, or you list them in `Chart.yaml` and Helm downloads them. Or both.
+
+## Test yourself
+
+<Question q="Why didn't `helm create hello-ng --starter starter` find the starter in the current folder?">
+A name without a path is looked up in the starters folder (`~/.local/share/helm/starters/`). Your own folder needs an absolute path, e.g. `--starter "$(pwd)/starter"`.
+</Question>
+
+<Question q="What are the three ways a chart can depend on other charts?">
+Subcharts directly in the `charts/` folder (an umbrella chart), a `dependencies` list in `Chart.yaml`, or a combination of both.
+</Question>
+
+<Question q="Why didn't `--set replicaCount=3` on the umbrella chart change the number of frontend pods?">
+A top-level value belongs to the main chart. For a subchart it goes under its name: `--set frontend.replicaCount=3`.
+</Question>
+
+<Question q="What does `missing` in `helm dependency list` mean, and how do you fix it?">
+The dependency is in `Chart.yaml` but not downloaded into `charts/`. `helm dependency update` downloads it (or `helm package --dependency-update`).
+</Question>
+
+<Question q="What is `Chart.lock` for?">
+It records the exact dependency versions `helm dependency update` downloaded. `helm dependency build` downloads the same versions from it.
+</Question>
+
+<Question q="How do you declare a dependency on a chart you only have locally on disk?">
+In `Chart.yaml` with `repository: "file://../path/to/chart"`.
+</Question>
+
+## Exercises
+
+### 10.1 · A company starter
+
+Make a `company` starter so that every new chart has a README and 2 replicas by default in `values.yaml`. Create a `shop` chart from it and check both.
+
+<p class="practises">Practises: `helm create --starter`, `<CHARTNAME>`, absolute path.</p>
+
+<Solution variant="hint">
+`<CHARTNAME>` is replaced in templates and values, not in the README. The README can stay generic — or generate it some other way.
+</Solution>
+
+<Solution>
+
+```bash
+helm create company
+sed -i 's/^replicaCount: 1/replicaCount: 2/' company/values.yaml
+printf '# Chart\n\nMaintained by the platform team.\n' > company/README.md
+helm create shop --starter "$(pwd)/company"
+grep '^replicaCount' shop/values.yaml      # replicaCount: 2
+head -n 3 shop/README.md
+grep '^name:' shop/Chart.yaml              # name: shop
+```
+
+</Solution>
+
+### 10.2 · An umbrella with values
+
+Make an umbrella chart `shop-stack` with subcharts `web` and `api`. Install it so that `web` has 2 replicas and `api` 3, and check that a value without the subchart's name changes nothing.
+
+<Solution>
+
+```bash
+helm create shop-stack
+rm -rf shop-stack/templates/* shop-stack/values.yaml
+helm create shop-stack/charts/web
+helm create shop-stack/charts/api
+cat > stack-values.yaml <<'EOF'
+web:
+  replicaCount: 2
+api:
+  replicaCount: 3
+EOF
+helm template s ./shop-stack --set replicaCount=5 | grep replicas    # 1 everywhere
+helm template s ./shop-stack -f stack-values.yaml | grep -E '^  name: s-|replicas'
+helm install s ./shop-stack -f stack-values.yaml
+```
+
+</Solution>
+
+### 10.3 · WordPress + Adminer
+
+Repeat the `wordpress-deps` chart with dependencies WordPress 34.2.6 (Bitnami) and Adminer 1.1.1 (startechnica). Package it without a manual `helm dependency update` and look at what's in the archive.
+
+<Solution>
+
+```bash
+helm create wordpress-deps
+rm -rf wordpress-deps/templates/* wordpress-deps/values.yaml wordpress-deps/charts
+# add the dependencies to wordpress-deps/Chart.yaml (see above)
+helm dependency list wordpress-deps                 # missing
+helm package wordpress-deps --dependency-update
+tar tzf wordpress-deps-0.1.0.tgz | cut -d/ -f1-3 | sort -u
+# wordpress-deps/Chart.lock
+# wordpress-deps/Chart.yaml
+# wordpress-deps/charts/adminer
+# wordpress-deps/charts/wordpress
+```
+
+</Solution>

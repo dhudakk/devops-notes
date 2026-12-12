@@ -1,0 +1,259 @@
+---
+title: Headlamp with Helm
+description: Day 2's morning lab — installing the Headlamp UI from its Helm repository with custom values, exposing it through a LoadBalancer in three ways, --reuse-values, the login token, and the Artifact Hub app catalog. Plus what Helm knows about objects you change by hand.
+kind: chapter
+day: 2
+sidebar:
+  order: 7
+  label: 07 · Headlamp with Helm
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- **Headlamp** is a web (and desktop) UI for Kubernetes, the successor to Kubernetes Dashboard. It's installed into the cluster with the `headlamp/headlamp` chart.
+- Install: `helm repo add headlamp https://kubernetes-sigs.github.io/headlamp/` → `helm install headlamp headlamp/headlamp -n headlamp --create-namespace -f headlamp-values.yaml`.
+- The service is `ClusterIP` on port 80 by default. Expose it with `kubectl expose`, with `--set service.type=LoadBalancer --set service.port=8080`, or right in the values.
+- `helm upgrade … --reuse-values --set …` keeps the last revision's values and changes only what you give.
+- Log in with a token: `kubectl create token headlamp --namespace headlamp` (the command is in the NOTES after install).
+</KeyPoints>
+
+## The assignment
+
+The lab from the course's shared document (translated):
+
+> In your K8s environment, install the *Headlamp* application with the *Helm* package manager. With the app-catalog extension, *Headlamp* can also work with Helm packages from Artifact Hub. Its support isn't entirely straightforward yet, so it needs more complex settings.
+>
+> The installed package must:
+>
+> - use `https://kubernetes-sigs.github.io/headlamp/` as the Helm repository
+> - be installed into the `headlamp` namespace
+> - have the release name `headlamp`
+>
+> Expose Headlamp with a LoadBalancer service, e.g. on port 8080. Verify the installation with both `helm` and `kubectl`.
+
+Headlamp can run as a desktop app (Linux, Windows, macOS; it runs in Electron) or as a web app in a container — in Docker or right in the cluster. In the course we install it into the cluster with Helm.
+
+## Values for the app catalog
+
+Helm chart support in Headlamp is the *app-catalog* **plugin**. In the desktop version it's one click; in the cluster it's not that easy — turning on `config.enableHelm` and the plugin manager wasn't enough. The lecturer worked out the settings with Claude and put the whole working file into the assignment:
+
+```yaml title="headlamp-values.yaml"
+config:
+  enableHelm: true
+
+pluginsManager:
+  enabled: false
+  configContent: ""
+
+volumes:
+  - name: plugins
+    emptyDir: {}
+volumeMounts:
+  - name: plugins
+    mountPath: /headlamp/plugins
+
+initContainers:
+  - name: install-app-catalog
+    image: alpine:3.20
+    command: ["/bin/sh", "-c"]
+    args:
+      - wget -qO- https://github.com/headlamp-k8s/plugins/releases/download/app-catalog-0.9.1/app-catalog-0.9.1.tar.gz | tar xz -C /headlamp/plugins
+    volumeMounts:
+      - name: plugins
+        mountPath: /headlamp/plugins
+
+extraManifests:
+  - |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: artifacthub
+      namespace: {{ .Release.Namespace }}
+      labels:
+        catalog.headlamp.dev/is-catalog: ""
+      annotations:
+        catalog.headlamp.dev/name: artifacthub
+        catalog.headlamp.dev/displayName: "Artifact Hub"
+        catalog.headlamp.dev/protocol: artifacthub
+    spec:
+      type: ExternalName
+      externalName: artifacthub.io
+      ports:
+        - name: https
+          port: 443
+```
+
+What's in it:
+
+- **`volumes` / `volumeMounts`** — an empty `emptyDir` volume mounted at `/headlamp/plugins`, where Headlamp looks for plugins.
+- **`initContainers`** — **init containers** run in a pod **before** the main containers and prepare the environment (the Kubernetes course didn't cover them). Here an Alpine container downloads the app-catalog plugin from GitHub and unpacks it into the shared volume. When it finishes, Headlamp starts and finds the plugin.
+- **`extraManifests`** — extra manifests the chart renders on top. The **ExternalName** service `artifacthub` is just an alias for `artifacthub.io`. The plugin finds it through the `catalog.headlamp.dev/…` labels and annotations and uses it as a catalog. Note `{{ .Release.Namespace }}` — values content goes through the template engine here too.
+
+## Installing
+
+```bash
+helm repo add headlamp https://kubernetes-sigs.github.io/headlamp/
+helm repo update
+
+helm install headlamp headlamp/headlamp \
+  --namespace headlamp --create-namespace \
+  --values headlamp-values.yaml
+```
+
+`--create-namespace` is needed if the `headlamp` namespace doesn't exist yet (the assignment doesn't have it). After installing, Helm prints the notes:
+
+```text
+NOTES:
+1. Get the application URL by running these commands:
+  export POD_NAME=$(kubectl get pods --namespace headlamp -l "app.kubernetes.io/name=headlamp,app.kubernetes.io/instance=headlamp" -o jsonpath="{.items[0].metadata.name}")
+  export CONTAINER_PORT=$(kubectl get pod --namespace headlamp $POD_NAME -o jsonpath="{.spec.containers[0].ports[0].containerPort}")
+  echo "Visit http://127.0.0.1:8080 to use your application"
+  kubectl --namespace headlamp port-forward $POD_NAME 8080:$CONTAINER_PORT
+2. Get the token using
+  kubectl create token headlamp --namespace headlamp
+```
+
+**Save the token** — you can't log in to the UI without it:
+
+```bash
+kubectl create token headlamp --namespace headlamp
+```
+
+## Exposing it
+
+The chart creates a `headlamp` service of type **ClusterIP** on port 80 (the container listens on 4466) — unreachable from outside. The lab machines in AWS have only selected ports open; 8080 is one of them. The course came up with three solutions:
+
+**1. `kubectl expose`** — the lecturer's solution, outside Helm:
+
+```bash
+kubectl expose deploy headlamp --namespace headlamp \
+  --type LoadBalancer --port 8080 --target-port 4466 --name headlamp-lb
+```
+
+This creates a second service, `headlamp-lb`. Helm doesn't know about it; `helm uninstall` leaves it behind.
+
+**2. `helm upgrade` with `--set`** — the participants' solution:
+
+```bash
+helm upgrade headlamp headlamp/headlamp -n headlamp \
+  -f headlamp-values.yaml \
+  --set service.type=LoadBalancer --set service.port=8080
+```
+
+or without repeating the values file:
+
+```bash
+helm upgrade headlamp headlamp/headlamp -n headlamp \
+  --reuse-values --set service.type=LoadBalancer --set service.port=8080
+```
+
+**`--reuse-values`** — *take the values of the last revision and add these*. Without it, an upgrade with `--set` would start from the chart's defaults and the plugin settings would be lost (see [Custom Values](/devops-notes/en/helm/hodnoty/#precedence)).
+
+**3. Right in the values** — add to `headlamp-values.yaml`:
+
+```yaml
+service:
+  type: LoadBalancer
+  port: 8080
+```
+
+The keys `service.type` and `service.port` are in the chart's defaults (`helm show values headlamp/headlamp`). The lecturer: *"That didn't occur to me… It's not always just one road that leads to the goal."*
+
+Then open `http://<IP>:8080` and log in with the token.
+
+## The app catalog
+
+After logging in (or after a page refresh) an **Apps** item appears on the left with two views:
+
+- **Artifact Hub** — charts from Artifact Hub with an *Install* button,
+- **Installed** — releases installed in the cluster (`headlamp` itself should be there).
+
+<figure>
+  <img src="/devops-notes/images/helm/headlamp-apps.webp" alt="Headlamp in a browser: on the left a menu with Clusters, Map, Workloads, Storage, Network, Security, Configuration, Custom Resources, and the highlighted Apps item with sub-items Artifact Hub and Installed. On the right, Applications — chart cards for kube-prometheus-stack, cert-manager, argo-cd, prometheus, redis, traefik, postgresql, and metrics-server, each with a version, publisher, description, and Install and Learn More buttons." width="1493" height="687" loading="lazy" />
+  <figcaption>Headlamp with the app-catalog plugin — charts from Artifact Hub. Recording 01:15:35.</figcaption>
+</figure>
+
+Unlike Lens, Headlamp can run in the cluster as a service in the browser. The lecturer didn't explore the catalog further; if he had to pick a GUI tool for the future, he'd try Headlamp.
+
+## What Helm knows about manual changes
+
+Two questions from practice came up during the lab:
+
+**Does the chart version change when I only change values?** No. With the same chart only the release's **revision** changes. Whoever develops the chart bumps its version; numbering conventions differ from project to project. The lecturer's advice: learn from the best — from Bitnami.
+
+**What if I add or change an object of a release by hand with `kubectl`?** Helm doesn't know. It only knows the objects in its rendered manifests. A manually added object with a different name is independent of the release, and `helm uninstall` leaves it alone. But if you edit or replace an object the release created (same name), `helm uninstall` deletes it — Helm deletes by object name. Manual "patches" in the cluster may be overwritten by the next `helm upgrade`.
+
+## Test yourself
+
+<Question q="What are the `initContainers` in the Headlamp values for?">
+An init container runs before a pod's main container. Here it downloads the app-catalog plugin from GitHub into a shared `emptyDir` volume, where Headlamp finds it after starting.
+</Question>
+
+<Question q="Why isn't Headlamp reachable from outside after installing?">
+The chart creates a ClusterIP service (port 80). You need a LoadBalancer or NodePort — via `kubectl expose`, `--set service.type=LoadBalancer`, or in the values.
+</Question>
+
+<Question q="What does `helm upgrade --reuse-values --set service.port=8080` do?">
+It takes the values of the release's last revision and changes only `service.port`. Without `--reuse-values` it would start from the chart's defaults and lose, for example, the plugin settings from the values file.
+</Question>
+
+<Question q="A service created with `kubectl expose` — what does `helm uninstall headlamp` do with it?">
+Nothing. Helm didn't create it and it's not in its manifests, so it stays in the cluster.
+</Question>
+
+<Question q="How do you log in to Headlamp?">
+With a service account token: `kubectl create token headlamp --namespace headlamp`. The command is also in the NOTES after installation.
+</Question>
+
+## Exercises
+
+### 7.1 · Headlamp with the catalog
+
+Complete the lab: Headlamp from the `headlamp` repository, namespace and release both `headlamp`, the lab's values, reachable on port 8080 through a LoadBalancer. Check with `helm` and `kubectl`, and find the app catalog in the UI.
+
+<p class="practises">Practises: `helm repo add`, `install -n --create-namespace -f`, `upgrade --reuse-values`, `kubectl create token`.</p>
+
+<Solution>
+
+```bash
+helm repo add headlamp https://kubernetes-sigs.github.io/headlamp/
+helm repo update
+
+# add to headlamp-values.yaml:
+# service:
+#   type: LoadBalancer
+#   port: 8080
+helm install headlamp headlamp/headlamp -n headlamp --create-namespace -f headlamp-values.yaml
+
+helm list -n headlamp
+kubectl get all -n headlamp           # service/headlamp LoadBalancer … 8080:…/TCP
+kubectl create token headlamp --namespace headlamp
+```
+
+In the browser `http://<IP>:8080`, paste the token, then **Apps → Artifact Hub** on the left.
+
+</Solution>
+
+### 7.2 · Three roads to a LoadBalancer
+
+Headlamp is installed with just the lab's values (ClusterIP). Expose it first with `kubectl expose`, then delete that service and do it with `helm upgrade`. Compare `helm get values headlamp -n headlamp` before and after the upgrade.
+
+<Solution>
+
+```bash
+kubectl expose deploy headlamp -n headlamp --type LoadBalancer \
+  --port 8080 --target-port 4466 --name headlamp-lb
+kubectl get svc -n headlamp
+kubectl delete svc headlamp-lb -n headlamp
+
+helm get values headlamp -n headlamp            # only the lab's values
+helm upgrade headlamp headlamp/headlamp -n headlamp \
+  --reuse-values --set service.type=LoadBalancer --set service.port=8080
+helm get values headlamp -n headlamp            # plus service: type, port
+helm history headlamp -n headlamp               # revision 2
+```
+
+</Solution>

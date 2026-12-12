@@ -1,0 +1,259 @@
+---
+title: Headlamp cez Helm
+description: Ranný labák 2. dňa — inštalácia grafického rozhrania Headlamp z jeho Helm repozitára s vlastnými values, sprístupnenie cez LoadBalancer tromi spôsobmi, --reuse-values, prihlasovací token a katalóg aplikácií z Artifact Hubu. Plus čo Helm vie o objektoch, ktoré zmeníš ručne.
+kind: chapter
+day: 2
+sidebar:
+  order: 7
+  label: 07 · Headlamp cez Helm
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **Headlamp** je webové (aj desktopové) rozhranie pre Kubernetes, nástupca Kubernetes Dashboardu. Do klastra sa inštaluje chartom `headlamp/headlamp`.
+- Inštalácia: `helm repo add headlamp https://kubernetes-sigs.github.io/headlamp/` → `helm install headlamp headlamp/headlamp -n headlamp --create-namespace -f headlamp-values.yaml`.
+- Služba je predvolene `ClusterIP` na porte 80. Zvonku ju sprístupníš cez `kubectl expose`, cez `--set service.type=LoadBalancer --set service.port=8080`, alebo rovno vo values.
+- `helm upgrade … --reuse-values --set …` — ponechá hodnoty z minulej revízie a zmení iba to, čo zadáš.
+- Prihlásenie tokenom: `kubectl create token headlamp --namespace headlamp` (príkaz je v NOTES po inštalácii).
+</KeyPoints>
+
+## Zadanie
+
+Lab zo zdieľaného dokumentu kurzu:
+
+> Vo svojom K8s prostredí nainštalujte aplikáciu *Headlamp* pomocou balíčkovacieho systému *Helm*. *Headlamp* pomocou rozšírenia app-catalog vie pracovať aj s helm balíčkami z Artifact Hub-u. Aktuálne však jeho podpora nie je úplne priamočiara, takže si pomôže komplexnejšími nastaveniami.
+>
+> Pre nainštalovaný balík musí platiť:
+>
+> - ako Helm repozitár použite `https://kubernetes-sigs.github.io/headlamp/`
+> - balík nainštalujte do menného priestoru `headlamp`
+> - názov vydania pomenujte `headlamp`
+>
+> Headlamp sprístupnite pomocou služby typu LoadBalancer napr. na porte 8080. Správnosť inštalácie overte aj pomocou príkazu `helm` a `kubectl`.
+
+Headlamp sa dá spustiť ako desktopová aplikácia (Linux, Windows, macOS; beží v Electrone) alebo ako webová aplikácia v kontajneri — v Dockeri alebo priamo v klastri. Na kurze ho inštalujeme do klastra cez Helm.
+
+## Values pre katalóg aplikácií
+
+Podpora Helm chartov v Headlampe je **plugin** *app-catalog*. V desktopovej verzii sa zapne jedným klikom, v klastri to také ľahké nie je — nestačilo zapnúť `config.enableHelm` a správcu pluginov. Lektor si s nastaveniami pomáhal s Claudom a do zadania dal celý funkčný súbor:
+
+```yaml title="headlamp-values.yaml"
+config:
+  enableHelm: true
+
+pluginsManager:
+  enabled: false
+  configContent: ""
+
+volumes:
+  - name: plugins
+    emptyDir: {}
+volumeMounts:
+  - name: plugins
+    mountPath: /headlamp/plugins
+
+initContainers:
+  - name: install-app-catalog
+    image: alpine:3.20
+    command: ["/bin/sh", "-c"]
+    args:
+      - wget -qO- https://github.com/headlamp-k8s/plugins/releases/download/app-catalog-0.9.1/app-catalog-0.9.1.tar.gz | tar xz -C /headlamp/plugins
+    volumeMounts:
+      - name: plugins
+        mountPath: /headlamp/plugins
+
+extraManifests:
+  - |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: artifacthub
+      namespace: {{ .Release.Namespace }}
+      labels:
+        catalog.headlamp.dev/is-catalog: ""
+      annotations:
+        catalog.headlamp.dev/name: artifacthub
+        catalog.headlamp.dev/displayName: "Artifact Hub"
+        catalog.headlamp.dev/protocol: artifacthub
+    spec:
+      type: ExternalName
+      externalName: artifacthub.io
+      ports:
+        - name: https
+          port: 443
+```
+
+Čo v ňom je:
+
+- **`volumes` / `volumeMounts`** — prázdny zväzok `emptyDir` pripojený do `/headlamp/plugins`, kam si Headlamp hľadá pluginy.
+- **`initContainers`** — **init kontajnery** sa v pode spustia **pred** hlavnými kontajnermi a pripravia prostredie (v kurze Kubernetes sme o nich nehovorili). Tu kontajner s Alpine stiahne plugin app-catalog z GitHubu a rozbalí ho do spoločného zväzku. Keď skončí, naštartuje Headlamp a plugin už nájde.
+- **`extraManifests`** — ďalšie manifesty, ktoré chart vyrenderuje navyše. Služba typu **ExternalName** `artifacthub` je iba alias na `artifacthub.io`. Podľa štítkov a anotácií `catalog.headlamp.dev/…` ju plugin nájde a použije ako katalóg. Všimni si `{{ .Release.Namespace }}` — aj obsah values tu prechádza šablónovacím systémom.
+
+## Inštalácia
+
+```bash
+helm repo add headlamp https://kubernetes-sigs.github.io/headlamp/
+helm repo update
+
+helm install headlamp headlamp/headlamp \
+  --namespace headlamp --create-namespace \
+  --values headlamp-values.yaml
+```
+
+`--create-namespace` treba, ak menný priestor `headlamp` ešte neexistuje (v zadaní nie je). Po inštalácii Helm vypíše poznámky:
+
+```text
+NOTES:
+1. Get the application URL by running these commands:
+  export POD_NAME=$(kubectl get pods --namespace headlamp -l "app.kubernetes.io/name=headlamp,app.kubernetes.io/instance=headlamp" -o jsonpath="{.items[0].metadata.name}")
+  export CONTAINER_PORT=$(kubectl get pod --namespace headlamp $POD_NAME -o jsonpath="{.spec.containers[0].ports[0].containerPort}")
+  echo "Visit http://127.0.0.1:8080 to use your application"
+  kubectl --namespace headlamp port-forward $POD_NAME 8080:$CONTAINER_PORT
+2. Get the token using
+  kubectl create token headlamp --namespace headlamp
+```
+
+**Token si ulož** — bez neho sa do rozhrania neprihlásiš:
+
+```bash
+kubectl create token headlamp --namespace headlamp
+```
+
+## Sprístupnenie zvonku
+
+Chart vytvorí službu `headlamp` typu **ClusterIP** na porte 80 (kontajner počúva na 4466) — zvonku nedostupnú. Laboratórne stroje v AWS majú otvorené iba vybrané porty, 8080 medzi nimi je. Na kurze vznikli tri riešenia:
+
+**1. `kubectl expose`** — lektorovo riešenie, mimo Helmu:
+
+```bash
+kubectl expose deploy headlamp --namespace headlamp \
+  --type LoadBalancer --port 8080 --target-port 4466 --name headlamp-lb
+```
+
+Vznikne druhá služba `headlamp-lb`. Helm o nej nevie, pri `helm uninstall` ostane.
+
+**2. `helm upgrade` s `--set`** — riešenie účastníkov:
+
+```bash
+helm upgrade headlamp headlamp/headlamp -n headlamp \
+  -f headlamp-values.yaml \
+  --set service.type=LoadBalancer --set service.port=8080
+```
+
+alebo bez opakovania values súboru:
+
+```bash
+helm upgrade headlamp headlamp/headlamp -n headlamp \
+  --reuse-values --set service.type=LoadBalancer --set service.port=8080
+```
+
+**`--reuse-values`** — *zober hodnoty z poslednej revízie a pridaj k nim tieto*. Bez neho by upgrade so `--set` začal od predvolených hodnôt chartu a nastavenia pluginu by sa stratili (pozri [Vlastné hodnoty](/devops-notes/helm/hodnoty/#poradie-priority)).
+
+**3. Rovno vo values** — pridať do `headlamp-values.yaml`:
+
+```yaml
+service:
+  type: LoadBalancer
+  port: 8080
+```
+
+Kľúče `service.type` a `service.port` sú v predvolených hodnotách chartu (`helm show values headlamp/headlamp`). Lektor: *„Toto ma nenapadlo… Že nie jedna cesta vedie vždycky k cieľu.“*
+
+Potom otvor `http://<IP>:8080` a prihlás sa tokenom.
+
+## Katalóg aplikácií
+
+Po prihlásení (prípadne po obnovení stránky) pribudne vľavo položka **Apps** s dvoma pohľadmi:
+
+- **Artifact Hub** — charty z Artifact Hubu s tlačidlom *Install*,
+- **Installed** — releasy nainštalované v klastri (mal by tam byť aj samotný `headlamp`).
+
+<figure>
+  <img src="/devops-notes/images/helm/headlamp-apps.webp" alt="Headlamp v prehliadači: vľavo menu s položkami Clusters, Map, Workloads, Storage, Network, Security, Configuration, Custom Resources a zvýraznenou položkou Apps s podpoložkami Artifact Hub a Installed. Vpravo Applications — karty chartov kube-prometheus-stack, cert-manager, argo-cd, prometheus, redis, traefik, postgresql a metrics-server, každá s verziou, vydavateľom, popisom a tlačidlami Install a Learn More." width="1493" height="687" loading="lazy" />
+  <figcaption>Headlamp s pluginom app-catalog — charty z Artifact Hubu. Záznam 01:15:35.</figcaption>
+</figure>
+
+Headlamp oproti Lensom vie bežať v klastri ako služba v prehliadači. Lektor sa s katalógom ďalej nehral; ak by si mal vybrať grafický nástroj do budúcnosti, skúšal by Headlamp.
+
+## Čo Helm vie o ručných zmenách
+
+Počas labáku padli dve otázky z praxe:
+
+**Mení sa verzia chartu, keď zmením iba hodnoty?** Nie. Pri tom istom charte sa mení iba **revízia** releasu. Verziu chartu zvyšuje ten, kto chart vyvíja; konvencie číslovania sa líšia projekt od projektu. Lektor radí učiť sa od najlepších — od Bitnami.
+
+**Čo ak k releasu ručne pridám alebo zmením objekt cez `kubectl`?** Helm o tom nevie. Pozná iba objekty zo svojich vyrenderovaných manifestov. Ručne pridaný objekt s iným menom je od releasu nezávislý a `helm uninstall` ho nechá. Ak ale ručne upravíš alebo nahradíš objekt, ktorý release vytvoril (rovnaké meno), `helm uninstall` ho zmaže — Helm maže podľa mien objektov. Ručné „záplaty“ priamo v klastri ďalší `helm upgrade` môže prepísať.
+
+## Otestuj sa
+
+<Question q="Na čo sú v Headlamp values `initContainers`?">
+Init kontajner sa spustí pred hlavným kontajnerom podu. Tu stiahne plugin app-catalog z GitHubu do zdieľaného zväzku `emptyDir`, kde ho Headlamp po štarte nájde.
+</Question>
+
+<Question q="Prečo nie je Headlamp po inštalácii dostupný zvonku?">
+Chart vytvorí službu typu ClusterIP (port 80). Treba LoadBalancer alebo NodePort — cez `kubectl expose`, `--set service.type=LoadBalancer`, alebo vo values.
+</Question>
+
+<Question q="Čo robí `helm upgrade --reuse-values --set service.port=8080`?">
+Zoberie hodnoty z poslednej revízie releasu a zmení iba `service.port`. Bez `--reuse-values` by začal od predvolených hodnôt chartu a stratil napr. nastavenia pluginu z values súboru.
+</Question>
+
+<Question q="Služba vytvorená cez `kubectl expose` — čo s ňou urobí `helm uninstall headlamp`?">
+Nič. Helm ju nevytvoril, nie je v jeho manifestoch, takže ostane v klastri.
+</Question>
+
+<Question q="Ako sa prihlásiš do Headlampu?">
+Tokenom service accountu: `kubectl create token headlamp --namespace headlamp`. Príkaz je aj v NOTES po inštalácii.
+</Question>
+
+## Cvičenia
+
+### 7.1 · Headlamp s katalógom
+
+Splň zadanie labáku: Headlamp z repozitára `headlamp`, menný priestor aj release `headlamp`, values z labáku, dostupný na porte 8080 cez LoadBalancer. Over cez `helm` aj `kubectl` a v rozhraní nájdi katalóg aplikácií.
+
+<p class="practises">Precvičíš: `helm repo add`, `install -n --create-namespace -f`, `upgrade --reuse-values`, `kubectl create token`.</p>
+
+<Solution>
+
+```bash
+helm repo add headlamp https://kubernetes-sigs.github.io/headlamp/
+helm repo update
+
+# do headlamp-values.yaml pridaj aj:
+# service:
+#   type: LoadBalancer
+#   port: 8080
+helm install headlamp headlamp/headlamp -n headlamp --create-namespace -f headlamp-values.yaml
+
+helm list -n headlamp
+kubectl get all -n headlamp           # service/headlamp LoadBalancer … 8080:…/TCP
+kubectl create token headlamp --namespace headlamp
+```
+
+V prehliadači `http://<IP>:8080`, vlož token, vľavo **Apps → Artifact Hub**.
+
+</Solution>
+
+### 7.2 · Tri cesty k LoadBalanceru
+
+Headlamp je nainštalovaný iba s values z labáku (ClusterIP). Sprístupni ho najprv cez `kubectl expose`, potom tú službu zmaž a sprav to cez `helm upgrade`. Porovnaj `helm get values headlamp -n headlamp` pred a po upgrade.
+
+<Solution>
+
+```bash
+kubectl expose deploy headlamp -n headlamp --type LoadBalancer \
+  --port 8080 --target-port 4466 --name headlamp-lb
+kubectl get svc -n headlamp
+kubectl delete svc headlamp-lb -n headlamp
+
+helm get values headlamp -n headlamp            # iba values z labáku
+helm upgrade headlamp headlamp/headlamp -n headlamp \
+  --reuse-values --set service.type=LoadBalancer --set service.port=8080
+helm get values headlamp -n headlamp            # navyše service: type, port
+helm history headlamp -n headlamp               # revízia 2
+```
+
+</Solution>

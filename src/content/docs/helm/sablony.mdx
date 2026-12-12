@@ -1,0 +1,416 @@
+---
+title: Šablóny
+description: Chart Rambo od nuly — prečo natvrdo zapísané mená nedovolia druhú inštaláciu, Go šablóny a mustache syntax, .Values, .Release.Name a .Chart.Name, funkcie a rúry (quote, default) a nakoniec ten istý chart iba cez values v kostre z helm create.
+kind: chapter
+day: 2
+sidebar:
+  order: 9
+  label: 09 · Šablóny
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Manifesty s **natvrdo zapísanými menami** sa v jednom mennom priestore dajú nainštalovať iba raz — druhý release narazí na objekty s rovnakým menom.
+- Šablóny sú **Go templates** s *mustache* syntaxou: `{{ .Values.part }}` sa pri renderovaní nahradí hodnotou z values.
+- Jedinečné mená: **`{{ .Release.Name }}-{{ .Chart.Name }}`**. Meno releasu je v mennom priestore jedinečné, takže aj mená objektov budú.
+- Funkcie a **rúry**: `{{ quote .Values.name }}` = `{{ .Values.name | quote }}`, `{{ .Values.port | default 80 }}`.
+- V praxi neprepisuj šablóny ručne — vezmi kostru z `helm create`, nastav iba **values** a drž sa **štandardných mien kľúčov** (`replicaCount`, `image.repository`, `service.port`…).
+</KeyPoints>
+
+## Chart Rambo — zle
+
+Lektor zámerne začína „veľmi zle“, aby bolo vidno, na čo je šablónovací systém. Zo starej kostry nechá iba `Chart.yaml`:
+
+```bash
+helm create rambo
+cd rambo
+rm -rf templates/* values.yaml charts
+```
+
+```yaml title="Chart.yaml"
+apiVersion: v2
+name: rambo
+description: First Blood Chart
+type: application
+version: 2026.11.1
+appVersion: "1.16.0"
+```
+
+Verzia chartu je tu podľa dátumu (rok.mesiac.poradie) — namiesto *semantic versioning* sa dá číslovať aj kalendárne. A `README.md` s jednou vetou, nech má chart popis.
+
+Do `templates/` skopíruje manifesty z kurzu Kubernetes (aplikácia rambo, obraz `bletvaska/rambo`) a všade nastaví meno `rambo`:
+
+```yaml title="templates/deployment.yaml"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: rambo
+  name: rambo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rambo
+  template:
+    metadata:
+      labels:
+        app: rambo
+    spec:
+      containers:
+        - image: bletvaska/rambo:1
+          name: rambo
+```
+
+```yaml title="templates/service.yaml"
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app: rambo
+  name: rambo
+spec:
+  ports:
+    - name: www
+      port: 8000
+      protocol: TCP
+      targetPort: 8000
+  selector:
+    app: rambo
+  type: NodePort
+```
+
+V praxi budeš mať šablóny Kubernetes objektov v nejakom repozitári s vašimi best practices a mennými konvenciami — tu ich zastupuje priečinok z kurzu Kubernetes.
+
+```bash
+helm template .           # service + deployment spojené do jedného manifestu
+helm lint                 # [INFO] icon is recommended, values.yaml: file does not exist
+helm install rambo .
+helm get manifest rambo
+cd .. && helm package rambo     # rambo-2026.11.1.tgz
+```
+
+Funguje. A teraz Rambo 2 — zmeníme obraz na `bletvaska/rambo:2` a nainštalujeme ho ako ďalší release:
+
+```bash
+helm install rambo-2 ./rambo
+```
+
+```text
+Error: INSTALLATION FAILED: unable to continue with install: Service "rambo" in namespace "default"
+exists and cannot be imported into the current release: invalid ownership metadata; annotation
+validation error: key "meta.helm.sh/release-name" must equal "rambo-2": current value is "rambo"
+```
+
+Release sa volá inak, ale **objekty vo vnútri** sa stále volajú `rambo` — a service aj deployment `rambo` v mennom priestore už sú. Chyba prezrádza, ako si Helm pamätá, čo komu patrí: objekt má anotáciu `meta.helm.sh/release-name` s menom releasu, ktorý ho vytvoril. S natvrdo zapísanými menami sa chart dá v jednom mennom priestore nainštalovať **iba raz**.
+
+:::caution[NodePort natvrdo]
+Kto mal v službe aj `nodePort: 30000`, narazil ešte skôr: NodePort platí pre celý klaster (všetky uzly), takže dve služby ho mať nemôžu (*provided port is already allocated*). Lektor ho zo šablóny vyhodil — Kubernetes pridelí voľný sám. NodePort musí byť z rozsahu 30000–32767.
+:::
+
+## Ako funguje šablóna
+
+Helm používa **Go templates**. Ich zápis sa volá *mustache syntax* — dvojité zložené zátvorky otočené o 90° pripomínajú fúzy.
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/helm/templating.webp" alt="Tri polia so šípkami. mychart/values.yaml: image: version: latest. mychart/templates/pod.yaml: Pod webserver s kontajnerom nginx a riadkom image: nginx:{{ .Values.image.version }}. pod.yaml (output): rovnaký Pod s image: nginx:latest." width="980" height="247" loading="lazy" />
+  <figcaption>values + šablóna → vyrenderovaný manifest. Zo slajdov, záznam 02:45:35.</figcaption>
+</figure>
+
+Čo je mimo `{{ }}`, sa opíše. Na mieste `{{ .Values.image.version }}` sa Helm pozrie do values, vojde do `image`, vezme `version` a vloží `latest`. Rovnaký princíp ako f-reťazec v Pythone.
+
+## Hodnota z values
+
+Prvý krok: číslo dielu (Rambo 1, 2, 3…) dáme do values a pripojíme ho k menám ako príponu. Zároveň zmizne aj upozornenie, že `values.yaml` chýba:
+
+```yaml title="values.yaml"
+part: 2
+```
+
+```yaml title="templates/deployment.yaml (časť)"
+metadata:
+  name: rambo-{{ .Values.part }}
+…
+      containers:
+        - image: bletvaska/rambo:{{ .Values.part }}
+          name: rambo-{{ .Values.part }}
+```
+
+V obraze je číslo bez pomlčky (`rambo:2`), v menách s pomlčkou. Rovnako v `service.yaml` (meno, štítok aj selektor). Overenie bez inštalácie:
+
+```bash
+helm template . --show-only templates/deployment.yaml               # rambo-2
+helm template . --show-only templates/deployment.yaml --set part=5  # rambo-5
+```
+
+Teraz ide `helm install rambo-2 ./rambo` vedľa pôvodného Ramba. Hodnota sa nijako nekontroluje — `--set part=last-chapter` prejde tiež.
+
+## Meno releasu
+
+Ďalší zádrhel: port služby spravíme nastaviteľný a chceme **dva releasy Ramba 2** na rôznych portoch.
+
+```yaml title="values.yaml"
+part: 2
+service:
+  port: 8000
+```
+
+```yaml title="templates/service.yaml (časť)"
+  ports:
+    - name: www
+      port: {{ .Values.service.port }}
+      targetPort: 8000          # port aplikácie v kontajneri, ostáva
+```
+
+`.Values.service.port` — z values, kľúč `service`, v ňom `port`. Odporúča sa hodnoty štruktúrovať (namiesto jedného `port` na najvyššej úrovni).
+
+```bash
+helm install rambo-2b ./rambo --set service.port=9000
+# Error: INSTALLATION FAILED: unable to continue with install: Service "rambo-2" … exists …
+#   … key "meta.helm.sh/release-name" must equal "rambo-2b": current value is "rambo-2"
+```
+
+Prípona z dielu nestačí: oba releasy Ramba 2 chcú objekty `rambo-2`. Jediné, čo je zaručene jedinečné, je **meno releasu** — v jednom mennom priestore nemôžu byť dva releasy s rovnakým menom. Dáme ho na začiatok:
+
+```yaml
+  name: {{ .Release.Name }}-rambo-{{ .Values.part }}
+```
+
+```bash
+helm template xxx . --show-only templates/service.yaml    # xxx-rambo-2
+helm install rambo-2b ./rambo --set service.port=9000
+kubectl get svc
+# rambo-2b-rambo-2   NodePort   …   9000:3xxxx/TCP
+```
+
+Mená objektov sú teraz *release – konštanta – hodnota z values*.
+
+### Meno chartu
+
+Posledná konštanta `rambo` sa dá zobrať z `Chart.yaml`:
+
+```yaml
+  name: {{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}
+```
+
+Keď chart premenuješ, mená sa zmenia samy. Výsledné šablóny:
+
+```yaml title="templates/deployment.yaml"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: {{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}
+  name: {{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}
+    spec:
+      containers:
+        - image: bletvaska/rambo:{{ .Values.part }}
+          name: {{ .Chart.Name }}-{{ .Values.part }}
+```
+
+```yaml title="templates/service.yaml"
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app: {{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}
+  name: {{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}
+spec:
+  ports:
+    - name: www
+      port: {{ .Values.service.port }}
+      protocol: TCP
+      targetPort: 8000
+  selector:
+    app: {{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}
+  type: NodePort
+```
+
+### Vstavané objekty
+
+| Objekt | Čo obsahuje |
+| --- | --- |
+| `.Values` | zložené hodnoty (predvolené + `-f` + `--set`) — **veľké V** |
+| `.Release.Name` | meno releasu (pri `helm template` bez mena `release-name`) |
+| `.Release.Namespace` | menný priestor releasu (použité v Headlamp values) |
+| `.Chart.Name`, `.Chart.Version`, `.Chart.AppVersion` | údaje z `Chart.yaml` (veľké začiatočné písmená ako v Go) |
+
+## Funkcie a rúry
+
+Nad hodnotami sa dajú volať **funkcie** — na veľké písmená, malé písmená, úvodzovky… Dva zápisy znamenajú to isté (zo slajdov):
+
+```text
+{{ quote .Values.name }}       ← funkcia s argumentom
+{{ .Values.name | quote }}     ← rúra (pipeline)
+```
+
+Lektor odporúča **rúry**: čítajú sa zľava doprava ako v Unixe a dajú sa reťaziť:
+
+```yaml
+  port: {{ .Values.service.port | default 80 | quote }}
+```
+
+*Vezmi port; ak nie je zadaný (prázdny), použi 80; výsledok daj do úvodzoviek.*
+
+```bash
+helm template xxx . --show-only templates/service.yaml --set service.port=
+#       port: "80"
+helm template xxx . --show-only templates/service.yaml --set service.port=999
+#       port: "999"
+```
+
+:::caution[quote nie pre čísla]
+Pri overovaní: `port: "80"` je v YAML **reťazec**, a Kubernetes API pri `port` (celé číslo) reťazec odmietne. Na čísla patrí iba `default`; `quote` sa hodí na reťazce — štítky, anotácie, hodnoty premenných prostredia. Lektor `quote` na porte ukázal iba ako ukážku zápisu.
+:::
+
+## Lepšia cesta: iba values
+
+Ručné písanie šablón bolo „masakrálne“. Kostra z `helm create` už všetko toto rieši — mená z `.Release.Name` a `.Chart.Name` cez pomocné šablóny, podmienky, rozumné predvolené hodnoty. Stačí jej povedať, čo má spustiť:
+
+```bash
+helm create rambo-de        # „definitive edition“
+```
+
+Šablón sa netreba dotknúť. Bokom si spravíš values:
+
+```yaml title="rambo-values.yaml"
+image:
+  repository: bletvaska/rambo
+  tag: "1"
+service:
+  port: 8000
+```
+
+```bash
+helm install rambo-de ./rambo-de -f rambo-values.yaml
+kubectl get svc,deploy
+# service/rambo-de           ClusterIP  …  8000/TCP
+# deployment.apps/rambo-de   1/1  …
+```
+
+Objekty sa volajú iba `rambo-de`, nie `rambo-de-rambo-de`: pomocná šablóna `fullname` z kostry vynechá meno chartu, ak ho meno releasu už obsahuje. Pri `helm install hello ./hello-world` by to bolo `hello-hello-world`.
+
+Ešte lepšie je dať tieto hodnoty rovno do `rambo-de/values.yaml` ako predvolené — potom stačí `helm install rambo-de ./rambo-de`.
+
+:::note[Prečo stačí service.port]
+Kostra z `helm create` používa `.Values.service.port` na dvoch miestach: ako port služby aj ako `containerPort` kontajnera (pomenovaný `http`), a služba posiela na `targetPort: http`. Nastavením `service.port: 8000` je teda na 8000 služba aj kontajner — presne tam, kde Rambo počúva. Overené cez `helm template` s Helmom 4.3.3. (Sondy `livenessProbe`/`readinessProbe` v kostre robia `GET /` na port `http` — aplikácia musí na `/` odpovedať.)
+:::
+
+### Štandardné mená kľúčov
+
+Rada lektora: vo vlastných values používaj **štandardné mená**, aké má kostra a veľké charty — `replicaCount`, `image.repository`, `image.tag`, `service.type`, `service.port`, `ingress.enabled`, `resources`… Nevymýšľaj `instances` či `replicas`, aj keď sú kratšie a „sexi“. Neštandardné kľúče možno pochopí váš tím, ale v inom tíme alebo firme sa budeš učiť nanovo — a ostatní tvoje charty.
+
+## Otestuj sa
+
+<Question q="Prečo `helm install rambo-2 ./rambo` zlyhal, hoci release `rambo-2` neexistoval?">
+Šablóny mali natvrdo meno objektov `rambo`. Service a deployment `rambo` už v mennom priestore boli z prvého releasu — mená objektov musia byť jedinečné.
+</Question>
+
+<Question q="Prečo nestačí pridať k menu iba `{{ .Values.part }}`?">
+Dva releasy s rovnakou hodnotou `part` (napr. Rambo 2 na dvoch portoch) by chceli objekty s rovnakým menom. Zaručene jedinečné je iba meno releasu — `{{ .Release.Name }}`.
+</Question>
+
+<Question q='Čo vyrenderuje `{{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}` pre `helm install rambo-2b ./rambo --set part=2`?'>
+`rambo-2b-rambo-2` — meno releasu, meno chartu z `Chart.yaml` a hodnota `part`.
+</Question>
+
+<Question q='Aký je rozdiel medzi `{{ quote .Values.name }}` a `{{ .Values.name | quote }}`?'>
+Žiadny vo výsledku. Prvý je volanie funkcie, druhý rúra (pipeline). Rúry sa ľahšie čítajú a reťazia: `{{ .Values.port | default 80 }}`.
+</Question>
+
+<Question q="Prečo nepoužiť `quote` na port?">
+Výsledok `"80"` je reťazec a Kubernetes API pri porte čaká celé číslo — manifest odmietne. `quote` patrí na reťazce.
+</Question>
+
+<Question q="Prečo sa oplatí držať štandardných mien kľúčov vo values?">
+Používatelia chartu ich poznajú z iných chartov (`replicaCount`, `image.repository`, `service.port`…). Vlastné mená sťažujú použitie v inom tíme či firme.
+</Question>
+
+## Cvičenia
+
+### 9.1 · Rambo od nuly
+
+Zopakuj lektorov postup: chart `rambo` iba s `Chart.yaml`, šablóny deployment a service, potom `values.yaml` s `part` a `service.port` a mená `{{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}`. Nainštaluj `rambo` (diel 1), `rambo-2` (diel 2) a `rambo-2b` (diel 2, port 9000) do jedného menného priestoru.
+
+<p class="practises">Precvičíš: šablóny, `.Values`, `.Release.Name`, `.Chart.Name`, `helm template --show-only`.</p>
+
+<Solution>
+
+Šablóny sú v sekcii [Meno chartu](#meno-chartu), values:
+
+```yaml
+part: 2
+service:
+  port: 8000
+```
+
+```bash
+helm lint rambo
+helm template xxx rambo --show-only templates/service.yaml
+helm install rambo ./rambo --set part=1
+helm install rambo-2 ./rambo
+helm install rambo-2b ./rambo --set service.port=9000
+kubectl get svc
+# rambo-rambo-1      NodePort … 8000:…
+# rambo-2-rambo-2    NodePort … 8000:…
+# rambo-2b-rambo-2   NodePort … 9000:…
+```
+
+</Solution>
+
+### 9.2 · Predvolený počet replík
+
+Pridaj do chartu `rambo` nastaviteľný počet replík so štandardným menom kľúča a predvolenou hodnotou 1, aj keď kľúč vo values chýba. Over pre hodnoty „nezadané“ a 3.
+
+<Solution>
+
+```yaml title="templates/deployment.yaml (časť)"
+spec:
+  replicas: {{ .Values.replicaCount | default 1 }}
+```
+
+```bash
+helm template x rambo --show-only templates/deployment.yaml | grep replicas
+#   replicas: 1
+helm template x rambo --show-only templates/deployment.yaml --set replicaCount=3 | grep replicas
+#   replicas: 3
+```
+
+Kľúč `replicaCount` je štandardný (kostra z `helm create`, Bitnami). Bez `quote` — je to číslo.
+
+</Solution>
+
+### 9.3 · Rambo cez kostru
+
+Sprav chart `rambo-de` cez `helm create` a bez úpravy šablón ho nasaď tak, aby spúšťal `bletvaska/rambo:1` na porte 8000.
+
+<Solution>
+
+```bash
+helm create rambo-de
+cat > rambo-values.yaml <<'EOF'
+image:
+  repository: bletvaska/rambo
+  tag: "1"
+service:
+  port: 8000
+EOF
+helm template rambo-de ./rambo-de -f rambo-values.yaml | grep -E 'image:|port:|containerPort'
+helm install rambo-de ./rambo-de -f rambo-values.yaml
+```
+
+Tag daj do úvodzoviek — `1` bez nich je v YAML číslo.
+
+</Solution>

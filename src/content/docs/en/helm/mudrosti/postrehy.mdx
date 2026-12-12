@@ -1,6 +1,6 @@
 ---
 title: Observations
-description: Headlamp as the successor to Kubernetes Dashboard, dselect and package managers, course machines from an AWS template, why to speak up when something doesn't work, and the two daily battles.
+description: Headlamp as the successor to Kubernetes Dashboard, dselect and package managers, course machines from an AWS template, why to speak up when something doesn't work, the two daily battles, an invisible bug in AppArmor, learning from Bitnami, and more than one road to the goal.
 kind: wisdom
 sidebar:
   order: 91
@@ -32,7 +32,7 @@ The machine has a set lifetime, and on *shutdown* it's terminated straight away;
 
 ## When it doesn't work, speak up
 
-The WordPress lab didn't work for anyone — a broken MariaDB image. Everyone struggled with the same thing for an hour and nobody said anything; each thought the fault was theirs.
+The WordPress lab didn't work for anyone — MariaDB wouldn't start (as it turned out on day 2, because of AppArmor on the new lab machines). Everyone struggled with the same thing for an hour and nobody said anything; each thought the fault was theirs.
 
 > "You learn the most right now, when it doesn't work."
 
@@ -45,3 +45,25 @@ But when you get stuck, speak up — you may not be the only one, and it may not
 > "The whole day is one big battle: in the morning with hunger, in the afternoon with sleep."
 
 <p class="wisdom-day">Day 1</p>
+
+## An invisible bug
+
+Day 1's WordPress lab turned out to be about neither the chart nor the image. According to the lecturer: he had meanwhile moved the lab machines to the new **Ubuntu 26.04**, whose **AppArmor** (a kernel security module) didn't allow a container to send a signal to itself. MariaDB's initialization waited for such a signal — and never got it. The same lab simply hadn't been done in the Kubernetes course, so it never showed up.
+
+He found the cause with Claude: *"I'd have searched for that I don't know how long — such an invisible bug."*
+
+<p class="wisdom-day">Day 2</p>
+
+## Learn from the best
+
+Asked when to bump your own chart's version and how to build it: conventions differ from project to project, and the decision is yours. But look at how **Bitnami** does it — in the lecturer's view they make the best charts, with the richest configuration and documentation.
+
+<p class="wisdom-day">Day 2</p>
+
+## More than one road
+
+In the lab the lecturer exposed Headlamp with `kubectl expose`, participants with `helm upgrade --set`, and some right in the values file. The lecturer was surprised — and pleased:
+
+> "That's what's great about IT. It's not always just one road that leads to the goal."
+
+<p class="wisdom-day">Day 2</p>

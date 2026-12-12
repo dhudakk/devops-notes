@@ -1,0 +1,338 @@
+---
+title: Startery a závislosti
+description: Vlastná kostra chartov cez helm create --starter, umbrella charty so subchartami v priečinku charts, hodnoty pre subcharty, závislosti v Chart.yaml (WordPress + Adminer), helm dependency list a update, Chart.lock a helm package --dependency-update.
+kind: chapter
+day: 2
+sidebar:
+  order: 10
+  label: 10 · Startery a závislosti
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **Starter** je vlastná kostra: `helm create hello-ng --starter /cesta/k/starter`. Bez cesty ho Helm hľadá v `~/.local/share/helm/starters/`.
+- Závislosti chartu tromi spôsobmi: **subcharty** v priečinku `charts/` (*umbrella chart*), zoznam **`dependencies` v `Chart.yaml`**, alebo oboje.
+- Hodnoty pre subchart sú pod jeho menom: `--set frontend.replicaCount=3`, vo values `frontend:` → `replicaCount: 3`.
+- `dependencies` = `name`, `version`, `repository` (aj `file://../cesta`). `helm dependency list` ukáže stav, **`helm dependency update`** ich stiahne do `charts/` a zapíše **`Chart.lock`**.
+- `helm package` bez stiahnutých závislostí zlyhá; `helm package --dependency-update` ich stiahne sám.
+</KeyPoints>
+
+## Startery
+
+Z čoho robí `helm create` kostru? Má ju zabudovanú. Firma by ale chcela, aby každý nový chart vyzeral rovnako — rovnaká štruktúra README, rovnaké šablóny podľa vašich pravidiel. Na to je **starter**: priečinok s chartom, z ktorého sa nové charty kopírujú.
+
+Lektor si spravil starter z bežnej kostry a každý YAML súbor v ňom „podpísal“ prvým riadkom:
+
+```bash
+helm create starter
+cd starter
+find . -name "*yaml" -exec sed -i '1i# Created by mirek (c) 2026\n' {} \;
+head -n 5 templates/deployment.yaml
+# # Created by mirek (c) 2026
+#
+# apiVersion: apps/v1
+# kind: Deployment
+# metadata:
+cd ..
+```
+
+`find` nájde všetky `*yaml` a pre každý spustí `sed`, ktorý pred prvý riadok (`1i`) vloží text, priamo v súbore (`-i`). `{} \;` je miesto pre meno súboru a koniec príkazu pre `-exec`.
+
+Nový chart zo startera:
+
+```bash
+helm create hello-ng --starter starter
+# Error: could not load /home/ubuntu/.local/share/helm/starters/starter: … no such file or directory
+```
+
+S **menom** hľadá Helm starter v priečinku starterov (`~/.local/share/helm/starters/`, presnejšie `$HELM_DATA_HOME/starters`). Vlastný priečinok mu daj **absolútnou cestou**:
+
+```bash
+helm create hello-ng --starter "$(pwd)/starter"
+head -n 2 hello-ng/templates/service.yaml
+# # Created by mirek (c) 2026
+```
+
+Starter môžeš mať v Gite a čas od času si ho synchronizovať — tak budú mať všetci vo firme rovnaký základ.
+
+:::tip[`<CHARTNAME>` v starteri]
+Mimo kurzu: ak v šablónach alebo values startera napíšeš `<CHARTNAME>`, `helm create` ho nahradí menom nového chartu (overené s Helmom 4.3.3; v README nie). Pomocné šablóny ako `starter.fullname` fungujú aj bez toho — mená objektov sa skladajú z `.Chart.Name`.
+:::
+
+## Tri spôsoby závislostí
+
+Chart môže závisieť od iných chartov — WordPress potrebuje databázu MariaDB. V Linuxe je to meta balík LibreOffice, ktorý sám nemá skoro nič, iba závislosti na Writeri, Calcu…
+
+Zo slajdu *Helm Chart Dependencies*:
+
+1. **ako súčasť chartu** — v priečinku `charts/`; tzv. **umbrella charty** (subcharty),
+2. **odkazom na iné (existujúce) charty** — v `Chart.yaml`,
+3. **kombinácia oboch**.
+
+## Umbrella chart
+
+Naivná trojvrstvová aplikácia — frontend, backend, databáza. Hlavný chart bude iba „dáždnik“ bez vlastných šablón:
+
+```bash
+helm create umbrella
+cd umbrella
+rm -rf templates/* values.yaml      # ostane Chart.yaml, prázdny templates/ a charts/
+cd charts
+helm create frontend
+helm create backend
+helm create database
+cd ../..
+```
+
+Každý subchart je **normálny chart** s celou štruktúrou. Inštalácia celku:
+
+```bash
+helm install umbrella ./umbrella
+kubectl get all
+# deployment.apps/umbrella-backend    1/1
+# deployment.apps/umbrella-database   1/1
+# deployment.apps/umbrella-frontend   1/1
+# service/umbrella-backend, umbrella-database, umbrella-frontend …
+```
+
+Všetky tri bežia (každý zatiaľ s Nginxom z kostry — teraz nejde o obsah). Balík:
+
+```bash
+helm package umbrella        # umbrella-0.1.0.tgz
+```
+
+V archíve nie je `templates/` s obsahom, ale `charts/` so všetkými tromi subchartami v ich priečinkoch.
+
+### Hodnoty pre subcharty
+
+Chceme tri repliky frontendu:
+
+```bash
+helm upgrade umbrella ./umbrella --set replicaCount=3
+```
+
+Nestane sa nič — `replicaCount` na najvyššej úrovni patrí hlavnému chartu, nie subchartom. Hodnota pre subchart sa píše **pod jeho menom**:
+
+```bash
+helm upgrade umbrella ./umbrella --set frontend.replicaCount=3
+```
+
+V súbore je to vnorený YAML — pod meno subchartu vložíš celý obsah jeho values:
+
+```yaml title="umbrella-values.yaml"
+frontend:
+  replicaCount: 2
+backend:
+  replicaCount: 3
+```
+
+```bash
+helm upgrade umbrella ./umbrella -f umbrella-values.yaml
+kubectl get pods        # 2 × frontend, 3 × backend, 1 × database
+```
+
+Takto sme na 1. deň nastavovali MariaDB v charte WordPress (`mariadb.auth…`).
+
+## Závislosti v Chart.yaml
+
+Druhý spôsob: chart si závislosti **nemá** pri sebe, iba ich vymenuje v `Chart.yaml` pod kľúčom `dependencies`. Zo slajdu:
+
+```yaml
+# Chart.yaml
+dependencies:
+  - name: nginx
+    version: "1.2.3"
+    repository: "https://repo.com/charts"
+
+    # path to local dependency chart
+    repository: "file://../path/to/nginx"
+```
+
+Každá položka má **meno**, **verziu** a **repozitár** — adresu ako pri `helm repo add`, alebo `file://` s cestou k chartu na disku.
+
+Lektor prebalil WordPress od Bitnami a pridal k nemu Adminer:
+
+```bash
+helm create wordpress-deps
+cd wordpress-deps
+rm -rf templates/* values.yaml charts
+```
+
+```yaml title="Chart.yaml"
+apiVersion: v2
+name: wordpress-deps
+description: A Helm chart for Kubernetes
+type: application
+version: 0.1.0
+appVersion: "1.16.0"
+
+dependencies:
+  - name: wordpress
+    version: 34.2.6
+    repository: https://charts.bitnami.com/bitnami
+
+  - name: adminer
+    repository: https://startechnica.github.io/apps
+    version: 1.1.1
+```
+
+Verziu chartu WordPressu zistíš na Artifact Hube alebo cez `helm search repo bitnami/wordpress --versions`. Pri Admineri sa hľadal chart, ktorý funguje: prvý (`ectobit`) mal neplatnú adresu repozitára (*404 Not Found* na `index.yaml`), druhý bol iba v OCI registri a stiahnutie zlyhalo. Fungoval až chart od `startechnica` — adresu repozitára ukazuje Artifact Hub v okne **Install**.
+
+### helm dependency
+
+```bash
+helm dependency list
+# NAME       VERSION  REPOSITORY                           STATUS
+# wordpress  34.2.6   https://charts.bitnami.com/bitnami   missing
+# adminer    1.1.1    https://startechnica.github.io/apps  missing
+```
+
+`missing` — v `charts/` zatiaľ nie sú. Stiahne ich:
+
+```bash
+helm dependency update
+# Saving 2 charts
+# Downloading wordpress from repo https://charts.bitnami.com/bitnami
+# Pulled: registry-1.docker.io/bitnamicharts/wordpress:34.2.6
+# Downloading adminer from repo https://startechnica.github.io/apps
+# Deleting outdated charts
+
+helm dependency list            # STATUS: ok
+ls charts/
+# adminer-1.1.1.tgz  wordpress-34.2.6.tgz
+```
+
+| Príkaz | Čo robí |
+| --- | --- |
+| `helm dependency list` | závislosti z `Chart.yaml` a ich stav |
+| `helm dependency update` | stiahne závislosti podľa `Chart.yaml` do `charts/` a zapíše `Chart.lock` |
+| `helm dependency build` | stiahne presne verzie zapísané v `Chart.lock` |
+
+**`Chart.lock`** zapisuje, ktoré verzie sa naozaj stiahli (s odtlačkom) — ako lock súbory v iných správcoch balíčkov.
+
+Inštalácia:
+
+```bash
+helm install wordpress .
+kubectl get all
+# deployment.apps/wordpress-wordpress   (WordPress)
+# statefulset.apps/wordpress-mariadb    (MariaDB — závislosť WordPressu)
+# deployment.apps/wordpress-adminer     (Adminer)
+```
+
+Nainštalovalo sa všetko: WordPress, jeho MariaDB aj Adminer.
+
+### Balík so závislosťami
+
+Keď `charts/` a `Chart.lock` zmažeš a skúsiš zabaliť:
+
+```bash
+helm package wordpress-deps
+# Error: found in Chart.yaml, but missing in charts/ directory: wordpress, adminer
+
+helm package wordpress-deps --dependency-update      # stiahne závislosti a zabalí
+```
+
+V priečinku `charts/` sú závislosti ako `.tgz`, ale vo výslednom balíku sú **rozbalené** v priečinkoch `charts/wordpress/` a `charts/adminer/`. Načo baliť niečo, čo už je zbalené — vnorený archív by bol akurát väčší.
+
+Výsledok je teda rovnaký ako pri umbrella charte. Rozdiel je, odkiaľ sa subcharty vezmú: buď ich do `charts/` dáš (alebo vytvoríš) sám, alebo ich vymenuješ v `Chart.yaml` a Helm ich stiahne. Alebo oboje.
+
+## Otestuj sa
+
+<Question q="Prečo `helm create hello-ng --starter starter` nenašiel starter v aktuálnom priečinku?">
+Meno bez cesty Helm hľadá v priečinku starterov (`~/.local/share/helm/starters/`). Vlastný priečinok treba zadať absolútnou cestou, napr. `--starter "$(pwd)/starter"`.
+</Question>
+
+<Question q="Aké sú tri spôsoby, ako môže chart závisieť od iných chartov?">
+Subcharty priamo v priečinku `charts/` (umbrella chart), zoznam `dependencies` v `Chart.yaml`, alebo kombinácia oboch.
+</Question>
+
+<Question q="Prečo `--set replicaCount=3` na umbrella charte nezmenil počet podov frontendu?">
+Hodnota na najvyššej úrovni patrí hlavnému chartu. Pre subchart sa píše pod jeho menom: `--set frontend.replicaCount=3`.
+</Question>
+
+<Question q="Čo znamená `missing` v `helm dependency list` a ako to vyriešiš?">
+Závislosť je v `Chart.yaml`, ale nie je stiahnutá v `charts/`. `helm dependency update` ju stiahne (alebo `helm package --dependency-update`).
+</Question>
+
+<Question q="Na čo je `Chart.lock`?">
+Zapisuje presné verzie závislostí, ktoré `helm dependency update` stiahol. `helm dependency build` podľa neho stiahne rovnaké verzie.
+</Question>
+
+<Question q="Ako zadáš závislosť na charte, ktorý máš iba lokálne na disku?">
+V `Chart.yaml` s `repository: "file://../cesta/k/chartu"`.
+</Question>
+
+## Cvičenia
+
+### 10.1 · Firemný starter
+
+Sprav starter `company`, v ktorom bude mať každý nový chart README so svojím menom a v `values.yaml` predvolene 2 repliky. Vytvor z neho chart `shop` a over oboje.
+
+<p class="practises">Precvičíš: `helm create --starter`, `<CHARTNAME>`, absolútna cesta.</p>
+
+<Solution variant="hint">
+`<CHARTNAME>` sa nahrádza v šablónach a values, nie v README. README môže zostať všeobecné — alebo ho vygeneruj inak.
+</Solution>
+
+<Solution>
+
+```bash
+helm create company
+sed -i 's/^replicaCount: 1/replicaCount: 2/' company/values.yaml
+printf '# Chart\n\nMaintained by the platform team.\n' > company/README.md
+helm create shop --starter "$(pwd)/company"
+grep '^replicaCount' shop/values.yaml      # replicaCount: 2
+head -n 3 shop/README.md
+grep '^name:' shop/Chart.yaml              # name: shop
+```
+
+</Solution>
+
+### 10.2 · Umbrella s hodnotami
+
+Sprav umbrella chart `shop-stack` so subchartmi `web` a `api`. Nainštaluj ho tak, aby `web` mal 2 repliky a `api` 3, a over, že hodnota bez mena subchartu nič nezmení.
+
+<Solution>
+
+```bash
+helm create shop-stack
+rm -rf shop-stack/templates/* shop-stack/values.yaml
+helm create shop-stack/charts/web
+helm create shop-stack/charts/api
+cat > stack-values.yaml <<'EOF'
+web:
+  replicaCount: 2
+api:
+  replicaCount: 3
+EOF
+helm template s ./shop-stack --set replicaCount=5 | grep replicas    # všade 1
+helm template s ./shop-stack -f stack-values.yaml | grep -E '^  name: s-|replicas'
+helm install s ./shop-stack -f stack-values.yaml
+```
+
+</Solution>
+
+### 10.3 · WordPress + Adminer
+
+Zopakuj chart `wordpress-deps` so závislosťami WordPress 34.2.6 (Bitnami) a Adminer 1.1.1 (startechnica). Zabaľ ho bez ručného `helm dependency update` a pozri sa, čo je v archíve.
+
+<Solution>
+
+```bash
+helm create wordpress-deps
+rm -rf wordpress-deps/templates/* wordpress-deps/values.yaml wordpress-deps/charts
+# do wordpress-deps/Chart.yaml dopíš dependencies (pozri vyššie)
+helm dependency list wordpress-deps                 # missing
+helm package wordpress-deps --dependency-update
+tar tzf wordpress-deps-0.1.0.tgz | cut -d/ -f1-3 | sort -u
+# wordpress-deps/Chart.lock
+# wordpress-deps/Chart.yaml
+# wordpress-deps/charts/adminer
+# wordpress-deps/charts/wordpress
+```
+
+</Solution>

@@ -1,6 +1,6 @@
 ---
 title: Ťahák
-description: Príkazy Helmu z kurzu — repozitáre, vyhľadávanie, charty, inštalácia, upgrade, rollback a hodnoty — štruktúra chartu, priorita hodnôt a pasce na jednej stránke.
+description: Príkazy Helmu z kurzu — repozitáre, inštalácia, upgrade, rollback, hodnoty, tvorba chartov, závislosti, vlastný repozitár a pluginy — štruktúra chartu, šablóny, priorita hodnôt a pasce na jednej stránke.
 kind: cheatsheet
 sidebar:
   order: 90
@@ -77,6 +77,48 @@ service:
     https: 8443
 ```
 
+```bash title="Vlastný chart" wrap
+helm create hello-world                # kostra
+helm create hello-ng --starter "$(pwd)/starter"
+helm lint hello-world                  # statická kontrola
+helm template .                        # vyrenderuj bez inštalácie
+helm template xxx . --show-only templates/service.yaml --set service.port=8000
+helm install hello ./hello-world       # z priečinka
+helm package hello-world               # → hello-world-0.1.0.tgz
+helm upgrade hello hello-world-0.1.0.tgz
+helm test hello                        # pody s hook: test
+```
+
+```bash title="Závislosti" wrap
+helm dependency list                   # missing / ok
+helm dependency update                 # stiahni do charts/, zapíš Chart.lock
+helm dependency build                  # podľa Chart.lock
+helm package wordpress-deps --dependency-update
+helm upgrade umbrella ./umbrella --set frontend.replicaCount=3
+```
+
+```bash title="Vlastný repozitár" wrap
+mkdir charts && mv *.tgz charts/
+helm repo index charts/                # → charts/index.yaml
+cd charts && python3 -m http.server 9000
+helm repo add mirek http://localhost:9000
+helm repo update && helm search repo mirek/
+helm install umbrella mirek/umbrella
+```
+
+```bash title="Pluginy a nástroje" wrap
+helm plugin list
+helm plugin install https://github.com/databus23/helm-diff --verify=false
+helm diff upgrade www bitnami/nginx --version 14.0.0
+helm diff revision www 1 2
+helm plugin uninstall diff
+
+helm plugin install https://github.com/komodorio/helm-dashboard.git --verify=false
+helm dashboard --port 8000 --bind 0.0.0.0
+
+kubectl create token headlamp --namespace headlamp   # prihlásenie do Headlampu
+```
+
 </div>
 
 ## Chart
@@ -94,7 +136,8 @@ nginx/
     ├── NOTES.txt   ← text po inštalácii
     ├── _helpers.tpl
     ├── deployment.yaml
-    └── svc.yaml …
+    ├── svc.yaml …
+    └── tests/      ← helm test
 ```
 
 ```yaml title="Šablóna" wrap
@@ -108,6 +151,37 @@ APP VERSION: {{ .Chart.AppVersion }}
 
 # filtre cez rúru
 namespace: {{ include "common.names.namespace" . | quote }}
+
+# jedinečné mená objektov
+name: {{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}
+port: {{ .Values.service.port | default 80 }}   # quote nie na čísla
+
+# podmienka
+{{- if .Values.ingress.enabled }} … {{- end }}
+```
+
+```yaml title="Chart.yaml so závislosťami" wrap
+apiVersion: v2              # povinné
+name: wordpress-deps        # povinné
+version: 0.1.0              # povinné (verzia chartu)
+appVersion: "1.16.0"
+type: application           # alebo library
+dependencies:
+  - name: wordpress
+    version: 34.2.6
+    repository: https://charts.bitnami.com/bitnami
+  - name: adminer
+    version: 1.1.1
+    repository: https://startechnica.github.io/apps
+  # lokálne: repository: "file://../cesta/k/chartu"
+```
+
+```yaml title="Hodnoty pre subcharty" wrap
+# umbrella-values.yaml
+frontend:            # meno subchartu
+  replicaCount: 2
+backend:
+  replicaCount: 3
 ```
 
 </div>
@@ -125,6 +199,10 @@ namespace: {{ include "common.names.namespace" . | quote }}
 | **chart version** | verzia balíka (`version` v `Chart.yaml`) |
 | **app version** | verzia aplikácie vo vnútri (`appVersion`) |
 | **Tiller** | služba v klastri pre Helm 2; od Helm 3 nie je |
+| **subchart / umbrella chart** | chart v priečinku `charts/` iného chartu; umbrella = chart, ktorý iba združuje subcharty |
+| **starter** | vlastná kostra pre `helm create --starter` |
+| **index.yaml** | katalóg repozitára — `helm repo index` |
+| **Chart.lock** | presné verzie stiahnutých závislostí |
 
 **Priorita hodnôt:** predvolené v charte < `-f súbor.yaml` (neskorší vyhráva) < `--set`.
 
@@ -149,3 +227,17 @@ namespace: {{ include "common.names.namespace" . | quote }}
 | starší chart = starší obraz | Bitnami ťahá obrazy s tagom `latest` — zmeň `image.tag` |
 | menný priestor pri `-n` vznikne sám | iba s `--create-namespace` |
 | hodnoty závislosti na najvyššej úrovni | pod menom závislosti: `mariadb.auth.rootPassword` |
+| `chart.yaml` stačí | presne `Chart.yaml`, inak *Chart.yaml file is missing* |
+| `.values.x` | `.Values.x` — veľké V |
+| natvrdo `name: rambo` v šablóne | druhý release narazí; `{{ .Release.Name }}-{{ .Chart.Name }}` |
+| natvrdo `nodePort: 30000` | platí pre celý klaster — vynechaj, pridelí sa sám |
+| `port: {{ … \| quote }}` | reťazec — Kubernetes ho pri porte odmietne |
+| `helm template XXX` | meno releasu iba malými písmenami (najviac 53 znakov) |
+| `--starter starter` nájde priečinok vedľa | hľadá v `~/.local/share/helm/starters` — daj absolútnu cestu |
+| `--set replicaCount=3` zmení subchart | `--set frontend.replicaCount=3` |
+| `helm package` stiahne závislosti sám | iba s `--dependency-update` |
+| nový balík v repozitári je hneď vidno | `helm repo index` + u používateľa `helm repo update` |
+| `kubectl expose` služba patrí releasu | Helm o nej nevie, `uninstall` ju nechá |
+| `helm upgrade --set …` zachová staré values | iba s `--reuse-values` |
+| plugin z GitHubu sa v Helme 4 nainštaluje | potrebuje `--verify=false` |
+| `helm dashboard` dostupný zvonku | predvolene localhost:8080 — `--bind 0.0.0.0 --port …` |

@@ -1,0 +1,329 @@
+---
+title: Your Own Repository and Plugins
+description: A chart repository as index.yaml on a web server, helm repo index, serving it with python -m http.server, adding your own repository, the helm diff and Helm Dashboard plugins, and the Awesome Helm list.
+kind: chapter
+day: 2
+sidebar:
+  order: 11
+  label: 11 · Repository and Plugins
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- A **chart repository** = a web location with an **`index.yaml`** file (the catalogue — essentially every chart's `Chart.yaml` joined together) and `.tgz` archives.
+- `helm repo index charts/` generates `index.yaml` for a folder of packages. Even `python3 -m http.server 9000` is enough to serve it.
+- The user: `helm repo add mirek http://<address>:9000` → `helm repo update` → `helm install umbrella mirek/umbrella`.
+- **Plugins**: `helm plugin install <URL>`, `list`, `uninstall`. In Helm 4 an unsigned plugin needs `--verify=false`.
+- **helm diff** shows changes before an upgrade (`helm diff upgrade …`) and between revisions (`helm diff revision www 1 2`). **Helm Dashboard** is a web UI for releases.
+</KeyPoints>
+
+## What a repository is
+
+Bitnami's repository is at `https://charts.bitnami.com/bitnami`. Open that address in a browser and you get *access denied* — there's nothing there. The important file is:
+
+```text
+https://charts.bitnami.com/bitnami/index.yaml
+```
+
+```yaml
+apiVersion: v1
+entries:
+  airflow:
+    - annotations:
+        # …
+      apiVersion: v2
+      appVersion: 3.0.5
+      dependencies:
+        - condition: redis.enabled
+          name: redis
+          # …
+      description: Apache Airflow is a tool to express and execute workflows …
+      name: airflow
+      urls:
+        - # …
+      version: …
+  # …
+```
+
+Under `entries` is every chart and under it a list of its versions. Each item is essentially that version's **`Chart.yaml`** (name, versions, description, dependencies…) plus the archive address (`urls`) and a digest. This is what Helm downloads on `helm repo add` and `helm repo update` — and how it knows what's in the repository.
+
+So creating a repository means **creating `index.yaml`** and putting it on the web with the packages. Helm makes the index itself.
+
+## helm repo index
+
+All packages into one folder:
+
+```bash
+mkdir charts
+mv *.tgz charts/
+ls charts/
+# hello-world-0.1.0.tgz  rambo-2026.11.1.tgz  umbrella-0.1.0.tgz  wordpress-deps-0.1.0.tgz
+
+helm repo index charts/
+ls charts/
+# hello-world-0.1.0.tgz  index.yaml  rambo-2026.11.1.tgz  umbrella-0.1.0.tgz  wordpress-deps-0.1.0.tgz
+```
+
+`helm repo index` — *generate an index file given a directory containing packaged charts*:
+
+```yaml title="charts/index.yaml"
+apiVersion: v1
+entries:
+  hello-world:
+  - apiVersion: v2
+    appVersion: 1.16.0
+    created: "2026-11-05T13:36:32…"
+    description: A Helm chart for Kubernetes
+    digest: f9c96978b7…
+    name: hello-world
+    type: application
+    urls:
+    - hello-world-0.1.0.tgz
+    version: 0.1.0
+  rambo:
+  - # …
+    description: First Blood Chart
+    name: rambo
+    urls:
+    - rambo-2026.11.1.tgz
+    version: 2026.11.1
+  # …
+  wordpress-deps:
+  - # …
+    dependencies:
+    - name: wordpress
+      repository: https://charts.bitnami.com/bitnami
+      version: 34.2.6
+    - name: adminer
+      repository: https://startechnica.github.io/apps
+      version: 1.1.1
+# …
+generated: "2026-11-05T13:36:32…"
+```
+
+For `wordpress-deps` the dependencies show too. When you add a new package, run `helm repo index` again.
+
+## On the web
+
+Any web server will do. The quickest is Python:
+
+```bash
+cd charts
+python3 -m http.server 9000
+```
+
+The `http.server` module serves the current folder on port 9000. The lecturer's port 8080 was taken (Headlamp was running on it), hence 9000. Without an `index.html` the server shows the file list (*Directory listing for /*) — `index.yaml` and the packages are available.
+
+If you don't want to show the file list, put an `index.html` in the folder (e.g. with instructions for adding the repository). Helm ignores it and reads only `index.yaml`:
+
+```html
+<h1>Kubernetes Helm charts by mirek</h1>
+```
+
+### Using it
+
+Like anyone else:
+
+```bash
+helm repo add mirek http://localhost:9000      # Helm appends /index.yaml itself
+helm repo list
+helm repo update
+# ...Successfully got an update from the "mirek" chart repository
+helm search repo mirek/
+# mirek/hello-world      0.1.0       1.16.0  A Helm chart for Kubernetes
+# mirek/rambo            2026.11.1   1.16.0  First Blood Chart
+# mirek/umbrella         0.1.0       1.16.0  A Helm chart for Kubernetes
+# mirek/wordpress-deps   0.1.0       1.16.0  A Helm chart for Kubernetes
+
+helm install umbrella mirek/umbrella
+kubectl get all          # frontend, backend, database
+```
+
+(`mirek/rambo` didn't work for the lecturer — his old version of the chart still had a hard-coded NodePort that was already taken.)
+
+You can register such a repository on Artifact Hub, and from then on anyone in the world can find it. It also shows that `helm repo add` is just an **alias**: Helm remembers the name and the address it fetches `index.yaml` from.
+
+## Plugins
+
+Just as **Krew** extends `kubectl`, Helm has **plugins**. There's a list on the [Helm Plugins ↗](https://helm.sh/docs/community/related/) page; on GitHub you find them by the `helm-plugin` tag. There are many — the question is which are worth using.
+
+```bash
+helm plugin list                          # installed plugins
+helm plugin install <URL or path>
+helm plugin uninstall <name>
+```
+
+### helm diff
+
+A popular plugin that shows the **difference** between what's running and what an upgrade would do — or between two revisions. Handy with Bitnami, which can release two chart versions in a day where the change is one line.
+
+```bash
+helm plugin install https://github.com/databus23/helm-diff
+# Error: plugin source does not support verification. Use --verify=false to skip verification
+
+helm plugin install https://github.com/databus23/helm-diff --verify=false
+helm plugin list
+# NAME  VERSION  TYPE        APIVERSION  PROVENANCE  SOURCE
+# diff  3.15.15  cli/v1      legacy      unknown     unknown
+```
+
+Helm 4 verifies plugin signatures by default; a plugin installed from a Git repository has no signature, hence `--verify=false` (*NOT recommended* — install only plugins you trust). A `helm diff` command appears:
+
+```bash
+helm install www bitnami/nginx --version 13.0.0
+
+# what an upgrade to 14.0.0 would change — nothing is installed:
+helm diff upgrade www bitnami/nginx --version 14.0.0
+```
+
+```diff
+default, www-nginx, Service (v1) has changed:
+  # Source: nginx/templates/svc.yaml
+  apiVersion: v1
+  kind: Service
+  metadata:
+    name: www-nginx
+    namespace: "default"
+    labels:
+      app.kubernetes.io/name: nginx
+-     helm.sh/chart: nginx-13.0.0
++     helm.sh/chart: nginx-14.0.0
+      app.kubernetes.io/instance: www
+      app.kubernetes.io/managed-by: Helm
+  spec:
+    type: LoadBalancer
+…
+```
+
+Lines with `-` disappear, lines with `+` appear. Between versions 13 and 14 mostly labels and a few details changed.
+
+After an actual upgrade you can compare a release's **revisions** too:
+
+```bash
+helm upgrade www bitnami/nginx --version 14.0.0
+helm diff revision www 1 2
+```
+
+Uninstalling:
+
+```bash
+helm plugin uninstall diff
+# Uninstalled plugin: diff
+```
+
+### Helm Dashboard
+
+Headlamp can manage Helm charts, but a dedicated web UI for Helm is **Helm Dashboard** ([komodorio/helm-dashboard ↗](https://github.com/komodorio/helm-dashboard)). It's installed as a plugin too:
+
+```bash
+helm plugin install https://github.com/komodorio/helm-dashboard.git --verify=false
+helm dashboard --help
+helm dashboard --port 8000 --bind 0.0.0.0
+```
+
+By default it runs on port 8080 and only for localhost. `--port 8000` because Headlamp had 8080; `--bind 0.0.0.0` so you can connect from another address (a security trade-off — anyone can connect then).
+
+<figure>
+  <img src="/devops-notes/images/helm/helm-dashboard.webp" alt="Helm Dashboard in a browser: tabs Installed, Repository, and Help. On the left Clusters (default) and Namespaces (default, headlamp, kube-system). On the right Installed Charts (4): rampo — FAILED, chart rambo-2026.11.1, First Blood Chart; umbrella — DEPLOYED, umbrella-0.1.0; wordpress — DEPLOYED, wordpress-deps-0.1.0; each with revision #1, namespace default, and age." width="1722" height="970" loading="lazy" />
+  <figcaption>Helm Dashboard — the day's releases, including a failed one. Recording 01:06:30 (afternoon).</figcaption>
+</figure>
+
+For each release you see the status, chart, revision, namespace, and details when you click it. The *Repository* tab shows the added repositories.
+
+### Awesome Helm
+
+[Awesome Helm ↗](https://github.com/cdwv/awesome-helm) — *a collaborative list of awesome Helm resources*: guides, repositories and hubs besides Artifact Hub, application repositories, plugins, tools, testing… The lecturer showed a similar list for Python and Docker too.
+
+## Test yourself
+
+<Question q="What must be on the web for it to be a Helm repository?">
+An `index.yaml` file (the catalogue of charts and their versions) and the `.tgz` archives it points to. `helm repo index <folder>` makes it.
+</Question>
+
+<Question q="What is in `index.yaml`?">
+Under `entries`, every chart and a list of its versions. Each version = data from `Chart.yaml` (name, versions, description, dependencies) + the archive `urls` and a `digest`.
+</Question>
+
+<Question q="You added a new package to the folder. What's needed for users to see it?">
+Run `helm repo index` again (it updates `index.yaml`). Users then run `helm repo update`.
+</Question>
+
+<Question q="Why does `helm plugin install https://github.com/databus23/helm-diff` need `--verify=false`?">
+Helm 4 verifies plugin signatures by default, and a plugin from a Git repository has no signature. `--verify=false` skips the check — only for plugins you trust.
+</Question>
+
+<Question q="What is `helm diff upgrade` for?">
+It shows what would change in the cluster if you ran the given `helm upgrade` — without installing. `helm diff revision` compares two revisions of a release.
+</Question>
+
+<Question q="What does `--bind 0.0.0.0` do for `helm dashboard`?">
+The dashboard listens on all addresses, not just localhost — you can connect from another computer. It also means anyone who can reach the port can connect.
+</Question>
+
+## Exercises
+
+### 11.1 · Your own repository
+
+Package two of your charts, make a repository from them, serve it on port 9000, and add it as `mine`. Install a chart from it.
+
+<p class="practises">Practises: `helm package`, `helm repo index`, `python3 -m http.server`, `helm repo add`.</p>
+
+<Solution>
+
+```bash
+helm package hello-world
+helm package umbrella
+mkdir -p charts && mv *.tgz charts/
+helm repo index charts/
+cd charts && python3 -m http.server 9000 &      # or in a second terminal
+cd ..
+helm repo add mine http://localhost:9000
+helm repo update
+helm search repo mine/
+helm install u mine/umbrella
+```
+
+On the lab machine the port must be open if the repository should be addable from another computer.
+
+</Solution>
+
+### 11.2 · A new version in the repository
+
+Bump the `hello-world` chart to 0.2.0, package it, add it to the repository, and upgrade the release from the repository. What must the repository maintainer do, and what the user?
+
+<Solution>
+
+```bash
+sed -i 's/^version: 0.1.0/version: 0.2.0/' hello-world/Chart.yaml
+helm package hello-world -d charts/       # -d = destination folder
+helm repo index charts/                   # maintainer: updates index.yaml
+helm repo update                          # user: downloads the new catalogue
+helm search repo mine/hello-world --versions
+# mine/hello-world  0.2.0 …
+# mine/hello-world  0.1.0 …
+helm upgrade hello mine/hello-world
+```
+
+Without `helm repo index` the index doesn't know about the new package; without `helm repo update` the user's local catalogue doesn't.
+
+</Solution>
+
+### 11.3 · The difference before an upgrade
+
+With the `diff` plugin, find out what upgrading release `www` from `bitnami/nginx` 13.0.0 to 14.0.0 would change, then do the upgrade and compare the revisions. Finally uninstall the plugin.
+
+<Solution>
+
+```bash
+helm plugin install https://github.com/databus23/helm-diff --verify=false
+helm install www bitnami/nginx --version 13.0.0
+helm diff upgrade www bitnami/nginx --version 14.0.0
+helm upgrade www bitnami/nginx --version 14.0.0
+helm diff revision www 1 2
+helm plugin uninstall diff
+```
+
+</Solution>

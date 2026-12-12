@@ -1,0 +1,375 @@
+---
+title: Your Own Chart
+description: The chart skeleton from helm create, the required Chart.yaml fields, the charts and templates folders, tests with helm test, .helmignore, installing from a folder, helm package, helm template with --show-only and --set, release-name, and the helm lint linter.
+kind: chapter
+day: 2
+sidebar:
+  order: 8
+  label: 08 · Your Own Chart
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- `helm create hello-world` creates a **chart skeleton** — `Chart.yaml`, `values.yaml`, `charts/`, `templates/` (with a sample Nginx), `.helmignore`.
+- Required in `Chart.yaml`: `apiVersion`, `name`, `version`. The skeleton also has `description`, `type: application`, and `appVersion`. The file must be named exactly **`Chart.yaml`**.
+- `helm install hello ./hello-world` installs straight **from the folder**; `helm package hello-world` makes **`hello-world-0.1.0.tgz`**, which you can install and upgrade too.
+- `helm template .` renders the manifests **without installing**. `--show-only templates/service.yaml` renders one template, `--set` sets values, the first argument is the release name (otherwise `release-name`).
+- `helm lint` — a static check of the chart (template syntax, missing files, recommendations).
+</KeyPoints>
+
+## helm create
+
+```bash
+helm create hello-world
+# Creating hello-world
+```
+
+```text
+hello-world/
+├── .helmignore
+├── Chart.yaml
+├── values.yaml
+├── charts/
+└── templates/
+    ├── NOTES.txt
+    ├── _helpers.tpl
+    ├── deployment.yaml
+    ├── hpa.yaml
+    ├── httproute.yaml
+    ├── ingress.yaml
+    ├── service.yaml
+    ├── serviceaccount.yaml
+    └── tests/
+        └── test-connection.yaml
+```
+
+Like any good computer scientist, the lecturer starts with *Hello World*. The skeleton is a working chart right away: it packages **Nginx** (`values.yaml` has `image.repository: nginx`).
+
+:::note[File names]
+Some names must be exact: a chart without a `Chart.yaml` file (capital C) isn't a chart — `helm lint` and `helm template` report *Chart.yaml file is missing* even with a `chart.yaml` right there. For others, like the README, case doesn't matter as much.
+:::
+
+### Chart.yaml
+
+Without comments it's short:
+
+```yaml
+apiVersion: v2
+name: hello-world
+description: A Helm chart for Kubernetes
+type: application
+version: 0.1.0
+appVersion: "1.16.0"
+```
+
+| Key | Meaning |
+| --- | --- |
+| `apiVersion` | chart format version (`v2` = Helm 3 and newer) |
+| `name` | the chart's name |
+| `description` | a one-line description |
+| `type` | `application`, or `library` (only helper templates for other charts) |
+| `version` | **chart version** — bump it with every change to the package |
+| `appVersion` | **app version** inside |
+
+Other keys (`home`, `icon`, `keywords`, `sources`, `maintainers`, `dependencies`…) are optional — you saw many of them in Bitnami's `Chart.yaml` on day 1.
+
+### charts/
+
+A folder for **subcharts** — other charts nested in this one. Like the OpenOffice meta package in Linux: it has almost nothing itself, only dependencies (Writer, Calc, Impress…). See [Dependencies](/devops-notes/en/helm/zavislosti/).
+
+### templates/
+
+Manifest **templates**: deployment, service, HPA, HTTPRoute (Gateway API), Ingress, ServiceAccount. `_helpers.tpl` holds named helper templates (e.g. `hello-world.fullname`), and `NOTES.txt` is the text shown after install.
+
+### values.yaml
+
+Everything you can set in the chart (161 lines in the skeleton; thousands at Bitnami). As the chart's author, you decide what's configurable.
+
+It's worth adding a **`README.md`** too — Artifact Hub shows it as documentation. The more professional you want to look, the more should be in it.
+
+### Tests
+
+`templates/tests/test-connection.yaml` is a chart **test** — a pod that checks something:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "{{ include "hello-world.fullname" . }}-test-connection"
+  labels:
+    {{- include "hello-world.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+spec:
+  containers:
+    - name: wget
+      image: busybox
+      command: ['wget']
+      args: ['{{ include "hello-world.fullname" . }}:{{ .Values.service.port }}']
+  restartPolicy: Never
+```
+
+The `helm.sh/hook: test` annotation means the pod doesn't start at install time, only with:
+
+```bash
+helm test hello
+```
+
+A busybox container downloads Nginx's home page with `wget`. Exit code 0 → the test passed; anything else → it failed. That's the whole principle: **a pod that runs a command**. There can be more tests — whether all the app's ports are open, whether HTTP really runs on them… You write each one yourself, because every app is different. The lecturer has met only one person so far who tests their charts; there are separate tools for more sophisticated testing.
+
+### .helmignore
+
+Like `.gitignore`: patterns of files `helm package` **leaves out** of the package — the `.git` folder, backup and temp files, editor settings.
+
+```text
+# Patterns to ignore when building packages.
+.DS_Store
+.git/
+*.swp
+*.tmp
+.vscode/
+…
+```
+
+## Installing from a folder
+
+So far we've installed `repository/chart`. A chart can also be installed straight from a folder — that's how you try it while developing:
+
+```bash
+helm install hello ./hello-world     # or from inside the folder: helm install hello .
+helm list
+kubectl get all                      # pod, service, and deployment hello-hello-world
+```
+
+The objects are called `hello-hello-world` — **release name + chart name** (that's what the `hello-world.fullname` helper does).
+
+## helm package
+
+```bash
+helm package hello-world
+# Successfully packaged chart and saved it to: /home/ubuntu/hello-world-0.1.0.tgz
+```
+
+The archive name is `name-version.tgz` — 0.1.0 is the **chart version** from `Chart.yaml`. (`appVersion` 1.16.0 has nothing to do with the actual Nginx version; the image has no tag, so the latest is pulled.)
+
+You can work with the archive too:
+
+```bash
+helm upgrade hello hello-world-0.1.0.tgz
+# … REVISION: 2
+```
+
+To make a change visible, the lecturer appended a line to `NOTES.txt` and upgraded from the folder:
+
+```bash
+echo "Created by (c)2026 mirek" >> hello-world/templates/NOTES.txt
+helm upgrade hello ./hello-world      # at the end of the output: Created by (c)2026 mirek
+```
+
+Summary: **`create`** makes the skeleton, **`package`** makes a `.tgz` archive from the folder, **`install`/`upgrade`** take a repository/chart, a folder, or an archive.
+
+## helm template
+
+`helm get manifest hello` shows the manifest of an installed release. But installing after every template change just to check it is an extra step. **`helm template`** renders the chart without installing (and without a cluster):
+
+```bash
+cd hello-world
+helm template .
+```
+
+```yaml
+---
+# Source: hello-world/templates/serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: release-name-hello-world
+  # …
+---
+# Source: hello-world/templates/service.yaml
+# …
+# Source: hello-world/templates/deployment.yaml
+# …
+# Source: hello-world/templates/tests/test-connection.yaml
+# …
+```
+
+Four manifests: ServiceAccount, Service, Deployment, and the test Pod. Where the release name should go, it says **`release-name`** — Helm doesn't know it while rendering; it learns it only at install time.
+
+**Rendering** = combining a template with data (values).
+
+### One template, your own name and values
+
+With dozens of manifests a change is hard to find. Useful flags:
+
+```bash
+helm template xxx . --show-only templates/service.yaml --set service.port=8000
+```
+
+```yaml
+---
+# Source: hello-world/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: xxx-hello-world
+  labels:
+    helm.sh/chart: hello-world-0.1.0
+    app.kubernetes.io/name: hello-world
+    app.kubernetes.io/instance: xxx
+    app.kubernetes.io/version: "1.16.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8000
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    app.kubernetes.io/name: hello-world
+    app.kubernetes.io/instance: xxx
+```
+
+- `xxx` — a release name instead of `release-name` (nothing is installed; it's just a trial),
+- `--show-only templates/service.yaml` — render only this template,
+- `--set service.port=8000` — as at install time.
+
+A release name must be lowercase (DNS name rules, at most 53 characters). `helm template XXX .` ends with *invalid release name*.
+
+### Conditional templates
+
+A template can contain a condition. `templates/ingress.yaml` starts like this:
+
+```yaml
+{{- if .Values.ingress.enabled -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+…
+{{- end }}
+```
+
+The defaults have `ingress.enabled: false`, so it doesn't render at all:
+
+```bash
+helm template xxx . --show-only templates/ingress.yaml
+# Error: could not find template templates/ingress.yaml in chart
+
+helm template xxx . --show-only templates/ingress.yaml --set ingress.enabled=true
+# kind: Ingress … name: xxx-hello-world
+```
+
+That's how a chart switches whole parts on and off by values.
+
+## helm lint
+
+A **linter** is a static analysis tool: it doesn't render the templates, it just looks for errors and potential problems in how the chart is written.
+
+```bash
+helm lint
+# ==> Linting .
+# [INFO] Chart.yaml: icon is recommended
+#
+# 1 chart(s) linted, 0 chart(s) failed
+```
+
+`INFO` is a recommendation (the icon shows on Artifact Hub); the other levels are `WARNING` and `ERROR`. With an error the chart doesn't pass. The lecturer made an error — deleted a brace on the first line of `ingress.yaml`:
+
+```text
+[ERROR] templates/: parse error at (hello-world/templates/ingress.yaml:43): unexpected {{end}}
+Error: 1 chart(s) linted, 1 chart(s) failed
+```
+
+A value that isn't in the values isn't an error — you can write any key into values. But `.values` instead of `.Values` is (the object takes a capital V):
+
+```text
+[ERROR] templates/: hello-world/templates/ingress.yaml:1:14
+  executing "hello-world/templates/ingress.yaml" at <.values.ingress.enabled>:
+    nil pointer evaluating interface {}.ingress
+```
+
+## Test yourself
+
+<Question q="What must a folder contain to be a Helm chart?">
+A file named exactly `Chart.yaml` with `apiVersion`, `name`, and `version`. Without it Helm reports *Chart.yaml file is missing*.
+</Question>
+
+<Question q="How do you install a chart you're working on in a folder?">
+`helm install hello ./hello-world` (or `helm install hello .` from inside the folder). `helm upgrade` works the same way.
+</Question>
+
+<Question q="What does `helm package hello-world` produce, and where does the number in the file name come from?">
+The archive `hello-world-0.1.0.tgz`. The number is `version` (the chart version) from `Chart.yaml`.
+</Question>
+
+<Question q="Why does `helm template .` show the name `release-name-hello-world`?">
+When rendering without installing, Helm doesn't know the release name and uses the placeholder `release-name`. Give your own as the first argument: `helm template xxx .`.
+</Question>
+
+<Question q="Why does `helm template xxx . --show-only templates/ingress.yaml` say it can't find the template?">
+The whole of `ingress.yaml` sits inside the condition `{{- if .Values.ingress.enabled -}}`, which is `false` by default, so the output is empty. With `--set ingress.enabled=true` it renders.
+</Question>
+
+<Question q="What does `helm test` do, and what does a test look like?">
+It runs pods marked with the `helm.sh/hook: test` annotation. A test is a pod that runs a command (e.g. `wget` against the service); exit code 0 = the test passed.
+</Question>
+
+<Question q="What is `.helmignore` for?">
+A list of file patterns `helm package` leaves out of the archive (e.g. `.git/`, temp files) — like `.gitignore`.
+</Question>
+
+## Exercises
+
+### 8.1 · Hello World from skeleton to package
+
+Create the `hello-world` chart, check it with the linter, render the service with release name `demo` and port 8000, install it as `hello`, package it, and upgrade from the archive.
+
+<p class="practises">Practises: `helm create`, `lint`, `template --show-only --set`, `install` from a folder, `package`, `upgrade` from an archive.</p>
+
+<Solution>
+
+```bash
+helm create hello-world
+helm lint hello-world
+helm template demo hello-world --show-only templates/service.yaml --set service.port=8000
+helm install hello ./hello-world
+helm package hello-world
+helm upgrade hello hello-world-0.1.0.tgz
+helm list                     # hello, REVISION 2
+helm test hello               # runs test-connection
+```
+
+</Solution>
+
+### 8.2 · Turn on the Ingress
+
+In the `hello-world` chart, turn on an Ingress for the host `hello.local` and check it without installing. Look at what the `ingress` section of `values.yaml` looks like.
+
+<Solution variant="hint">
+In `values.yaml`, `ingress.hosts` is a list with `host` and `paths` keys. With `--set` you address a list item by index: `ingress.hosts[0].host=…`.
+</Solution>
+
+<Solution>
+
+```bash
+grep -n -A12 '^ingress:' hello-world/values.yaml
+helm template demo hello-world --show-only templates/ingress.yaml \
+  --set ingress.enabled=true --set 'ingress.hosts[0].host=hello.local'
+```
+
+The output has `kind: Ingress`, the name `demo-hello-world`, and a rule for `hello.local`. Quote indexes in `--set` so the shell doesn't treat `[0]` as a pattern.
+
+</Solution>
+
+### 8.3 · Break the chart
+
+In a copy of the chart make two errors: delete `{{` in one template, and write `.values` instead of `.Values` in another. What do `helm lint`, `helm template`, and `helm install --dry-run=client` say?
+
+<Solution>
+
+All three reject the chart. `helm lint` prints `[ERROR]` with the file name and line (`parse error … unexpected {{end}}`, `nil pointer evaluating interface {}.ingress`). `helm template` and `install` both fail while rendering — nothing is sent to the cluster. That's why it pays to run `helm lint` and `helm template` before every install.
+
+</Solution>

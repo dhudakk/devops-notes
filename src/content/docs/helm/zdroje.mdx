@@ -13,7 +13,9 @@ Zdieľaný dokument obsahuje heslo k laboratórnym strojom, ich IP adresy s mena
 :::
 
 :::caution[Čo bolo a nebolo spustené]
-Pri písaní poznámok nebol k dispozícii klaster Kubernetes. Odskúšané sú lokálne s Helmom 4.3.3 (na kurze 4.3.1): `helm repo add/list/update/remove`, `helm search hub/repo` aj s `--versions`, `helm pull`, `tar tvf`, `helm show`, verzie chartov zo scenára upgradu (22.0.7 → 1.29.1, 22.0.10/22.0.11 → 1.29.2, 22.2.3 → 1.29.3), priorita `--set` a `-f` a riešenia oboch labákov cez `helm template`, výstup inštalácie cez `helm install --dry-run=client`. Inštalácia do klastra, `upgrade`, `rollback`, `uninstall`, `kubectl` a k9s spustené neboli — výstupy sú prepísané zo záznamu. Počty chartov v repozitároch a najnovšie verzie sú z čias kurzu; pri overovaní v decembri 2026 boli vyššie.
+Pri písaní poznámok nebol k dispozícii klaster Kubernetes. Odskúšané sú lokálne s Helmom 4.3.3 (na kurze 4.3.1). **Deň 1:** `helm repo add/list/update/remove`, `helm search hub/repo` aj s `--versions`, `helm pull`, `tar tvf`, `helm show`, verzie chartov zo scenára upgradu (22.0.7 → 1.29.1, 22.0.10/22.0.11 → 1.29.2, 22.2.3 → 1.29.3), priorita `--set` a `-f` a riešenia oboch labákov cez `helm template`, výstup inštalácie cez `helm install --dry-run=client`. Inštalácia do klastra, `upgrade`, `rollback`, `uninstall`, `kubectl` a k9s spustené neboli — výstupy sú prepísané zo záznamu. Počty chartov v repozitároch a najnovšie verzie sú z čias kurzu; pri overovaní v decembri 2026 boli vyššie.
+
+**Deň 2:** `helm create` a štruktúra kostry, `helm lint` aj s oboma chybami, `helm package`, `helm template` s `--show-only`, `--set` a menom releasu, podmienený Ingress, chart Rambo vo všetkých krokoch (vrátane `quote`/`default`), startery s absolútnou cestou a `<CHARTNAME>`, umbrella chart s hodnotami pre subcharty, závislosti WordPress 34.2.6 + Adminer 1.1.1 (`helm dependency list/update`, `Chart.lock`, `package --dependency-update`), `helm repo index` a Headlamp chart s values z labáku (`helm template`, `install --dry-run=client`). Nespustené: inštalácie do klastra, `helm test`, sprístupnenie repozitára cez `http.server` (lokálny server nebol v prostredí dostupný), pluginy helm diff a Helm Dashboard a rozhranie Headlampu — výstupy sú zo záznamu.
 :::
 
 ## Materiály
@@ -21,10 +23,12 @@ Pri písaní poznámok nebol k dispozícii klaster Kubernetes. Odskúšané sú 
 | Materiál | Obsah |
 | --- | --- |
 | záznam 1. dňa (6 h; látka 00:13–02:48, potom labáky) | prepis zvuku (Soniox), snímky obrazovky |
-| [Helm 101: Day 1 (PDF) ↗](http://mirek.s.cnl.sk/download/helm.101-day.1.pdf) | slajdy *Helm (Distilled)* — pri písaní poznámok server neodpovedal, slajdy sú prepísané zo záznamu |
-| zdieľaný dokument kurzu (karta *Helm 101*) | repozitár krakazyabra, zadanie a riešenie *Lab #1: Nginx Mods*, zadanie *Lab #2: WordPress* |
+| záznamy 2. dňa (doobeda 3 h 42 min, poobede 1 h 11 min) | prepis zvuku (Soniox), snímky obrazovky |
+| [Helm 101: Day 1 (PDF) ↗](http://mirek.s.cnl.sk/download/helm.101-day.1.pdf), [Day 2 (PDF) ↗](http://mirek.s.cnl.sk/download/helm.101-day.2.pdf) | slajdy *Helm (Distilled)* — pri písaní poznámok server neodpovedal, slajdy sú prepísané zo záznamu |
+| zdieľaný dokument kurzu (karta *Helm 101*) | repozitár krakazyabra, zadanie a riešenie *Lab #1: Nginx Mods*, zadanie *Lab #2: WordPress*; deň 2: *Lab: Installing Headlamp* s values a riešením, závislosti WordPress + Adminer, odkaz na Helm Dashboard |
 | [helm.sh ↗](https://helm.sh/), [Artifact Hub ↗](https://artifacthub.io/) | stránky, ktoré lektor ukazoval |
 | [bitnami/nginx ↗](https://artifacthub.io/packages/helm/bitnami/nginx), [bitnami/wordpress ↗](https://artifacthub.io/packages/helm/bitnami/wordpress) | charty z ukážok a labákov |
+| [Headlamp ↗](https://headlamp.dev/), [helm-diff ↗](https://github.com/databus23/helm-diff), [Helm Dashboard ↗](https://github.com/komodorio/helm-dashboard), [Awesome Helm ↗](https://github.com/cdwv/awesome-helm) | nástroje z 2. dňa |
 
 ## Z čoho je ktorá kapitola
 
@@ -36,9 +40,14 @@ Pri písaní poznámok nebol k dispozícii klaster Kubernetes. Odskúšané sú 
 | [04 · Inštalácia a releasy](/devops-notes/helm/instalacia/) | deň 1 — záznam 01:58–02:10 (`install`, NOTES, `status`, `list`, `kubectl get all`, NodePort, `get manifest`, `uninstall`) |
 | [05 · Upgrade a rollback](/devops-notes/helm/upgrade-a-rollback/) | deň 1 — záznam 02:19–02:34 (`--version`, chyba s menom, `upgrade`, revízie, `history`, `rollback`), 02:42 (k9s `:helm`) |
 | [06 · Vlastné hodnoty](/devops-notes/helm/hodnoty/) | deň 1 — záznam 02:34–02:48 (`show values`, `--set`, `-f`, priorita, deployment manager, šablóny ako f-reťazce), 03:59–04:17 (Lab #1), 04:21–05:57 (Lab #2 a problém s MariaDB); slajd s prostrediami; zadania a riešenie Lab #1 zo zdieľaného dokumentu |
-| [Mirekove múdrosti](/devops-notes/helm/mudrosti/postrehy/) | prepis 1. dňa |
+| [07 · Headlamp cez Helm](/devops-notes/helm/headlamp/) | deň 2 — záznam doobeda 00:17–00:24 (zadanie), 00:49–00:57 (otázky k verziám a ručným zmenám), 01:00–01:17 (riešenie, `--reuse-values`, katalóg); zadanie a values zo zdieľaného dokumentu |
+| [08 · Vlastný chart](/devops-notes/helm/vlastny-chart/) | deň 2 — záznam doobeda 01:43–02:25 (`helm create`, `Chart.yaml`, testy, `.helmignore`, `package`, `template`, `lint`) |
+| [09 · Šablóny](/devops-notes/helm/sablony/) | deň 2 — záznam doobeda 02:25–03:11 (Rambo, `.Values`, `.Release.Name`, `.Chart.Name`, funkcie a rúry, `rambo-de`); slajdy *How Templating Works*, *Template Functions and Pipelines* |
+| [10 · Startery a závislosti](/devops-notes/helm/zavislosti/) | deň 2 — záznam poobede 00:06–00:46 (startery, umbrella charty, `dependencies`, `helm dependency`); slajdy *Helm Chart Dependencies*, *Umbrella Charts*, *Chart.yaml dependencies*; závislosti zo zdieľaného dokumentu |
+| [11 · Repozitár a pluginy](/devops-notes/helm/repozitar-a-pluginy/) | deň 2 — záznam poobede 00:47–01:09 (`index.yaml`, `helm repo index`, `http.server`, helm diff, Helm Dashboard, Awesome Helm); slajdy *Helm Plugins*, *Helm Dashboard* |
+| [Mirekove múdrosti](/devops-notes/helm/mudrosti/postrehy/) | prepisy oboch dní |
 
-Snímky zo slajdov sú označené „zo slajdov“ a časom v zázname.
+Snímky zo slajdov sú označené „zo slajdov“ a časom v zázname. Snímky Headlampu a Helm Dashboardu sú z lektorovho prehliadača, orezané iba na obsah aplikácie.
 
 ## Opravy
 
@@ -47,4 +56,11 @@ Snímky zo slajdov sú označené „zo slajdov“ a časom v zázname.
 - **Helm a `kubectl apply`** — lektor (zámerne zjednodušene, „keď preženiem“) povedal, že Helm na pozadí spustí `kubectl apply` nad manifestmi. Helm `kubectl` nepotrebuje ani nevolá; manifesty posiela priamo na Kubernetes API (cez HTTPS).
 - **Bitnami a Broadcom** — zaznelo „Bitnami kúpil najprv VMware“. Opačne: VMware kúpil Bitnami (2019) a v roku 2023 kúpil VMware Broadcom.
 - **121 vs. 144 chartov Bitnami** — lektor nevedel vysvetliť rozdiel medzi počtom na Artifact Hube a výstupom `helm search repo`. Repozitár obsahuje aj zastarané (`DEPRECATED`) charty, ktoré hub nezobrazuje.
-- **Starší chart a chybný obraz MariaDB** — návrat na starší chart WordPressu nepomohol, lebo Bitnami charty používajú obrazy s tagom `latest`. Obraz sa dá zmeniť cez `mariadb.image.tag`.
+- **Prečo nevyšiel labák s WordPressom** — na kurze to vyzeralo na chybný obraz MariaDB. Lektor na 2. deň vysvetlil, že príčinou bol AppArmor na laboratórnych strojoch s Ubuntu 26.04 (zakázaný signál kontajnera samému sebe). Návrat na starší chart by nepomohol ani pri chybnom obraze, lebo Bitnami charty používajú obrazy s tagom `latest`.
+
+**Deň 2**
+
+- **Kto vytvoril Helm** — zaznelo, že s Helmom „kedysi začal Microsoft“ (preto vraj `.Values` s veľkým V). Helm vznikol v roku 2015 vo firme Deis, ktorú Microsoft kúpil až v roku 2017; Helm 2 vznikol spojením s tímom Googlu. Dnes je to projekt CNCF. Veľké písmená v `.Values`, `.Release`, `.Chart` sú konvencia jazyka Go (exportované polia).
+- **`quote` na porte** — lektor ukazoval `{{ .Values.service.port | default 80 | quote }}`. Výsledok `"80"` je reťazec, ktorý Kubernetes API pri porte odmietne; `quote` patrí na reťazce ([Šablóny](/devops-notes/helm/sablony/#funkcie-a-rúry)).
+- **Zadanie Headlamp** — v zdieľanom dokumente stojí „*Portainer* otvoríte na adrese…“; ide o Headlamp (lektor mal labák pôvodne pripravený pre Portainer). V riešení v dokumente je `kubectl expose … --targetPort 4466`; prepínač `kubectl` je `--target-port`.
+- **`-n` bez `--create-namespace`** — príkaz zo zadania `helm install headlamp headlamp/headlamp --namespace headlamp …` zlyhá, ak menný priestor neexistuje; treba pridať `--create-namespace` alebo ho vytvoriť vopred.

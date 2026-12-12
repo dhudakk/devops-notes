@@ -1,0 +1,416 @@
+---
+title: Templates
+description: The Rambo chart from scratch — why hard-coded names block a second install, Go templates and mustache syntax, .Values, .Release.Name, and .Chart.Name, functions and pipelines (quote, default), and finally the same chart with only values on the helm create skeleton.
+kind: chapter
+day: 2
+sidebar:
+  order: 9
+  label: 09 · Templates
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- Manifests with **hard-coded names** can be installed only once per namespace — a second release runs into objects with the same name.
+- Templates are **Go templates** with *mustache* syntax: `{{ .Values.part }}` is replaced by a value from the values when rendering.
+- Unique names: **`{{ .Release.Name }}-{{ .Chart.Name }}`**. A release name is unique in its namespace, so the object names will be too.
+- Functions and **pipelines**: `{{ quote .Values.name }}` = `{{ .Values.name | quote }}`, `{{ .Values.port | default 80 }}`.
+- In practice don't hand-write templates — take the `helm create` skeleton, set only the **values**, and stick to **standard key names** (`replicaCount`, `image.repository`, `service.port`…).
+</KeyPoints>
+
+## The Rambo chart — badly
+
+The lecturer deliberately starts "very badly" to show what the template engine is for. From the old skeleton he keeps only `Chart.yaml`:
+
+```bash
+helm create rambo
+cd rambo
+rm -rf templates/* values.yaml charts
+```
+
+```yaml title="Chart.yaml"
+apiVersion: v2
+name: rambo
+description: First Blood Chart
+type: application
+version: 2026.11.1
+appVersion: "1.16.0"
+```
+
+The chart version here follows the date (year.month.sequence) — instead of *semantic versioning* you can also number by calendar. Plus a one-sentence `README.md` so the chart has a description.
+
+Into `templates/` he copies the manifests from the Kubernetes course (the rambo app, image `bletvaska/rambo`) and sets the name `rambo` everywhere:
+
+```yaml title="templates/deployment.yaml"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: rambo
+  name: rambo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rambo
+  template:
+    metadata:
+      labels:
+        app: rambo
+    spec:
+      containers:
+        - image: bletvaska/rambo:1
+          name: rambo
+```
+
+```yaml title="templates/service.yaml"
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app: rambo
+  name: rambo
+spec:
+  ports:
+    - name: www
+      port: 8000
+      protocol: TCP
+      targetPort: 8000
+  selector:
+    app: rambo
+  type: NodePort
+```
+
+In practice you'll keep templates of Kubernetes objects in a repository with your best practices and naming conventions — here the folder from the Kubernetes course stands in for it.
+
+```bash
+helm template .           # service + deployment joined into one manifest
+helm lint                 # [INFO] icon is recommended, values.yaml: file does not exist
+helm install rambo .
+helm get manifest rambo
+cd .. && helm package rambo     # rambo-2026.11.1.tgz
+```
+
+It works. Now Rambo 2 — change the image to `bletvaska/rambo:2` and install it as another release:
+
+```bash
+helm install rambo-2 ./rambo
+```
+
+```text
+Error: INSTALLATION FAILED: unable to continue with install: Service "rambo" in namespace "default"
+exists and cannot be imported into the current release: invalid ownership metadata; annotation
+validation error: key "meta.helm.sh/release-name" must equal "rambo-2": current value is "rambo"
+```
+
+The release has a different name, but the **objects inside** are still called `rambo` — and a `rambo` service and deployment already exist in the namespace. The error also reveals how Helm remembers what belongs to whom: an object has a `meta.helm.sh/release-name` annotation with the name of the release that created it. With hard-coded names the chart can be installed **only once** per namespace.
+
+:::caution[A hard-coded NodePort]
+Anyone who also had `nodePort: 30000` in the service hit a wall even earlier: a NodePort applies to the whole cluster (all nodes), so two services can't share it (*provided port is already allocated*). The lecturer removed it from the template — Kubernetes assigns a free one. A NodePort must be in the 30000–32767 range.
+:::
+
+## How a template works
+
+Helm uses **Go templates**. Their notation is called *mustache syntax* — double curly braces turned 90° look like a moustache.
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/helm/templating.webp" alt="Three boxes with arrows. mychart/values.yaml: image: version: latest. mychart/templates/pod.yaml: a webserver Pod with an nginx container and the line image: nginx:{{ .Values.image.version }}. pod.yaml (output): the same Pod with image: nginx:latest." width="980" height="247" loading="lazy" />
+  <figcaption>values + template → rendered manifest. From the slides, recording 02:45:35.</figcaption>
+</figure>
+
+Anything outside `{{ }}` is copied. At `{{ .Values.image.version }}` Helm looks into the values, goes into `image`, takes `version`, and inserts `latest`. The same principle as a Python f-string.
+
+## A value from values
+
+First step: put the film part number (Rambo 1, 2, 3…) into the values and append it to the names as a suffix. That also removes the warning that `values.yaml` is missing:
+
+```yaml title="values.yaml"
+part: 2
+```
+
+```yaml title="templates/deployment.yaml (part)"
+metadata:
+  name: rambo-{{ .Values.part }}
+…
+      containers:
+        - image: bletvaska/rambo:{{ .Values.part }}
+          name: rambo-{{ .Values.part }}
+```
+
+In the image the number goes without a dash (`rambo:2`), in names with one. Same in `service.yaml` (name, label, and selector). Check without installing:
+
+```bash
+helm template . --show-only templates/deployment.yaml               # rambo-2
+helm template . --show-only templates/deployment.yaml --set part=5  # rambo-5
+```
+
+Now `helm install rambo-2 ./rambo` works next to the original Rambo. The value isn't checked in any way — `--set part=last-chapter` goes through too.
+
+## The release name
+
+Next snag: make the service port configurable and install **two releases of Rambo 2** on different ports.
+
+```yaml title="values.yaml"
+part: 2
+service:
+  port: 8000
+```
+
+```yaml title="templates/service.yaml (part)"
+  ports:
+    - name: www
+      port: {{ .Values.service.port }}
+      targetPort: 8000          # the app's port in the container stays
+```
+
+`.Values.service.port` — from the values, key `service`, inside it `port`. Structuring values is recommended (instead of one `port` at the top level).
+
+```bash
+helm install rambo-2b ./rambo --set service.port=9000
+# Error: INSTALLATION FAILED: unable to continue with install: Service "rambo-2" … exists …
+#   … key "meta.helm.sh/release-name" must equal "rambo-2b": current value is "rambo-2"
+```
+
+The part suffix isn't enough: both Rambo 2 releases want objects called `rambo-2`. The only thing guaranteed to be unique is the **release name** — two releases can't share a name in one namespace. Put it at the front:
+
+```yaml
+  name: {{ .Release.Name }}-rambo-{{ .Values.part }}
+```
+
+```bash
+helm template xxx . --show-only templates/service.yaml    # xxx-rambo-2
+helm install rambo-2b ./rambo --set service.port=9000
+kubectl get svc
+# rambo-2b-rambo-2   NodePort   …   9000:3xxxx/TCP
+```
+
+Object names are now *release – constant – value from values*.
+
+### The chart name
+
+The last constant, `rambo`, can come from `Chart.yaml`:
+
+```yaml
+  name: {{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}
+```
+
+Rename the chart and the names change by themselves. The final templates:
+
+```yaml title="templates/deployment.yaml"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: {{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}
+  name: {{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}
+    spec:
+      containers:
+        - image: bletvaska/rambo:{{ .Values.part }}
+          name: {{ .Chart.Name }}-{{ .Values.part }}
+```
+
+```yaml title="templates/service.yaml"
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app: {{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}
+  name: {{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}
+spec:
+  ports:
+    - name: www
+      port: {{ .Values.service.port }}
+      protocol: TCP
+      targetPort: 8000
+  selector:
+    app: {{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}
+  type: NodePort
+```
+
+### Built-in objects
+
+| Object | Contents |
+| --- | --- |
+| `.Values` | the merged values (defaults + `-f` + `--set`) — **capital V** |
+| `.Release.Name` | the release name (`release-name` with `helm template` and no name) |
+| `.Release.Namespace` | the release's namespace (used in the Headlamp values) |
+| `.Chart.Name`, `.Chart.Version`, `.Chart.AppVersion` | data from `Chart.yaml` (capitalized as in Go) |
+
+## Functions and pipelines
+
+You can call **functions** on values — uppercase, lowercase, quotes… Two notations mean the same (from the slides):
+
+```text
+{{ quote .Values.name }}       ← a function with an argument
+{{ .Values.name | quote }}     ← a pipeline
+```
+
+The lecturer recommends **pipelines**: they read left to right like in Unix and chain easily:
+
+```yaml
+  port: {{ .Values.service.port | default 80 | quote }}
+```
+
+*Take the port; if it's not given (empty), use 80; put the result in quotes.*
+
+```bash
+helm template xxx . --show-only templates/service.yaml --set service.port=
+#       port: "80"
+helm template xxx . --show-only templates/service.yaml --set service.port=999
+#       port: "999"
+```
+
+:::caution[No quote on numbers]
+When checked: `port: "80"` is a **string** in YAML, and the Kubernetes API rejects a string for `port` (an integer). Numbers only need `default`; `quote` is for strings — labels, annotations, environment variable values. The lecturer used `quote` on the port only to show the notation.
+:::
+
+## The better way: values only
+
+Hand-writing templates was "a massacre". The `helm create` skeleton already handles all of this — names from `.Release.Name` and `.Chart.Name` through helper templates, conditions, sensible defaults. You only need to tell it what to run:
+
+```bash
+helm create rambo-de        # "definitive edition"
+```
+
+No need to touch the templates. Make values on the side:
+
+```yaml title="rambo-values.yaml"
+image:
+  repository: bletvaska/rambo
+  tag: "1"
+service:
+  port: 8000
+```
+
+```bash
+helm install rambo-de ./rambo-de -f rambo-values.yaml
+kubectl get svc,deploy
+# service/rambo-de           ClusterIP  …  8000/TCP
+# deployment.apps/rambo-de   1/1  …
+```
+
+The objects are called just `rambo-de`, not `rambo-de-rambo-de`: the skeleton's `fullname` helper drops the chart name when the release name already contains it. With `helm install hello ./hello-world` it would be `hello-hello-world`.
+
+Even better, put these values straight into `rambo-de/values.yaml` as defaults — then `helm install rambo-de ./rambo-de` is enough.
+
+:::note[Why service.port is enough]
+The `helm create` skeleton uses `.Values.service.port` in two places: as the service port and as the container's `containerPort` (named `http`), and the service sends traffic to `targetPort: http`. Setting `service.port: 8000` therefore puts both the service and the container on 8000 — exactly where Rambo listens. Checked with `helm template` and Helm 4.3.3. (The skeleton's `livenessProbe`/`readinessProbe` do `GET /` on port `http` — the app must answer on `/`.)
+:::
+
+### Standard key names
+
+The lecturer's advice: in your own values use **standard names** like the skeleton and big charts do — `replicaCount`, `image.repository`, `image.tag`, `service.type`, `service.port`, `ingress.enabled`, `resources`… Don't invent `instances` or `replicas`, even if they're shorter and "sexier". Your team might understand non-standard keys, but in another team or company you'll be learning anew — and others will struggle with your charts.
+
+## Test yourself
+
+<Question q="Why did `helm install rambo-2 ./rambo` fail although release `rambo-2` didn't exist?">
+The templates had the object name `rambo` hard-coded. A `rambo` service and deployment already existed in the namespace from the first release — object names must be unique.
+</Question>
+
+<Question q="Why isn't adding just `{{ .Values.part }}` to the name enough?">
+Two releases with the same `part` (e.g. Rambo 2 on two ports) would want objects with the same name. Only the release name is guaranteed unique — `{{ .Release.Name }}`.
+</Question>
+
+<Question q='What does `{{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}` render to for `helm install rambo-2b ./rambo --set part=2`?'>
+`rambo-2b-rambo-2` — the release name, the chart name from `Chart.yaml`, and the `part` value.
+</Question>
+
+<Question q='What is the difference between `{{ quote .Values.name }}` and `{{ .Values.name | quote }}`?'>
+None in the result. The first is a function call, the second a pipeline. Pipelines are easier to read and chain: `{{ .Values.port | default 80 }}`.
+</Question>
+
+<Question q="Why not use `quote` on a port?">
+The result `"80"` is a string, and the Kubernetes API expects an integer for a port — it rejects the manifest. `quote` is for strings.
+</Question>
+
+<Question q="Why stick to standard key names in values?">
+Chart users know them from other charts (`replicaCount`, `image.repository`, `service.port`…). Custom names make the chart harder to use in another team or company.
+</Question>
+
+## Exercises
+
+### 9.1 · Rambo from scratch
+
+Repeat the lecturer's steps: a `rambo` chart with only `Chart.yaml`, deployment and service templates, then a `values.yaml` with `part` and `service.port`, and names `{{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}`. Install `rambo` (part 1), `rambo-2` (part 2), and `rambo-2b` (part 2, port 9000) into one namespace.
+
+<p class="practises">Practises: templates, `.Values`, `.Release.Name`, `.Chart.Name`, `helm template --show-only`.</p>
+
+<Solution>
+
+The templates are in [The chart name](#the-chart-name); the values:
+
+```yaml
+part: 2
+service:
+  port: 8000
+```
+
+```bash
+helm lint rambo
+helm template xxx rambo --show-only templates/service.yaml
+helm install rambo ./rambo --set part=1
+helm install rambo-2 ./rambo
+helm install rambo-2b ./rambo --set service.port=9000
+kubectl get svc
+# rambo-rambo-1      NodePort … 8000:…
+# rambo-2-rambo-2    NodePort … 8000:…
+# rambo-2b-rambo-2   NodePort … 9000:…
+```
+
+</Solution>
+
+### 9.2 · A default replica count
+
+Add a configurable replica count to the `rambo` chart with a standard key name and a default of 1, even when the key is missing from the values. Check for "not given" and 3.
+
+<Solution>
+
+```yaml title="templates/deployment.yaml (part)"
+spec:
+  replicas: {{ .Values.replicaCount | default 1 }}
+```
+
+```bash
+helm template x rambo --show-only templates/deployment.yaml | grep replicas
+#   replicas: 1
+helm template x rambo --show-only templates/deployment.yaml --set replicaCount=3 | grep replicas
+#   replicas: 3
+```
+
+`replicaCount` is the standard key (the `helm create` skeleton, Bitnami). No `quote` — it's a number.
+
+</Solution>
+
+### 9.3 · Rambo on the skeleton
+
+Make a `rambo-de` chart with `helm create` and, without editing the templates, deploy it so it runs `bletvaska/rambo:1` on port 8000.
+
+<Solution>
+
+```bash
+helm create rambo-de
+cat > rambo-values.yaml <<'EOF'
+image:
+  repository: bletvaska/rambo
+  tag: "1"
+service:
+  port: 8000
+EOF
+helm template rambo-de ./rambo-de -f rambo-values.yaml | grep -E 'image:|port:|containerPort'
+helm install rambo-de ./rambo-de -f rambo-values.yaml
+```
+
+Quote the tag — `1` without quotes is a number in YAML.
+
+</Solution>

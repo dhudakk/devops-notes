@@ -1,6 +1,6 @@
 ---
 title: Cheat sheet
-description: Helm commands from the course — repositories, searching, charts, install, upgrade, rollback, and values — chart structure, value precedence, and traps on one page.
+description: Helm commands from the course — repositories, install, upgrade, rollback, values, building charts, dependencies, your own repository, and plugins — chart structure, templates, value precedence, and traps on one page.
 kind: cheatsheet
 sidebar:
   order: 90
@@ -77,6 +77,48 @@ service:
     https: 8443
 ```
 
+```bash title="Your own chart" wrap
+helm create hello-world                # skeleton
+helm create hello-ng --starter "$(pwd)/starter"
+helm lint hello-world                  # static check
+helm template .                        # render without installing
+helm template xxx . --show-only templates/service.yaml --set service.port=8000
+helm install hello ./hello-world       # from a folder
+helm package hello-world               # → hello-world-0.1.0.tgz
+helm upgrade hello hello-world-0.1.0.tgz
+helm test hello                        # pods with hook: test
+```
+
+```bash title="Dependencies" wrap
+helm dependency list                   # missing / ok
+helm dependency update                 # download into charts/, write Chart.lock
+helm dependency build                  # per Chart.lock
+helm package wordpress-deps --dependency-update
+helm upgrade umbrella ./umbrella --set frontend.replicaCount=3
+```
+
+```bash title="Your own repository" wrap
+mkdir charts && mv *.tgz charts/
+helm repo index charts/                # → charts/index.yaml
+cd charts && python3 -m http.server 9000
+helm repo add mirek http://localhost:9000
+helm repo update && helm search repo mirek/
+helm install umbrella mirek/umbrella
+```
+
+```bash title="Plugins and tools" wrap
+helm plugin list
+helm plugin install https://github.com/databus23/helm-diff --verify=false
+helm diff upgrade www bitnami/nginx --version 14.0.0
+helm diff revision www 1 2
+helm plugin uninstall diff
+
+helm plugin install https://github.com/komodorio/helm-dashboard.git --verify=false
+helm dashboard --port 8000 --bind 0.0.0.0
+
+kubectl create token headlamp --namespace headlamp   # Headlamp login
+```
+
 </div>
 
 ## Chart
@@ -94,7 +136,8 @@ nginx/
     ├── NOTES.txt   ← text after install
     ├── _helpers.tpl
     ├── deployment.yaml
-    └── svc.yaml …
+    ├── svc.yaml …
+    └── tests/      ← helm test
 ```
 
 ```yaml title="Template" wrap
@@ -108,6 +151,37 @@ APP VERSION: {{ .Chart.AppVersion }}
 
 # filters through a pipe
 namespace: {{ include "common.names.namespace" . | quote }}
+
+# unique object names
+name: {{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}
+port: {{ .Values.service.port | default 80 }}   # no quote on numbers
+
+# condition
+{{- if .Values.ingress.enabled }} … {{- end }}
+```
+
+```yaml title="Chart.yaml with dependencies" wrap
+apiVersion: v2              # required
+name: wordpress-deps        # required
+version: 0.1.0              # required (chart version)
+appVersion: "1.16.0"
+type: application           # or library
+dependencies:
+  - name: wordpress
+    version: 34.2.6
+    repository: https://charts.bitnami.com/bitnami
+  - name: adminer
+    version: 1.1.1
+    repository: https://startechnica.github.io/apps
+  # local: repository: "file://../path/to/chart"
+```
+
+```yaml title="Values for subcharts" wrap
+# umbrella-values.yaml
+frontend:            # subchart name
+  replicaCount: 2
+backend:
+  replicaCount: 3
 ```
 
 </div>
@@ -125,6 +199,10 @@ namespace: {{ include "common.names.namespace" . | quote }}
 | **chart version** | the package's version (`version` in `Chart.yaml`) |
 | **app version** | the version of the application inside (`appVersion`) |
 | **Tiller** | the in-cluster service of Helm 2; gone since Helm 3 |
+| **subchart / umbrella chart** | a chart in another chart's `charts/` folder; umbrella = a chart that only groups subcharts |
+| **starter** | your own skeleton for `helm create --starter` |
+| **index.yaml** | a repository's catalogue — `helm repo index` |
+| **Chart.lock** | exact versions of the downloaded dependencies |
 
 **Value precedence:** chart defaults < `-f file.yaml` (a later one wins) < `--set`.
 
@@ -149,3 +227,17 @@ namespace: {{ include "common.names.namespace" . | quote }}
 | an older chart = an older image | Bitnami pulls images tagged `latest` — change `image.tag` |
 | `-n` creates the namespace | only with `--create-namespace` |
 | dependency values at the top level | under the dependency's name: `mariadb.auth.rootPassword` |
+| `chart.yaml` is fine | exactly `Chart.yaml`, otherwise *Chart.yaml file is missing* |
+| `.values.x` | `.Values.x` — capital V |
+| hard-coded `name: rambo` in a template | a second release collides; `{{ .Release.Name }}-{{ .Chart.Name }}` |
+| hard-coded `nodePort: 30000` | applies to the whole cluster — leave it out, one is assigned |
+| `port: {{ … \| quote }}` | a string — Kubernetes rejects it for a port |
+| `helm template XXX` | release names lowercase only (at most 53 characters) |
+| `--starter starter` finds the folder next to you | looks in `~/.local/share/helm/starters` — give an absolute path |
+| `--set replicaCount=3` changes a subchart | `--set frontend.replicaCount=3` |
+| `helm package` downloads dependencies itself | only with `--dependency-update` |
+| a new package in the repository shows up at once | `helm repo index` + `helm repo update` on the user's side |
+| a `kubectl expose` service belongs to the release | Helm doesn't know it; `uninstall` leaves it |
+| `helm upgrade --set …` keeps the old values | only with `--reuse-values` |
+| a plugin from GitHub installs in Helm 4 | needs `--verify=false` |
+| `helm dashboard` is reachable from outside | localhost:8080 by default — `--bind 0.0.0.0 --port …` |
