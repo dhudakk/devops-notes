@@ -1,0 +1,437 @@
+---
+title: Konfigurácia MariaDB
+description: Rola mariadb_conf — phpMyAdmin a lineinfile do konfigurácie Apache, blockinfile, kolekcia community.mysql a knižnica PyMySQL, generovanie hesla cez openssl a lookup password, súbor /root/.my.cnf zo šablóny, mysql_user cez socket pre viac hostov, anonymní používatelia, databáza test, stat a blok, ktorý heslo nastaví iba raz, args creates a --check.
+kind: chapter
+day: 5
+sidebar:
+  order: 15
+  label: 15 · MariaDB
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **`lineinfile`** zaistí jeden riadok v súbore (`path`, `line`, `state`, `insertafter`/`insertbefore`, `regexp`). Druhý beh riadok nepridá znova. **`blockinfile`** vloží viacriadkový blok medzi značky `# BEGIN/END ANSIBLE MANAGED BLOCK`.
+- Moduly pre MySQL/MariaDB (`mysql_user`, `mysql_db`) sú v kolekcii **`community.mysql`** (dnes presunutá do **`ansible.mysql`**) a na hoste potrebujú **PyMySQL** (`python3-pymysql`). Kolekcia: `ansible-galaxy collection install community.mysql` → do `~/.ansible/collections`.
+- Heslo: `command: openssl rand -base64 12` + `register`, alebo **`lookup('ansible.builtin.password', '/dev/null', length=8)`** v `set_fact`. Uloží sa do **`/root/.my.cnf`** (šablóna `[client]`) — cez socket sa potom root prihlási bez zadávania hesla.
+- `mysql_user` pre roota s **`priv: '*.*:ALL,GRANT'`** a **`loop`** cez hosty `localhost`, `127.0.0.1`, `::1` a `ansible_facts.hostname` (parameter `host` je jeden reťazec). Pripojenie cez **`login_unix_socket`**.
+- Heslo sa smie nastaviť **iba raz**: **`stat`** na `/root/.my.cnf` + `register` + blok s `when: not mycnf_stat_out.stat.exists`. „Else“ = druhá úloha s opačnou podmienkou.
+</KeyPoints>
+
+## Zadanie
+
+Zo zdieľaného dokumentu (*Database config*), na Ubuntu:
+
+1. Všetky úlohy pre databázu daj do novej roly **`mariadb_conf`** (inštalácia MariaDB ostáva v role `lamp`).
+2. Nainštaluj **phpMyAdmin** tak, aby bol dostupný na `http://<IP>/phpmyadmin`. Modulom **`lineinfile`** zaisti, že `/etc/phpmyadmin/apache.conf` je includovaný v hlavnej konfigurácii `/etc/apache2/apache2.conf`.
+3. MariaDB:
+   - vygeneruj nové heslo pre `root` (napr. `openssl`) a ulož ho do premennej (`register`),
+   - nastav ho pre roota **pre všetky hosty**, z ktorých sa root pripája: `127.0.0.1`, `::1`, `localhost` a `ansible_hostname` z faktov,
+   - vypíš vygenerované heslo,
+   - odstráň anonymných používateľov,
+   - odstráň databázu `test`.
+4. Heslo ulož do `/root/.my.cnf`:
+
+   ```ini title="/root/.my.cnf"
+   [client]
+   user=root
+   password=<vygenerované_heslo>
+   ```
+
+5. Nové heslo generuj **iba ak `.my.cnf` ešte neexistuje**. Inak vypíš „No change to root password“ a zmeny v MySQL nerob.
+
+Prečo `.my.cnf`: Ansible na začiatku pracuje s databázou ako root bez hesla. Po nastavení hesla by ďalšie úlohy zlyhali. Klient MySQL číta `~/.my.cnf` sám, takže root sa cez socket prihlási s heslom zo súboru bez toho, aby ho úlohy museli zadávať. A heslo máš niekde fyzicky uložené.
+
+:::caution[Nestrať heslo]
+Keď sa nové heslo zapíše do `.my.cnf`, ale do databázy nie (alebo naopak), k MariaDB sa ako root nedostaneš. Obnova hesla roota sa dá, ale na kurze bolo rýchlejšie virtuálku vytvoriť znova. Lektor radil počas skúšania si každé vygenerované heslo zapísať.
+:::
+
+## phpMyAdmin a `lineinfile`
+
+```yaml title="roles/mariadb_conf/tasks/main.yml (časť)"
+- name: Install phpmyadmin and prerequisites
+  become: yes
+  ansible.builtin.apt:
+    name:
+      - phpmyadmin
+      - python3-pymysql
+    state: present
+    update_cache: yes
+    cache_valid_time: 3600
+
+- name: Include phpmyadmin config in apache
+  become: yes
+  ansible.builtin.lineinfile:
+    path: /etc/apache2/apache2.conf
+    line: Include /etc/phpmyadmin/apache.conf
+    state: present
+  notify:
+    - restart apache2
+```
+
+```yaml title="roles/mariadb_conf/handlers/main.yml"
+- name: restart apache2
+  become: yes
+  ansible.builtin.service:
+    name: apache2
+    state: restarted
+```
+
+- Bez `regexp` modul hľadá **presne ten istý riadok**. Ak už v súbore je, nič nemení (`ok`) — druhý beh ho nepridá znova.
+- Bez `insertafter`/`insertbefore` sa riadok pridá **na koniec** súboru. `insertafter: '^Include ports.conf'` by ho dal za konkrétny riadok.
+- Zmena konfigurácie bežiaceho Apache → **reštart** cez handler (`state: restarted`). Pre RHEL by bola služba `httpd` ([kapitola 14](/devops-notes/ansible/include-a-chyby/#premenné-podľa-distribúcie)).
+- Konfiguračný súbor `apache2.conf` obsahuje direktívy `Include` a `IncludeOptional` — tak Apache načítava ďalšie súbory.
+
+### `regexp`
+
+S parametrom `regexp` modul hľadá riadok podľa regulárneho výrazu a **posledný nájdený nahradí** riadkom z `line`. Ak nenájde nič, `line` pridá. Regulárne výrazy si lektor skúšal na [regex101.com ↗](https://regex101.com/):
+
+```yaml
+regexp: '^Include\s+.*phpmyadmin.*\.conf$'
+```
+
+| Časť | Význam |
+| --- | --- |
+| `^` | začiatok riadku — zakomentovaný riadok (`#Include …`) sa nezhoduje |
+| `\s+` | aspoň jeden biely znak (medzera, tabulátor) |
+| `.*` | ľubovoľné znaky, ľubovoľne veľa (pozor na poradie — `.*`, nie `*.`) |
+| `\.` | bodka ako znak (inak „ľubovoľný znak“) |
+| `$` | koniec riadku |
+
+Pozor: ak by kolega už mal `Include /opt/phpmyadmin/apache.conf`, tento `regexp` ho **prepíše** na náš riadok (overené). Ak ho chceš nechať tak, potrebuješ iný postup (napr. najprv `command: grep` s `register` a `when`).
+
+### `blockinfile`
+
+Na viac riadkov naraz:
+
+```yaml
+- name: Add config block
+  become: yes
+  ansible.builtin.blockinfile:
+    path: /etc/apache2/apache2.conf
+    block: |
+      test 1
+      test 2
+```
+
+```text
+# BEGIN ANSIBLE MANAGED BLOCK
+test 1
+test 2
+# END ANSIBLE MANAGED BLOCK
+```
+
+`|` je YAML zápis viacriadkového textu (zachová nové riadky). `>` riadky spojí do jedného.
+
+## Kolekcia a PyMySQL
+
+Moduly `mysql_user` a `mysql_db` nie sú v `ansible.builtin`. Na stránke modulu si všímaj:
+
+- **kolekciu** — `community.mysql.mysql_user`. Inštalácia: `ansible-galaxy collection install community.mysql`. Kolekcia (aj rola z Galaxy) sa nainštaluje do **domovského priečinka** používateľa (`~/.ansible/collections`), nie do projektu. Na Galaxy lektor narazil na oznam, že je *deprecated* — obsah sa presunul do **`ansible.mysql`** a `community.mysql` už iba presmerúva (`community.mysql.mysql_user` → `ansible.mysql.mysql_user`),
+- **Requirements** — modul potrebuje na **hoste** Python knižnicu **PyMySQL**.
+
+PyMySQL ide nainštalovať dvoma spôsobmi:
+
+```yaml
+- name: PyMySQL from apt
+  become: yes
+  ansible.builtin.apt:
+    name: python3-pymysql
+
+- name: PyMySQL from pip
+  become: yes
+  ansible.builtin.pip:
+    name: pymysql
+    state: present
+    executable: pip3                # ktorý pip (napr. z virtualenv)
+    break_system_packages: yes      # obíde PEP 668 na Debiane/Ubuntu
+```
+
+Na AWS obraze `pip` bez `break_system_packages` zlyhal s *externally-managed-environment* (PEP 668, [kapitola 2](/devops-notes/ansible/priprava-strojov/#inštalácia-ansiblu)). Balík z `apt` je jednoduchší. Cez `pip` bývajú novšie verzie (hlavne oproti Debianu). Modul `pip` vie aj `virtualenv` a `executable` — konkrétny Python alebo virtuálne prostredie.
+
+## Generovanie hesla
+
+**`openssl` + `register`:**
+
+```yaml
+- name: Generate new root password
+  ansible.builtin.command: openssl rand -base64 12
+  register: root_pass_out
+
+- ansible.builtin.debug:
+    var: root_pass_out.stdout
+```
+
+Hodnota je v `root_pass_out.stdout`. `command` stačí (nič dynamické v shelli), `become` netreba.
+
+**`lookup('password')`** — bez externého programu:
+
+```yaml
+- name: Create random password
+  ansible.builtin.set_fact:
+    root_pass: "{{ lookup('ansible.builtin.password', '/dev/null', chars=['ascii_lowercase', 'digits'], length=8) }}"
+```
+
+- **Lookup** nie je modul, ale **funkcia** (plugin), ktorá vráti hodnotu a dá sa použiť v ľubovoľnom výraze. V dokumentácii je pri mene napísané *lookup* namiesto *module*. Iné lookupy: `file`, `env`, `template`, `first_found`… Vlastný lookup plugin sa dá napísať (lektorov príklad: náhodný výber servera pre „ruskú ruletu“).
+- Prvý parameter je súbor, kam lookup heslo uloží (a odkiaľ ho nabudúce prečíta). **`/dev/null`** = neukladať, vždy nové.
+- `chars` určuje sadu znakov, `length` dĺžku.
+- **`set_fact`** uloží výsledok do premennej `root_pass` pre ďalšie úlohy.
+
+## `.my.cnf` zo šablóny
+
+```ini title="roles/mariadb_conf/templates/my.cnf.j2"
+[client]
+user=root
+password={{ root_pass }}
+```
+
+```yaml
+- name: Create /root/.my.cnf
+  ansible.builtin.template:
+    src: my.cnf.j2
+    dest: /root/.my.cnf
+    mode: "0600"
+```
+
+Šablóna dostane premennú z predchádzajúcej úlohy. `mode: "0600"` — heslo smie čítať iba root.
+
+## Heslo pre roota — `mysql_user`
+
+Root v MySQL/MariaDB je viac účtov — `root@localhost`, `root@127.0.0.1`, `root@::1`, `root@<hostname>`. Každý môže mať iné heslo, preto treba nastaviť všetky. Parameter `host` je **reťazec**, nie zoznam → **`loop`**:
+
+```yaml
+- name: Create root user with generated password
+  community.mysql.mysql_user:
+    name: root
+    password: "{{ root_pass }}"
+    priv: '*.*:ALL,GRANT'
+    host: "{{ item }}"
+    state: present
+    login_unix_socket: /run/mysqld/mysqld.sock
+  loop:
+    - localhost
+    - 127.0.0.1
+    - "::1"
+    - "{{ ansible_facts.hostname }}"
+```
+
+- **`priv: '*.*:ALL,GRANT'`** — všetky práva na všetky databázy **a právo udeľovať práva**. S `*.*:ALL` bez `GRANT` by root nevedel vytvoriť používateľa pre aplikáciu (napr. WordPress).
+- **`login_unix_socket`** — pripojenie cez socket servera, ako root bez hesla (na začiatku), potom s heslom z `/root/.my.cnf`. Cesta je v príklade v dokumentácii modulu. Úloha musí bežať s `become`, aby root súbor `.my.cnf` prečítal.
+- Keby sa prvé heslo nastavilo cez TCP a ďalšie úlohy by ho nepoznali, zvyšné hosty by už nebolo ako nastaviť — preto socket a `.my.cnf`.
+- `::1` je IPv6 localhost. V YAML ho daj do úvodzoviek (začína dvojbodkou).
+
+### Anonymní používatelia a databáza `test`
+
+```yaml
+- name: Remove anonymous users
+  community.mysql.mysql_user:
+    name: ''
+    host_all: yes
+    state: absent
+    login_unix_socket: /run/mysqld/mysqld.sock
+
+- name: Remove test database
+  community.mysql.mysql_db:
+    name: test
+    state: absent
+    login_unix_socket: /run/mysqld/mysqld.sock
+```
+
+Anonymný používateľ = prázdne meno (`name: ''`). `host_all: yes` ho odstráni pre všetky hosty. Na odstránenie databázy stačí príklad na vytvorenie s `state: absent`.
+
+## Iba raz — `stat` a blok
+
+Pri druhom spustení by sa vygenerovalo nové heslo, zapísalo do `.my.cnf` a prvý `mysql_user` by ho zmenil. Ďalšie úlohy by sa potom prihlasovali novým heslom do databázy, ktorá má staré (alebo naopak) — konfigurácia by bola rozbitá. Celá inicializácia preto beží, **iba ak `.my.cnf` ešte neexistuje**:
+
+```yaml title="roles/mariadb_conf/tasks/main.yml (časť)"
+- name: Check if /root/.my.cnf exists
+  become: yes
+  ansible.builtin.stat:
+    path: /root/.my.cnf
+  register: mycnf_stat_out
+
+- name: Init db setup
+  become: yes
+  when: not mycnf_stat_out.stat.exists
+  block:
+    - name: Create random password
+      ansible.builtin.set_fact:
+        root_pass: "{{ lookup('ansible.builtin.password', '/dev/null', chars=['ascii_lowercase', 'digits'], length=8) }}"
+
+    - name: Print new root password to user
+      ansible.builtin.debug:
+        msg: "{{ root_pass }}"
+
+    - name: Create /root/.my.cnf
+      ansible.builtin.template:
+        src: my.cnf.j2
+        dest: /root/.my.cnf
+        mode: "0600"
+
+    - name: Create root user with generated password
+      community.mysql.mysql_user:
+        name: root
+        password: "{{ root_pass }}"
+        priv: '*.*:ALL,GRANT'
+        host: "{{ item }}"
+        login_unix_socket: /run/mysqld/mysqld.sock
+      loop:
+        - localhost
+        - 127.0.0.1
+        - "::1"
+        - "{{ ansible_facts.hostname }}"
+
+    - name: Remove anonymous users
+      community.mysql.mysql_user:
+        name: ''
+        host_all: yes
+        state: absent
+        login_unix_socket: /run/mysqld/mysqld.sock
+
+    - name: Remove test database
+      community.mysql.mysql_db:
+        name: test
+        state: absent
+        login_unix_socket: /run/mysqld/mysqld.sock
+
+- name: Print info to user
+  ansible.builtin.debug:
+    msg: "No change to root password (init db setup already configured)"
+  when: mycnf_stat_out.stat.exists
+```
+
+- **`stat`** vráti informácie o súbore. `register` ich uloží, `mycnf_stat_out.stat.exists` je `true`/`false`. Čo všetko v premennej je, ukáže `debug: var: mycnf_stat_out` (lektor to tak zistil).
+- `become` je raz na bloku — úlohy vnútri ho nepotrebujú.
+- `else` v Ansibli nie je ([kapitola 13](/devops-notes/ansible/viac-distribucii/#podmienky-when)) → hlásenie pre používateľa je samostatná úloha s opačnou podmienkou. Pri prvom behu sa preskočí, pri druhom sa preskočí celý blok a vypíše sa hlásenie.
+
+### Alternatíva: `creates`
+
+Študent našiel v dokumentácii modulu `command` parameter **`creates`**: príkaz sa **nespustí, ak súbor existuje**. Súbor však **nevytvorí** — ten stále vytvára šablóna.
+
+```yaml
+- name: Generate new root password
+  ansible.builtin.command:
+    cmd: openssl rand -base64 12
+    creates: /root/.my.cnf
+  register: root_pass_out
+```
+
+Pri skrátenom zápise (príkaz priamo za `command:`) sa ďalšie parametre modulu dávajú cez kľúčové slovo **`args`** na úrovni úlohy:
+
+```yaml
+- name: Generate new root password
+  ansible.builtin.command: openssl rand -base64 12
+  args:
+    creates: /root/.my.cnf
+  register: root_pass_out
+```
+
+`creates` sa týka iba tej jednej úlohy. Na celú inicializáciu je blok so `stat` prehľadnejší.
+
+### Skúšobný beh `--check`
+
+```bash
+ansible-playbook lamp_install.yml --check
+```
+
+Ansible sa k hostom pripojí a vyhodnotí úlohy, ale **nič nezmení** (*dry run*). Moduly, ktoré check mode nepodporujú, sa preskočia. Úlohy závislé od výsledkov predchádzajúcich (napr. `register` z `command`) môžu v check mode skončiť inak ako naostro.
+
+## Otestuj sa
+
+<Question q="Čo spraví `lineinfile` s `line` a bez `regexp`, keď je riadok v súbore už raz?">
+Nič (`ok`) — porovná presný riadok a druhýkrát ho nepridá.
+</Question>
+
+<Question q="Čo spraví `lineinfile`, keď `regexp` nájde zhodu?">
+Posledný zhodný riadok nahradí riadkom z `line`. Ak nenájde nič, `line` pridá (predvolene na koniec).
+</Question>
+
+<Question q="Čo modul `mysql_user` potrebuje navyše oproti modulom z `ansible.builtin`?">
+Kolekciu (`community.mysql` / `ansible.mysql`) na riadiacom uzle a Python knižnicu PyMySQL na hoste.
+</Question>
+
+<Question q="Prečo `priv: '*.*:ALL,GRANT'` a nie iba `*.*:ALL`?">
+Bez `GRANT` by root nemohol udeľovať práva iným používateľom — nevytvoril by napr. používateľa pre WordPress.
+</Question>
+
+<Question q="Prečo sa heslo nastavuje v cykle cez štyri hosty?">
+Root je v MySQL samostatný účet pre každý host (`localhost`, `127.0.0.1`, `::1`, hostname). Každý môže mať iné heslo. `host` modulu prijme iba jeden reťazec.
+</Question>
+
+<Question q="Na čo je súbor `/root/.my.cnf`?">
+Klient MySQL z neho číta meno a heslo — root sa cez socket prihlási bez zadávania hesla v úlohách. Zároveň je heslo uložené a nestratí sa.
+</Question>
+
+<Question q="Ako zaistíš, aby sa heslo pre roota vygenerovalo a nastavilo iba raz?">
+`stat` na `/root/.my.cnf` s `register` a celá inicializácia v bloku s `when: not mycnf_stat_out.stat.exists`.
+</Question>
+
+<Question q="Čo je lookup a čím sa líši od modulu?">
+Funkcia (plugin), ktorá vráti hodnotu do výrazu, napr. `lookup('ansible.builtin.password', '/dev/null', length=8)`. Modul je úloha, ktorá sa vykoná na hoste.
+</Question>
+
+<Question q="Čo robí `ansible-playbook --check`?">
+Skúšobný beh — pripojí sa a vyhodnotí úlohy, ale nič nezmení.
+</Question>
+
+## Cvičenia
+
+### 15.1 · Rola mariadb_conf
+
+Vytvor rolu `mariadb_conf` podľa zadania: phpMyAdmin + `lineinfile`, PyMySQL, heslo, `.my.cnf`, `mysql_user` pre štyri hosty, anonymní používatelia, databáza `test`, všetko iba raz. Spusti dvakrát a over prihlásenie `sudo mysql` aj `http://<IP>/phpmyadmin`.
+
+<p class="practises">Precvičíš: `lineinfile`, kolekcie, `set_fact` + lookup, `template`, `mysql_user` s `loop`, `stat`, blok s `when`.</p>
+
+<Solution>
+
+Úlohy sú v tejto kapitole (časti *phpMyAdmin a lineinfile* a *Iba raz — stat a blok*). Playbook:
+
+```yaml title="lamp_install.yml"
+- name: Install LAMP
+  hosts:
+    - ubuntu
+  vars_files:
+    - vars/secrets.yml
+  roles:
+    - lamp
+    - mariadb_conf
+```
+
+```bash
+ansible-galaxy collection install community.mysql
+ansible-playbook lamp_install.yml          # Print new root password: …
+ansible-playbook lamp_install.yml          # Print info to user: No change to root password
+ansible ubuntu -b -a "mysql -e 'SELECT user, host FROM mysql.user'"   # root cez /root/.my.cnf
+```
+
+Inštalácia `phpmyadmin` trvá dlhšie. Modul `apt` ju spúšťa neinteraktívne (`DEBIAN_FRONTEND=noninteractive`), takže otázky inštalátora dostanú predvolené odpovede.
+
+</Solution>
+
+### 15.2 · Heslo cez openssl s `creates`
+
+Prepíš generovanie hesla na `openssl rand -base64 12` s `register`, ktorý sa nespustí, ak `/root/.my.cnf` existuje.
+
+<p class="practises">Precvičíš: `command` s `creates`, `args`, `register.stdout`.</p>
+
+<Solution>
+
+```yaml
+- name: Generate new root password
+  become: yes
+  ansible.builtin.command:
+    cmd: openssl rand -base64 12
+    creates: /root/.my.cnf
+  register: root_pass_out
+
+- name: Use it
+  ansible.builtin.set_fact:
+    root_pass: "{{ root_pass_out.stdout }}"
+  when: root_pass_out is changed
+```
+
+Keď súbor existuje, `command` sa preskočí (`ok`, `rc` neexistuje). Preto podmienka `is changed` pri ďalšej úlohe.
+
+</Solution>

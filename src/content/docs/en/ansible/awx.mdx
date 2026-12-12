@@ -1,0 +1,286 @@
+---
+title: Windows, Galaxy, and AWX
+description: Ansible and Windows (WinRM or SSH, win_* modules, Chocolatey, updates), what to learn from roles on Ansible Galaxy (first_found, until, version comparison), and AWX — inventories, projects from Git, credentials, job templates, a GitLab webhook, and workflows.
+kind: chapter
+day: 5
+sidebar:
+  order: 16
+  label: 16 · Windows and AWX
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- Ansible manages **Windows** from Linux via **WinRM** (ports **5985** HTTP / **5986** HTTPS) or via **SSH**. Windows modules have the **`win_`** prefix — `win_ping`, `win_copy`, `win_get_url`, `win_updates`… The ordinary `ping` doesn't work on Windows.
+- **AWX** = the open-source (upstream) version of **Ansible Tower** / Red Hat Ansible Automation Platform — a web interface that **orchestrates** playbooks: it runs them manually, on a **webhook** (e.g. a push to GitLab), or in a **workflow**, and keeps the full output.
+- AWX building blocks: an **inventory** (hosts, groups, YAML variables), a **project** (a Git repository with playbooks, *update revision on launch*), **credentials** (machine — SSH key and become, vault — the vault password, Git access), a **job template** (= a ready `ansible-playbook` command with inventory, playbook, credentials, limit, tags…).
+- A project for AWX shouldn't have its own `ansible.cfg`, `hosts`, or `.vault_pass` — AWX manages the inventory, passwords, and keys. Extra collections come from **`collections/requirements.yml`**.
+- AWX doesn't replace playbooks — you still write them. It handles running them, access, and records.
+</KeyPoints>
+
+## Windows
+
+The control node is always Linux (or macOS). Windows is only a managed host. Connecting:
+
+| | WinRM | SSH |
+| --- | --- | --- |
+| `ansible_connection` | `winrm` | `ssh` (+ `ansible_shell_type: powershell`) |
+| ports | **5985** (HTTP), **5986** (HTTPS) | 22 |
+| on the host | enable and configure WinRM, open the ports | install and enable OpenSSH server |
+
+The host variables are the same as for Linux — the lecturer showed `group_vars` from his project for managing teaching labs:
+
+```yaml title="group_vars/lab.yml (example)"
+ansible_user: Administrator
+ansible_password: "{{ vault_windows_password }}"
+ansible_connection: winrm
+ansible_winrm_transport: ntlm
+```
+
+(`ansible_password` is the login password — on Linux we used keys, but logging in with a password works there too.)
+
+Older Windows versions needed preparation PowerShell scripts from the documentation before you could connect at all. Today minimal configuration is enough.
+
+### `win_*` modules
+
+Every Windows module is written for Windows (PowerShell) and has the **`win_`** prefix. A common mistake: the connection works but the playbook doesn't — because it uses a Linux module.
+
+| Linux | Windows |
+| --- | --- |
+| `ping` | `ansible.windows.win_ping` |
+| `copy` | `ansible.windows.win_copy` |
+| `get_url` | `ansible.windows.win_get_url` |
+| `unarchive` | `community.windows.win_unzip` |
+| `service` | `ansible.windows.win_service` |
+| `package`/`apt` | `ansible.windows.win_package` (MSI, EXE), `chocolatey.chocolatey.win_chocolatey` |
+| `reboot` | `ansible.windows.win_reboot` |
+
+The parameters try to be similar but aren't always the same — always check the documentation.
+
+The lecturer's experience managing lab computers:
+
+- **Chocolatey** — a package manager for Windows. Common programs (a browser, VS Code, OBS Studio…) are installed with it just like with `apt`.
+- **MSI** installs without trouble. **EXE** is harder — the module can pass parameters, but it depends on what the installer supports. With a few machines it was quicker to "click through" the installation.
+- Some things can't be automated (e.g. activating a licence with a key) — Ansible can prepare the environment and a person finishes.
+- **Updates** (`win_updates`) — when and which (whitelist, blacklist). Messages to users (`win_msg`), reboots, stopping services, blocking the network during exams, cleaning up the desktop and folders after each day, managing IIS.
+- After a big Windows update it sometimes happened that machines stopped talking to Ansible and WinRM had to be set up again.
+
+## What to learn from roles on Galaxy
+
+The lecturer showed several roles from Ansible Galaxy and what you can see in them. The structure is usually like ours — tasks split by distribution, a general configuration, and a `main.yml` that loads them.
+
+**The first existing file** (old style `with_first_found`, today `first_found`):
+
+```yaml
+- name: Include OS-specific variables
+  ansible.builtin.include_vars: "{{ lookup('ansible.builtin.first_found', params) }}"
+  vars:
+    params:
+      files:
+        - "{{ ansible_facts.distribution }}-{{ ansible_facts.distribution_version }}.yml"
+        - "{{ ansible_facts.distribution }}.yml"
+        - "{{ ansible_facts.os_family }}.yml"
+        - default.yml
+      paths:
+        - vars
+```
+
+Ansible tries the files in order and loads the first one that exists — from the most specific (Ubuntu 26.04) down to `default.yml`. This also solves the problem from [chapter 14](/devops-notes/en/ansible/include-a-chyby/#splitting-a-role-into-files) of a distribution without a file. Notice the `vars` right on the task, too.
+
+**Retrying until it succeeds** — `until`, `retries`, `delay`:
+
+```yaml
+- name: Call an API with rate limits
+  ansible.builtin.uri:
+    url: https://api.example.com/status
+  register: result
+  until: result.status == 200
+  retries: 10
+  delay: 30
+```
+
+The task repeats (at most 10 times, every 30 seconds) until the condition holds. Useful for an API with a request limit or a service that's still starting.
+
+**Comparing versions** — facts are strings; convert them with the `int` filter to compare numbers:
+
+```yaml
+when:
+  - ansible_facts.distribution == 'CentOS'
+  - ansible_facts.distribution_major_version | int >= 8
+```
+
+Galaxy is good for **inspiration**. The lecturer's experience: writing a role yourself is more reliable than blindly using someone else's.
+
+## AWX
+
+**AWX** is the self-hosted, open-source version of **Ansible Tower** (today part of Red Hat Ansible Automation Platform). Tower is Red Hat's paid enterprise solution; AWX lags slightly behind it. It's an **orchestrator**:
+
+- no need to run the playbook by hand from a terminal,
+- it can listen for **events** — most often a **webhook** — so you don't have to build your own API to receive events,
+- it manages access (keys, passwords, vault passwords) and users,
+- it keeps the output of every run and the detail of every task (input, output, errors), even without `-v`,
+- it connects to Slack, notifications, and so on.
+
+On the course every participant had an account in the lecturer's AWX instance (as a system administrator). The interface: in the left menu **Resources** → Inventories, Hosts, Projects, Credentials, Templates. Under **Views** → Jobs.
+
+### Inventory, hosts, and groups
+
+1. **Inventories → Add → Add inventory** — a name (on the course with initials, e.g. `MM hosts`). The inventory's variables act like the `all` group — in **YAML** (`variable: value`, not `=`).
+2. In the inventory **Hosts → Add** — the host name and its variables, e.g. `ansible_host: <IP>`, `ansible_user: ubuntu`. The lecturer used `ansible_connection: local` (the playbook runs in the AWX container).
+3. **Groups** — groups with their own variables and hosts. A host in a group can be **disabled** instead of deleted — like a commented-out line in an inventory.
+4. **Smart inventory** — a dynamic inventory by filter (like the JSON-returning script from [chapter 11](/devops-notes/en/ansible/struktura-projektu/#dynamic-inventory)).
+
+### Project
+
+**Projects → Add**:
+
+- **Source control type: Git**, **Source control URL** — the repository's HTTPS or SSH address (GitLab, GitHub),
+- **branch** — e.g. `main` (empty = the default branch),
+- **Source control credential** — for a private repository (SSH key or personal access token),
+- **Options → Update revision on launch** — before each run AWX pulls the latest version from Git.
+
+After saving, AWX syncs the project. You can also start a sync by hand. If the status doesn't change, a hard browser refresh helps (the lecturer reported problems with status updates on his instance).
+
+Adapting the project for AWX (the lecturer copied the directory to `008-awx`):
+
+- delete **`ansible.cfg`** — otherwise AWX would take the inventory and the vault password from it, not from the AWX settings,
+- delete **`.vault_pass`** and **`hosts`**,
+- keep `group_vars`/`host_vars` if you want the variables in code, or delete them and manage them in AWX,
+- extra collections (`community.general`, `community.mysql`…) — AWX has only the basic ones. It installs them from the file:
+
+```yaml title="collections/requirements.yml"
+collections:
+  - name: community.general
+  - name: community.mysql
+```
+
+(For one student AWX still reported *missing collection* — it depends on how the runner is configured in AWX.)
+
+### Credentials
+
+**Credentials → Add**, by type:
+
+| Type | Contains | For |
+| --- | --- | --- |
+| **Machine** | username (e.g. `ubuntu`), SSH private key, **privilege escalation method** (`sudo`), **privilege escalation username** and **password** | connecting to hosts and `become` |
+| **Vault** | the vault password (`test` on the course), optionally a vault ID | decrypting `secrets.yml` — replaces `.vault_pass` and `--ask-vault-pass` |
+| **Source Control** | SSH key or token | a private Git repository |
+| GitHub/GitLab Personal Access Token, clouds… | | other services |
+
+Watch the **privilege escalation username**: it's the user who **runs `sudo`** (on Ubuntu `ubuntu`), and the password is that user's password. It didn't work for a student while it was set to `root` — they log in as `ubuntu`, and `ubuntu` does the `sudo`.
+
+### Job template
+
+**Templates → Add → Add job template** = a ready `ansible-playbook` command:
+
+```bash
+ansible-playbook -i <inventory> --limit ubuntu -b --check lamp_install.yml
+```
+
+| Field | Corresponds to |
+| --- | --- |
+| Name | the template name |
+| Job type: Run / Check | for real / `--check` |
+| Inventory | `-i` |
+| Project, Playbook | the repository and the playbook file (after the project syncs) |
+| Credentials | machine, vault… (e.g. vault for `secrets.yml`) |
+| Variables | extra vars (`-e`, highest precedence) |
+| Forks | `-f` (0 = the default 5) |
+| Limit | `--limit` |
+| Verbosity | `-v` … `-vvvv` |
+| Job tags, Skip tags | `--tags`, `--skip-tags` |
+| Privilege escalation | `-b` (better: `become` in the playbook) |
+| Job slicing, Timeout, Show changes… | splitting the run, a time limit, `--diff` |
+| Enable webhook | triggering by an event |
+
+For a test, the lecturer created a simple `awx` role (tasks `shell: ls -la`, `whoami`, and `debug msg`) and a playbook for the `MM localhost` host.
+
+### A webhook from GitLab
+
+1. In the job template turn on **Enable webhook**, service **GitLab**, and save. AWX generates a **Webhook URL** and a **Webhook key**.
+2. In GitLab: project → **Settings → Webhooks → Add new webhook** — the URL from AWX, **Secret token** = the webhook key, trigger **Push events** (possibly merge requests too).
+3. **Test → Push events** — GitLab sends a test event and the template runs in AWX (**Views → Jobs**).
+
+From then on, every push to the repository runs the playbook. The job output looks like a terminal, but each task can be expanded — input, output, YAML with the result.
+
+### Workflow template
+
+**Templates → Add → Add workflow template** — a visual editor where you build a **tree** from job templates: on success continue with this template, on failure with another. From the assignment: first the playbook with the LAMP role, then the one with MariaDB — as two workflow steps.
+
+## End of the course
+
+The lecturer's advice for the exam: focus on the **basics** — what roles are for and how a project is organised, playbook structure, YAML indentation (e.g. `become` accidentally among a module's parameters), the basic modules. More an overall picture of the technology than details of individual modules.
+
+## Test yourself
+
+<Question q="How does Ansible connect to Windows, and which ports does WinRM use?">
+Via WinRM (`ansible_connection: winrm`, ports 5985 HTTP and 5986 HTTPS) or via SSH.
+</Question>
+
+<Question q="Why doesn't `ansible.builtin.ping` work on a Windows host?">
+Linux modules are Python and made for Unix. Windows needs the `win_*` modules, e.g. `win_ping`.
+</Question>
+
+<Question q="What is AWX, and what doesn't it do?">
+A web orchestrator for playbooks (the open-source version of Ansible Tower) — running them, webhooks, workflows, access, run records. It won't write the playbooks and roles for you.
+</Question>
+
+<Question q="Why remove `ansible.cfg` from a project for AWX?">
+AWX would take the inventory and the vault password (`vault_password_file`) from it instead of the AWX settings.
+</Question>
+
+<Question q="Which credentials does a job template need that connects to Ubuntu over SSH and loads an encrypted `secrets.yml`?">
+Machine (user `ubuntu`, SSH key, privilege escalation user `ubuntu` and its password) and Vault (the vault password).
+</Question>
+
+<Question q="How do you run a playbook in AWX on every push to GitLab?">
+Enable the webhook (GitLab) in the job template, and add the URL and key from AWX to GitLab as a webhook with *Push events*.
+</Question>
+
+<Question q="What does `until` with `retries` and `delay` do?">
+It repeats the task (at most `retries` times, with a pause of `delay` seconds) until the `until` condition is true.
+</Question>
+
+## Exercises
+
+### 16.1 · A project in AWX
+
+Prepare a copy of the project for AWX (without `ansible.cfg`, `hosts`, `.vault_pass`, with `collections/requirements.yml`), push it to your GitLab/GitHub repository, and in AWX create an inventory with Ubuntu, a project, credentials (machine + vault), and a job template for `lamp_install.yml`. Run it by hand.
+
+<p class="practises">Practises: inventory, project, credentials, job template.</p>
+
+<Solution>
+
+```bash
+cp -r 007-mariadb 008-awx && cd 008-awx
+rm ansible.cfg hosts .vault_pass
+mkdir -p collections && printf 'collections:\n  - name: community.general\n  - name: community.mysql\n' > collections/requirements.yml
+git add . && git commit -m "awx version" && git push
+```
+
+In AWX:
+
+1. Inventory `XY hosts` → host `ubuntu` with the variables `ansible_host: <IP_UBUNTU>`.
+2. Project `XY project` → the repository's Git URL, branch `main`, *Update revision on launch*.
+3. Credentials `XY ubuntu` (Machine: `ubuntu`, private key, become `sudo`/`ubuntu`/password) and `XY vault` (Vault: `test`).
+4. Template `XY lamp` → inventory, project, playbook `008-awx/lamp_install.yml`, credentials of both types → Launch.
+
+Check the output in *Jobs* and expand individual tasks.
+
+</Solution>
+
+### 16.2 · Webhook and workflow
+
+Enable a GitLab webhook on the template and test it with a push. Then create a workflow: the template with the LAMP role and, on its success, the template with the `mariadb_conf` role.
+
+<p class="practises">Practises: webhook, workflow template.</p>
+
+<Solution>
+
+The webhook as in [A webhook from GitLab](#a-webhook-from-gitlab). A push (e.g. a change to `index.html`) → a new run in *Jobs*.
+
+Workflow: *Templates → Add workflow template* → save → in the editor *Start* → add a node with the LAMP template → *+* on it → *On success* → a node with the MariaDB template → Save → Launch.
+
+</Solution>

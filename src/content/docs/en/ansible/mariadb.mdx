@@ -1,0 +1,437 @@
+---
+title: Configuring MariaDB
+description: The mariadb_conf role — phpMyAdmin and lineinfile in the Apache configuration, blockinfile, the community.mysql collection and the PyMySQL library, generating a password with openssl and the password lookup, /root/.my.cnf from a template, mysql_user via the socket for several hosts, anonymous users, the test database, stat and a block that sets the password only once, args creates, and --check.
+kind: chapter
+day: 5
+sidebar:
+  order: 15
+  label: 15 · MariaDB
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- **`lineinfile`** ensures one line in a file (`path`, `line`, `state`, `insertafter`/`insertbefore`, `regexp`). A second run doesn't add the line again. **`blockinfile`** inserts a multi-line block between `# BEGIN/END ANSIBLE MANAGED BLOCK` markers.
+- The MySQL/MariaDB modules (`mysql_user`, `mysql_db`) live in the **`community.mysql`** collection (now moved to **`ansible.mysql`**) and need **PyMySQL** (`python3-pymysql`) on the host. The collection: `ansible-galaxy collection install community.mysql` → into `~/.ansible/collections`.
+- The password: `command: openssl rand -base64 12` + `register`, or **`lookup('ansible.builtin.password', '/dev/null', length=8)`** in `set_fact`. It's saved to **`/root/.my.cnf`** (a `[client]` template) — root then logs in over the socket without typing the password.
+- `mysql_user` for root with **`priv: '*.*:ALL,GRANT'`** and a **`loop`** over the hosts `localhost`, `127.0.0.1`, `::1`, and `ansible_facts.hostname` (the `host` parameter is a single string). Connect via **`login_unix_socket`**.
+- The password may be set **only once**: **`stat`** on `/root/.my.cnf` + `register` + a block with `when: not mycnf_stat_out.stat.exists`. "Else" = a second task with the opposite condition.
+</KeyPoints>
+
+## The assignment
+
+From the shared document (*Database config*), on Ubuntu:
+
+1. Put all database tasks into a new **`mariadb_conf`** role (installing MariaDB stays in the `lamp` role).
+2. Install **phpMyAdmin** so it's available at `http://<IP>/phpmyadmin`. Use the **`lineinfile`** module to make sure `/etc/phpmyadmin/apache.conf` is included in the main configuration `/etc/apache2/apache2.conf`.
+3. MariaDB:
+   - generate a new password for `root` (e.g. with `openssl`) and save it in a variable (`register`),
+   - set it for root **on every host** root connects from: `127.0.0.1`, `::1`, `localhost`, and `ansible_hostname` from the facts,
+   - print the generated password,
+   - remove anonymous users,
+   - remove the `test` database.
+4. Save the password to `/root/.my.cnf`:
+
+   ```ini title="/root/.my.cnf"
+   [client]
+   user=root
+   password=<generated_password>
+   ```
+
+5. Generate a new password **only if `.my.cnf` doesn't exist yet**. Otherwise print "No change to root password" and make no MySQL changes.
+
+Why `.my.cnf`: at first Ansible works with the database as root without a password. Once the password is set, the following tasks would fail. The MySQL client reads `~/.my.cnf` by itself, so root logs in over the socket with the password from the file, without the tasks having to supply it. And the password is stored somewhere physically.
+
+:::caution[Don't lose the password]
+If the new password is written to `.my.cnf` but not to the database (or vice versa), you can't get into MariaDB as root. Resetting the root password is possible, but on the course it was quicker to recreate the VM. While experimenting, the lecturer advised writing down every generated password.
+:::
+
+## phpMyAdmin and `lineinfile`
+
+```yaml title="roles/mariadb_conf/tasks/main.yml (part)"
+- name: Install phpmyadmin and prerequisites
+  become: yes
+  ansible.builtin.apt:
+    name:
+      - phpmyadmin
+      - python3-pymysql
+    state: present
+    update_cache: yes
+    cache_valid_time: 3600
+
+- name: Include phpmyadmin config in apache
+  become: yes
+  ansible.builtin.lineinfile:
+    path: /etc/apache2/apache2.conf
+    line: Include /etc/phpmyadmin/apache.conf
+    state: present
+  notify:
+    - restart apache2
+```
+
+```yaml title="roles/mariadb_conf/handlers/main.yml"
+- name: restart apache2
+  become: yes
+  ansible.builtin.service:
+    name: apache2
+    state: restarted
+```
+
+- Without `regexp` the module looks for **exactly the same line**. If it's already in the file, it changes nothing (`ok`) — a second run doesn't add it again.
+- Without `insertafter`/`insertbefore` the line is added **at the end** of the file. `insertafter: '^Include ports.conf'` would put it after a specific line.
+- A change to the configuration of a running Apache → a **restart** via a handler (`state: restarted`). On RHEL the service would be `httpd` ([chapter 14](/devops-notes/en/ansible/include-a-chyby/#variables-per-distribution)).
+- The `apache2.conf` configuration file contains `Include` and `IncludeOptional` directives — that's how Apache loads more files.
+
+### `regexp`
+
+With the `regexp` parameter the module looks for a line matching a regular expression and **replaces the last match** with the line from `line`. If nothing matches, it adds `line`. The lecturer tried regular expressions on [regex101.com ↗](https://regex101.com/):
+
+```yaml
+regexp: '^Include\s+.*phpmyadmin.*\.conf$'
+```
+
+| Part | Meaning |
+| --- | --- |
+| `^` | start of the line — a commented-out line (`#Include …`) doesn't match |
+| `\s+` | at least one whitespace character (space, tab) |
+| `.*` | any characters, any number of them (watch the order — `.*`, not `*.`) |
+| `\.` | a literal dot (otherwise "any character") |
+| `$` | end of the line |
+
+Careful: if a colleague already had `Include /opt/phpmyadmin/apache.conf`, this `regexp` would **overwrite** it with our line (verified). To leave it alone, you need a different approach (e.g. first `command: grep` with `register` and `when`).
+
+### `blockinfile`
+
+For several lines at once:
+
+```yaml
+- name: Add config block
+  become: yes
+  ansible.builtin.blockinfile:
+    path: /etc/apache2/apache2.conf
+    block: |
+      test 1
+      test 2
+```
+
+```text
+# BEGIN ANSIBLE MANAGED BLOCK
+test 1
+test 2
+# END ANSIBLE MANAGED BLOCK
+```
+
+`|` is YAML's multi-line text syntax (keeps the line breaks). `>` folds the lines into one.
+
+## The collection and PyMySQL
+
+The `mysql_user` and `mysql_db` modules aren't in `ansible.builtin`. On the module page, notice:
+
+- the **collection** — `community.mysql.mysql_user`. Install it with `ansible-galaxy collection install community.mysql`. A collection (and a role from Galaxy) is installed into the user's **home directory** (`~/.ansible/collections`), not into the project. On Galaxy the lecturer came across a notice that it's *deprecated* — the content moved to **`ansible.mysql`**, and `community.mysql` now only redirects (`community.mysql.mysql_user` → `ansible.mysql.mysql_user`),
+- **Requirements** — the module needs the **PyMySQL** Python library on the **host**.
+
+PyMySQL can be installed two ways:
+
+```yaml
+- name: PyMySQL from apt
+  become: yes
+  ansible.builtin.apt:
+    name: python3-pymysql
+
+- name: PyMySQL from pip
+  become: yes
+  ansible.builtin.pip:
+    name: pymysql
+    state: present
+    executable: pip3                # which pip (e.g. from a virtualenv)
+    break_system_packages: yes      # bypasses PEP 668 on Debian/Ubuntu
+```
+
+On the AWS image, `pip` without `break_system_packages` failed with *externally-managed-environment* (PEP 668, [chapter 2](/devops-notes/en/ansible/priprava-strojov/#installing-ansible)). The `apt` package is simpler. `pip` tends to have newer versions (especially compared with Debian). The `pip` module also has `virtualenv` and `executable` — a specific Python or virtual environment.
+
+## Generating the password
+
+**`openssl` + `register`:**
+
+```yaml
+- name: Generate new root password
+  ansible.builtin.command: openssl rand -base64 12
+  register: root_pass_out
+
+- ansible.builtin.debug:
+    var: root_pass_out.stdout
+```
+
+The value is in `root_pass_out.stdout`. `command` is enough (nothing dynamic in the shell), no `become` needed.
+
+**`lookup('password')`** — without an external program:
+
+```yaml
+- name: Create random password
+  ansible.builtin.set_fact:
+    root_pass: "{{ lookup('ansible.builtin.password', '/dev/null', chars=['ascii_lowercase', 'digits'], length=8) }}"
+```
+
+- A **lookup** isn't a module but a **function** (plugin) that returns a value and can be used in any expression. The documentation says *lookup* instead of *module* next to the name. Other lookups: `file`, `env`, `template`, `first_found`… You can write your own lookup plugin (the lecturer's example: picking a random server for "Russian roulette").
+- The first parameter is the file where the lookup stores the password (and reads it from next time). **`/dev/null`** = don't store, always new.
+- `chars` sets the character set, `length` the length.
+- **`set_fact`** saves the result into the `root_pass` variable for the following tasks.
+
+## `.my.cnf` from a template
+
+```ini title="roles/mariadb_conf/templates/my.cnf.j2"
+[client]
+user=root
+password={{ root_pass }}
+```
+
+```yaml
+- name: Create /root/.my.cnf
+  ansible.builtin.template:
+    src: my.cnf.j2
+    dest: /root/.my.cnf
+    mode: "0600"
+```
+
+The template gets the variable from the previous task. `mode: "0600"` — only root may read the password.
+
+## The root password — `mysql_user`
+
+Root in MySQL/MariaDB is several accounts — `root@localhost`, `root@127.0.0.1`, `root@::1`, `root@<hostname>`. Each can have a different password, so all must be set. The `host` parameter is a **string**, not a list → **`loop`**:
+
+```yaml
+- name: Create root user with generated password
+  community.mysql.mysql_user:
+    name: root
+    password: "{{ root_pass }}"
+    priv: '*.*:ALL,GRANT'
+    host: "{{ item }}"
+    state: present
+    login_unix_socket: /run/mysqld/mysqld.sock
+  loop:
+    - localhost
+    - 127.0.0.1
+    - "::1"
+    - "{{ ansible_facts.hostname }}"
+```
+
+- **`priv: '*.*:ALL,GRANT'`** — all privileges on all databases **and the right to grant privileges**. With `*.*:ALL` and no `GRANT`, root couldn't create a user for an application (e.g. WordPress).
+- **`login_unix_socket`** — connect via the server's socket, as root without a password (at first), then with the password from `/root/.my.cnf`. The path is in the example in the module's documentation. The task must run with `become` so root reads `.my.cnf`.
+- If the first password were set over TCP and the following tasks didn't know it, there'd be no way to set the remaining hosts — hence the socket and `.my.cnf`.
+- `::1` is the IPv6 localhost. Quote it in YAML (it starts with a colon).
+
+### Anonymous users and the `test` database
+
+```yaml
+- name: Remove anonymous users
+  community.mysql.mysql_user:
+    name: ''
+    host_all: yes
+    state: absent
+    login_unix_socket: /run/mysqld/mysqld.sock
+
+- name: Remove test database
+  community.mysql.mysql_db:
+    name: test
+    state: absent
+    login_unix_socket: /run/mysqld/mysqld.sock
+```
+
+An anonymous user = an empty name (`name: ''`). `host_all: yes` removes it for all hosts. To remove a database, the creation example with `state: absent` is enough.
+
+## Only once — `stat` and a block
+
+On a second run a new password would be generated, written to `.my.cnf`, and the first `mysql_user` would change it. The following tasks would then log in with the new password to a database that has the old one (or vice versa) — the configuration would be broken. So the whole initialisation runs **only if `.my.cnf` doesn't exist yet**:
+
+```yaml title="roles/mariadb_conf/tasks/main.yml (part)"
+- name: Check if /root/.my.cnf exists
+  become: yes
+  ansible.builtin.stat:
+    path: /root/.my.cnf
+  register: mycnf_stat_out
+
+- name: Init db setup
+  become: yes
+  when: not mycnf_stat_out.stat.exists
+  block:
+    - name: Create random password
+      ansible.builtin.set_fact:
+        root_pass: "{{ lookup('ansible.builtin.password', '/dev/null', chars=['ascii_lowercase', 'digits'], length=8) }}"
+
+    - name: Print new root password to user
+      ansible.builtin.debug:
+        msg: "{{ root_pass }}"
+
+    - name: Create /root/.my.cnf
+      ansible.builtin.template:
+        src: my.cnf.j2
+        dest: /root/.my.cnf
+        mode: "0600"
+
+    - name: Create root user with generated password
+      community.mysql.mysql_user:
+        name: root
+        password: "{{ root_pass }}"
+        priv: '*.*:ALL,GRANT'
+        host: "{{ item }}"
+        login_unix_socket: /run/mysqld/mysqld.sock
+      loop:
+        - localhost
+        - 127.0.0.1
+        - "::1"
+        - "{{ ansible_facts.hostname }}"
+
+    - name: Remove anonymous users
+      community.mysql.mysql_user:
+        name: ''
+        host_all: yes
+        state: absent
+        login_unix_socket: /run/mysqld/mysqld.sock
+
+    - name: Remove test database
+      community.mysql.mysql_db:
+        name: test
+        state: absent
+        login_unix_socket: /run/mysqld/mysqld.sock
+
+- name: Print info to user
+  ansible.builtin.debug:
+    msg: "No change to root password (init db setup already configured)"
+  when: mycnf_stat_out.stat.exists
+```
+
+- **`stat`** returns information about a file. `register` stores it; `mycnf_stat_out.stat.exists` is `true`/`false`. What's in the variable is shown by `debug: var: mycnf_stat_out` (that's how the lecturer found out).
+- `become` is on the block once — the tasks inside don't need it.
+- Ansible has no `else` ([chapter 13](/devops-notes/en/ansible/viac-distribucii/#when-conditions)) → the message for the user is a separate task with the opposite condition. On the first run it's skipped; on the second the whole block is skipped and the message is printed.
+
+### An alternative: `creates`
+
+A student found the **`creates`** parameter in the `command` module's documentation: the command **doesn't run if the file exists**. It does **not create** the file, though — the template still does that.
+
+```yaml
+- name: Generate new root password
+  ansible.builtin.command:
+    cmd: openssl rand -base64 12
+    creates: /root/.my.cnf
+  register: root_pass_out
+```
+
+With the short form (the command right after `command:`), further module parameters go via the **`args`** keyword at the task level:
+
+```yaml
+- name: Generate new root password
+  ansible.builtin.command: openssl rand -base64 12
+  args:
+    creates: /root/.my.cnf
+  register: root_pass_out
+```
+
+`creates` applies only to that one task. For the whole initialisation the block with `stat` is clearer.
+
+### A trial run with `--check`
+
+```bash
+ansible-playbook lamp_install.yml --check
+```
+
+Ansible connects to the hosts and evaluates the tasks but **changes nothing** (*dry run*). Modules that don't support check mode are skipped. Tasks that depend on earlier results (e.g. a `register` from `command`) may end up differently in check mode than for real.
+
+## Test yourself
+
+<Question q="What does `lineinfile` with `line` and no `regexp` do when the line is already in the file?">
+Nothing (`ok`) — it compares the exact line and doesn't add it a second time.
+</Question>
+
+<Question q="What does `lineinfile` do when the `regexp` matches?">
+It replaces the last matching line with the line from `line`. If nothing matches, it adds `line` (at the end by default).
+</Question>
+
+<Question q="What does the `mysql_user` module need beyond the `ansible.builtin` modules?">
+The collection (`community.mysql` / `ansible.mysql`) on the control node and the PyMySQL Python library on the host.
+</Question>
+
+<Question q="Why `priv: '*.*:ALL,GRANT'` rather than just `*.*:ALL`?">
+Without `GRANT`, root couldn't grant privileges to other users — it couldn't create e.g. a user for WordPress.
+</Question>
+
+<Question q="Why is the password set in a loop over four hosts?">
+Root is a separate MySQL account for each host (`localhost`, `127.0.0.1`, `::1`, hostname). Each can have a different password. The module's `host` takes only one string.
+</Question>
+
+<Question q="What is the `/root/.my.cnf` file for?">
+The MySQL client reads the user name and password from it — root logs in over the socket without the tasks supplying the password. It also keeps the password stored so it isn't lost.
+</Question>
+
+<Question q="How do you make sure the root password is generated and set only once?">
+`stat` on `/root/.my.cnf` with `register`, and the whole initialisation in a block with `when: not mycnf_stat_out.stat.exists`.
+</Question>
+
+<Question q="What is a lookup and how is it different from a module?">
+A function (plugin) that returns a value into an expression, e.g. `lookup('ansible.builtin.password', '/dev/null', length=8)`. A module is a task that runs on the host.
+</Question>
+
+<Question q="What does `ansible-playbook --check` do?">
+A trial run — it connects and evaluates the tasks but changes nothing.
+</Question>
+
+## Exercises
+
+### 15.1 · The mariadb_conf role
+
+Create the `mariadb_conf` role as assigned: phpMyAdmin + `lineinfile`, PyMySQL, the password, `.my.cnf`, `mysql_user` for four hosts, anonymous users, the `test` database, all only once. Run it twice and check logging in with `sudo mysql` and `http://<IP>/phpmyadmin`.
+
+<p class="practises">Practises: `lineinfile`, collections, `set_fact` + lookup, `template`, `mysql_user` with `loop`, `stat`, a block with `when`.</p>
+
+<Solution>
+
+The tasks are in this chapter (the sections *phpMyAdmin and lineinfile* and *Only once — stat and a block*). The playbook:
+
+```yaml title="lamp_install.yml"
+- name: Install LAMP
+  hosts:
+    - ubuntu
+  vars_files:
+    - vars/secrets.yml
+  roles:
+    - lamp
+    - mariadb_conf
+```
+
+```bash
+ansible-galaxy collection install community.mysql
+ansible-playbook lamp_install.yml          # Print new root password: …
+ansible-playbook lamp_install.yml          # Print info to user: No change to root password
+ansible ubuntu -b -a "mysql -e 'SELECT user, host FROM mysql.user'"   # root via /root/.my.cnf
+```
+
+Installing `phpmyadmin` takes longer. The `apt` module runs it non-interactively (`DEBIAN_FRONTEND=noninteractive`), so the installer's questions get default answers.
+
+</Solution>
+
+### 15.2 · The openssl password with `creates`
+
+Rewrite the password generation as `openssl rand -base64 12` with `register` that doesn't run if `/root/.my.cnf` exists.
+
+<p class="practises">Practises: `command` with `creates`, `args`, `register.stdout`.</p>
+
+<Solution>
+
+```yaml
+- name: Generate new root password
+  become: yes
+  ansible.builtin.command:
+    cmd: openssl rand -base64 12
+    creates: /root/.my.cnf
+  register: root_pass_out
+
+- name: Use it
+  ansible.builtin.set_fact:
+    root_pass: "{{ root_pass_out.stdout }}"
+  when: root_pass_out is changed
+```
+
+When the file exists, `command` is skipped (`ok`, no `rc`). Hence the `is changed` condition on the next task.
+
+</Solution>

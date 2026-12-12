@@ -297,6 +297,58 @@ ansible-playbook lamp_install.yml --limit 'all:!debian'
 ansible-galaxy collection install community.general
 ```
 
+```yaml title="MariaDB (mariadb_conf)" wrap
+- name: Include phpmyadmin config in apache
+  become: yes
+  ansible.builtin.lineinfile:
+    path: /etc/apache2/apache2.conf
+    line: Include /etc/phpmyadmin/apache.conf
+  notify: restart apache2
+
+- name: Check if /root/.my.cnf exists
+  become: yes
+  ansible.builtin.stat:
+    path: /root/.my.cnf
+  register: mycnf_stat_out
+
+- name: Init db setup
+  become: yes
+  when: not mycnf_stat_out.stat.exists
+  block:
+    - ansible.builtin.set_fact:
+        root_pass: "{{ lookup('ansible.builtin.password', '/dev/null', length=8) }}"
+    - ansible.builtin.template:
+        src: my.cnf.j2           # [client] user=root password=…
+        dest: /root/.my.cnf
+        mode: "0600"
+    - community.mysql.mysql_user:
+        name: root
+        password: "{{ root_pass }}"
+        priv: '*.*:ALL,GRANT'
+        host: "{{ item }}"
+        login_unix_socket: /run/mysqld/mysqld.sock
+      loop: [localhost, 127.0.0.1, "::1", "{{ ansible_facts.hostname }}"]
+    - community.mysql.mysql_user:
+        name: ''
+        host_all: yes
+        state: absent
+        login_unix_socket: /run/mysqld/mysqld.sock
+    - community.mysql.mysql_db:
+        name: test
+        state: absent
+        login_unix_socket: /run/mysqld/mysqld.sock
+```
+
+```bash title="Kolekcie, check, AWX" wrap
+ansible-galaxy collection install community.mysql   # → ~/.ansible/collections
+ansible-playbook lamp_install.yml --check            # dry run
+
+# AWX: Inventory → Hosts/Groups → Project (Git, update on launch)
+#      → Credentials (Machine, Vault) → Job template → Webhook (GitLab)
+# collections/requirements.yml:
+#   collections: [{name: community.mysql}]
+```
+
 ```ini title="ansible.cfg + hosts (Vault)" wrap
 [defaults]
 inventory=hosts
@@ -363,6 +415,13 @@ Host ansible-debian
 | `include_tasks` / `import_tasks` | súbor úloh (dynamicky / staticky) | meno súboru |
 | `include_vars` | súbor premenných | meno súboru |
 | `set_fact` | nová premenná počas behu | `meno: hodnota` |
+| `lineinfile` | jeden riadok v súbore | `path`, `line`, `regexp`, `insertafter`, `state` |
+| `blockinfile` | blok riadkov | `path`, `block: \|` |
+| `stat` | info o súbore | `path` → `x.stat.exists` |
+| `pip` | Python balík | `name`, `executable`, `virtualenv`, `break_system_packages` |
+| `community.mysql.mysql_user` | používateľ DB | `name`, `password`, `priv`, `host`, `host_all`, `login_unix_socket` |
+| `community.mysql.mysql_db` | databáza | `name`, `state` |
+| `win_*` | moduly pre Windows | `win_ping`, `win_copy`, `win_updates`… |
 
 | Výsledok | Význam |
 | --- | --- |
@@ -423,3 +482,10 @@ Priorita premenných (výber, od najnižšej): `defaults` roly < inventár < `gr
 - Spoločné úlohy (nasadenie) nedávaj do bloku jednej rodiny.
 - `import_tasks` chýbajúceho súboru padne aj s `when: false`.
 - `debugger:` na úroveň úlohy, nie pod modul.
+- `lineinfile` s `regexp` zhodný riadok **nahradí**, nie preskočí.
+- `mysql_user` potrebuje PyMySQL na hoste (`python3-pymysql`). `host` je jeden reťazec → `loop`.
+- Root bez `GRANT` nevytvorí ďalších používateľov.
+- Heslo DB nastav iba raz (`stat` + `when`), inak sa rozíde `.my.cnf` a databáza.
+- `command` s `creates` súbor nevytvorí, iba sa nespustí, ak existuje. Skrátený zápis + parametre → `args:`.
+- Windows: moduly `win_*`, nie linuxové.
+- AWX: z projektu preč `ansible.cfg`, `hosts`, `.vault_pass`. Become používateľ = ten, kto robí `sudo` (`ubuntu`).

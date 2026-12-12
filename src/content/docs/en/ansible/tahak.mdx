@@ -297,6 +297,58 @@ ansible-playbook lamp_install.yml --limit 'all:!debian'
 ansible-galaxy collection install community.general
 ```
 
+```yaml title="MariaDB (mariadb_conf)" wrap
+- name: Include phpmyadmin config in apache
+  become: yes
+  ansible.builtin.lineinfile:
+    path: /etc/apache2/apache2.conf
+    line: Include /etc/phpmyadmin/apache.conf
+  notify: restart apache2
+
+- name: Check if /root/.my.cnf exists
+  become: yes
+  ansible.builtin.stat:
+    path: /root/.my.cnf
+  register: mycnf_stat_out
+
+- name: Init db setup
+  become: yes
+  when: not mycnf_stat_out.stat.exists
+  block:
+    - ansible.builtin.set_fact:
+        root_pass: "{{ lookup('ansible.builtin.password', '/dev/null', length=8) }}"
+    - ansible.builtin.template:
+        src: my.cnf.j2           # [client] user=root password=…
+        dest: /root/.my.cnf
+        mode: "0600"
+    - community.mysql.mysql_user:
+        name: root
+        password: "{{ root_pass }}"
+        priv: '*.*:ALL,GRANT'
+        host: "{{ item }}"
+        login_unix_socket: /run/mysqld/mysqld.sock
+      loop: [localhost, 127.0.0.1, "::1", "{{ ansible_facts.hostname }}"]
+    - community.mysql.mysql_user:
+        name: ''
+        host_all: yes
+        state: absent
+        login_unix_socket: /run/mysqld/mysqld.sock
+    - community.mysql.mysql_db:
+        name: test
+        state: absent
+        login_unix_socket: /run/mysqld/mysqld.sock
+```
+
+```bash title="Collections, check, AWX" wrap
+ansible-galaxy collection install community.mysql   # → ~/.ansible/collections
+ansible-playbook lamp_install.yml --check            # dry run
+
+# AWX: Inventory → Hosts/Groups → Project (Git, update on launch)
+#      → Credentials (Machine, Vault) → Job template → Webhook (GitLab)
+# collections/requirements.yml:
+#   collections: [{name: community.mysql}]
+```
+
 ```ini title="ansible.cfg + hosts (Vault)" wrap
 [defaults]
 inventory=hosts
@@ -363,6 +415,13 @@ Host ansible-debian
 | `include_tasks` / `import_tasks` | a task file (dynamic / static) | file name |
 | `include_vars` | a variables file | file name |
 | `set_fact` | a new variable at run time | `name: value` |
+| `lineinfile` | one line in a file | `path`, `line`, `regexp`, `insertafter`, `state` |
+| `blockinfile` | a block of lines | `path`, `block: \|` |
+| `stat` | file info | `path` → `x.stat.exists` |
+| `pip` | a Python package | `name`, `executable`, `virtualenv`, `break_system_packages` |
+| `community.mysql.mysql_user` | a DB user | `name`, `password`, `priv`, `host`, `host_all`, `login_unix_socket` |
+| `community.mysql.mysql_db` | a database | `name`, `state` |
+| `win_*` | Windows modules | `win_ping`, `win_copy`, `win_updates`… |
 
 | Result | Meaning |
 | --- | --- |
@@ -423,3 +482,10 @@ Variable precedence (a selection, lowest first): role `defaults` < inventory < `
 - Don't put shared tasks (deployment) in one family's block.
 - `import_tasks` of a missing file fails even with `when: false`.
 - `debugger:` goes at the task level, not under the module.
+- `lineinfile` with `regexp` **replaces** a matching line rather than skipping it.
+- `mysql_user` needs PyMySQL on the host (`python3-pymysql`). `host` is a single string → `loop`.
+- Root without `GRANT` can't create more users.
+- Set the DB password only once (`stat` + `when`), otherwise `.my.cnf` and the database drift apart.
+- `command` with `creates` doesn't create the file; it just doesn't run if it exists. Short form + parameters → `args:`.
+- Windows: `win_*` modules, not the Linux ones.
+- AWX: remove `ansible.cfg`, `hosts`, `.vault_pass` from the project. The become user = whoever runs `sudo` (`ubuntu`).

@@ -1,0 +1,286 @@
+---
+title: Windows, Galaxy a AWX
+description: Ansible a Windows (WinRM alebo SSH, moduly win_*, Chocolatey, aktualizácie), čo sa naučiť z rolí na Ansible Galaxy (first_found, until, porovnanie verzií) a AWX — inventáre, projekty z Gitu, credentials, job templaty, webhook z GitLabu a workflow.
+kind: chapter
+day: 5
+sidebar:
+  order: 16
+  label: 16 · Windows a AWX
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **Windows** spravuje Ansible z Linuxu cez **WinRM** (porty **5985** HTTP / **5986** HTTPS) alebo cez **SSH**. Moduly pre Windows majú predponu **`win_`** — `win_ping`, `win_copy`, `win_get_url`, `win_updates`… Bežný `ping` na Windows nefunguje.
+- **AWX** = open-source (upstream) verzia **Ansible Tower** / Red Hat Ansible Automation Platform — webové rozhranie, ktoré playbooky **orchestruje**: spúšťa ich ručne, na **webhook** (napr. push do GitLabu) alebo v **workflow**, a uchováva celý výstup.
+- Stavebné kamene AWX: **inventár** (hosty, skupiny, premenné v YAML), **projekt** (Git repozitár s playbookmi, *update revision on launch*), **credentials** (machine — SSH kľúč a become, vault — heslo k vaultu, prístup ku Gitu), **job template** (= hotový príkaz `ansible-playbook` s inventárom, playbookom, credentials, limitom, tagmi…).
+- Projekt pre AWX nemá mať vlastný `ansible.cfg`, `hosts` ani `.vault_pass` — inventár, heslá a kľúče spravuje AWX. Kolekcie navyše dodá súbor **`collections/requirements.yml`**.
+- AWX playbooky nenahrádza — stále ich píšeš ty. Rieši spúšťanie, prístupy a záznamy.
+</KeyPoints>
+
+## Windows
+
+Riadiaci uzol je vždy Linux (alebo macOS). Windows je iba spravovaný host. Pripojenie:
+
+| | WinRM | SSH |
+| --- | --- | --- |
+| `ansible_connection` | `winrm` | `ssh` (+ `ansible_shell_type: powershell`) |
+| porty | **5985** (HTTP), **5986** (HTTPS) | 22 |
+| na hoste | zapnúť a nastaviť WinRM, otvoriť porty | nainštalovať a zapnúť OpenSSH server |
+
+Premenné hosta sú rovnaké ako pri Linuxe — lektor ukázal `group_vars` zo svojho projektu na správu učební:
+
+```yaml title="group_vars/ucebna.yml (príklad)"
+ansible_user: Administrator
+ansible_password: "{{ vault_windows_password }}"
+ansible_connection: winrm
+ansible_winrm_transport: ntlm
+```
+
+(`ansible_password` je heslo pre prihlásenie — pri Linuxe sme používali kľúče, ale aj tam sa dá prihlasovať heslom.)
+
+Na starších verziách Windows bolo treba spustiť prípravné PowerShell skripty z dokumentácie, aby sa vôbec dalo pripojiť. Dnes stačí minimálna konfigurácia.
+
+### Moduly `win_*`
+
+Každý modul pre Windows je napísaný pre Windows (PowerShell) a má predponu **`win_`**. Častá chyba: pripojenie funguje, ale playbook nie — lebo používa linuxový modul.
+
+| Linux | Windows |
+| --- | --- |
+| `ping` | `ansible.windows.win_ping` |
+| `copy` | `ansible.windows.win_copy` |
+| `get_url` | `ansible.windows.win_get_url` |
+| `unarchive` | `community.windows.win_unzip` |
+| `service` | `ansible.windows.win_service` |
+| `package`/`apt` | `ansible.windows.win_package` (MSI, EXE), `chocolatey.chocolatey.win_chocolatey` |
+| `reboot` | `ansible.windows.win_reboot` |
+
+Parametre sa snažia byť podobné, ale nie vždy sú rovnaké — vždy si pozri dokumentáciu.
+
+Lektorove skúsenosti so správou počítačov v učebniach:
+
+- **Chocolatey** — balíčkovací systém pre Windows. S ním sa inštalujú bežné programy (prehliadač, VS Code, OBS Studio…) ako cez `apt`.
+- **MSI** sa inštalujú bez problémov. **EXE** sú náročnejšie — modul vie odovzdať parametre, ale záleží, čo inštalátor podporuje. Pri pár strojoch bolo rýchlejšie inštaláciu „vyklikať“.
+- Niektoré veci sa automatizovať nedajú (napr. aktivácia licencie kľúčom) — Ansible vie pripraviť prostredie a človek dokončí.
+- **Aktualizácie** (`win_updates`) — kedy a ktoré (whitelist, blacklist). Správy používateľom (`win_msg`), reštarty, vypínanie služieb, blokovanie siete počas skúšok, upratanie plochy a priečinkov po každom dni, správa IIS.
+- Po veľkej aktualizácii Windows sa niekedy stalo, že stroje prestali s Ansiblom komunikovať a WinRM bolo treba nastaviť znova.
+
+## Čo sa naučiť z rolí na Galaxy
+
+Lektor ukázal niekoľko rolí z Ansible Galaxy a čo sa v nich dá vidieť. Štruktúra býva rovnaká ako naša — úlohy rozdelené podľa distribúcií, všeobecná konfigurácia a `main.yml`, ktorý ich načíta.
+
+**Prvý existujúci súbor** (starý zápis `with_first_found`, dnes `first_found`):
+
+```yaml
+- name: Include OS-specific variables
+  ansible.builtin.include_vars: "{{ lookup('ansible.builtin.first_found', params) }}"
+  vars:
+    params:
+      files:
+        - "{{ ansible_facts.distribution }}-{{ ansible_facts.distribution_version }}.yml"
+        - "{{ ansible_facts.distribution }}.yml"
+        - "{{ ansible_facts.os_family }}.yml"
+        - default.yml
+      paths:
+        - vars
+```
+
+Ansible skúša súbory v poradí a načíta prvý, ktorý existuje — od najšpecifickejšieho (Ubuntu 26.04) po `default.yml`. Tým sa vyrieši aj problém z [kapitoly 14](/devops-notes/ansible/include-a-chyby/#rozdelenie-roly-do-súborov), keď pre distribúciu súbor neexistuje. Všimni si aj `vars` priamo pri úlohe.
+
+**Opakovanie, kým sa nepodarí** — `until`, `retries`, `delay`:
+
+```yaml
+- name: Call an API with rate limits
+  ansible.builtin.uri:
+    url: https://api.example.com/status
+  register: result
+  until: result.status == 200
+  retries: 10
+  delay: 30
+```
+
+Úloha sa opakuje (najviac 10-krát, každých 30 sekúnd), kým podmienka neplatí. Hodí sa pri API s obmedzením počtu požiadaviek alebo pri službe, ktorá ešte štartuje.
+
+**Porovnanie verzií** — fakty sú reťazce, na porovnanie čísel ich preveď filtrom `int`:
+
+```yaml
+when:
+  - ansible_facts.distribution == 'CentOS'
+  - ansible_facts.distribution_major_version | int >= 8
+```
+
+Galaxy je na **inšpiráciu** dobrá. Lektorova skúsenosť: spoľahlivejšie je napísať si rolu sám ako slepo použiť cudziu.
+
+## AWX
+
+**AWX** je self-hosted, open-source verzia **Ansible Tower** (dnes súčasť Red Hat Ansible Automation Platform). Tower je platené enterprise riešenie od Red Hatu, AWX ho trochu dobieha. Je to **orchestrátor**:
+
+- playbook netreba spúšťať ručne z terminálu,
+- vie počúvať na **udalosti** — najčastejšie **webhook** — a vlastné API na príjem udalostí netreba programovať,
+- spravuje prístupy (kľúče, heslá, heslá k vaultu) a používateľov,
+- uchováva výstup každého behu a detail každej úlohy (vstup, výstup, chyby), aj bez `-v`,
+- prepojí sa so Slackom, notifikáciami a pod.
+
+Na kurze mal každý účastník účet v lektorovej inštancii AWX (ako systémový administrátor). Rozhranie: v ľavom menu **Resources** → Inventories, Hosts, Projects, Credentials, Templates. Pod **Views** → Jobs.
+
+### Inventár, hosty a skupiny
+
+1. **Inventories → Add → Add inventory** — meno (na kurze s iniciálami, napr. `MM hosts`). Premenné inventára sú ako skupina `all` — v **YAML** (`premenna: hodnota`, nie `=`).
+2. V inventári **Hosts → Add** — meno hosta a jeho premenné, napr. `ansible_host: <IP>`, `ansible_user: ubuntu`. Lektor mal `ansible_connection: local` (playbook beží v kontajneri AWX).
+3. **Groups** — skupiny s vlastnými premennými a hostami. Host v skupine sa dá **vypnúť** (disable) namiesto zmazania — ako zakomentovaný riadok v inventári.
+4. **Smart inventory** — dynamický inventár podľa filtra (ako skript vracajúci JSON z [kapitoly 11](/devops-notes/ansible/struktura-projektu/#dynamický-inventár)).
+
+### Projekt
+
+**Projects → Add**:
+
+- **Source control type: Git**, **Source control URL** — HTTPS alebo SSH adresa repozitára (GitLab, GitHub),
+- **branch** — napr. `main` (prázdne = predvolená vetva),
+- **Source control credential** — pri privátnom repozitári (SSH kľúč alebo personal access token),
+- **Options → Update revision on launch** — pred každým spustením si AWX stiahne najnovšiu verziu z Gitu.
+
+Po uložení AWX projekt synchronizuje. Synchronizáciu vieš spustiť aj ručne. Ak sa stav nemení, pomôže tvrdý refresh prehliadača (lektor na svojej inštancii hlásil problémy s obnovovaním stavov).
+
+Úprava projektu pre AWX (lektor skopíroval priečinok do `008-awx`):
+
+- zmazať **`ansible.cfg`** — inak by AWX bral inventár a heslo k vaultu z neho, nie z nastavení AWX,
+- zmazať **`.vault_pass`** a **`hosts`**,
+- `group_vars`/`host_vars` nechať, ak premenné chceš držať v kóde, alebo zmazať a spravovať ich v AWX,
+- kolekcie navyše (`community.general`, `community.mysql`…) — AWX má iba základné. Doinštaluje ich podľa súboru:
+
+```yaml title="collections/requirements.yml"
+collections:
+  - name: community.general
+  - name: community.mysql
+```
+
+(U jedného študenta AWX aj tak hlásil *missing collection* — závisí od nastavenia runnera v AWX.)
+
+### Credentials
+
+**Credentials → Add**, podľa typu:
+
+| Typ | Čo obsahuje | Na čo |
+| --- | --- | --- |
+| **Machine** | username (napr. `ubuntu`), SSH private key, **privilege escalation method** (`sudo`), **privilege escalation username** a **password** | pripojenie k hostom a `become` |
+| **Vault** | heslo k vaultu (na kurze `test`), voliteľne vault ID | dešifrovanie `secrets.yml` — nahrádza `.vault_pass` a `--ask-vault-pass` |
+| **Source Control** | SSH kľúč alebo token | privátny Git repozitár |
+| GitHub/GitLab Personal Access Token, cloudy… | | ďalšie služby |
+
+Pozor pri **privilege escalation username**: je to používateľ, ktorý **spúšťa `sudo`** (na Ubuntu `ubuntu`), a heslo je jeho heslo. Študentovi to nefungovalo, kým tam mal `root` — prihlasuje sa ako `ubuntu` a `sudo` robí `ubuntu`.
+
+### Job template
+
+**Templates → Add → Add job template** = hotový príkaz `ansible-playbook`:
+
+```bash
+ansible-playbook -i <inventár> --limit ubuntu -b --check lamp_install.yml
+```
+
+| Pole | Zodpovedá |
+| --- | --- |
+| Name | meno templatu |
+| Job type: Run / Check | naostro / `--check` |
+| Inventory | `-i` |
+| Project, Playbook | repozitár a súbor playbooku (po synchronizácii projektu) |
+| Credentials | machine, vault… (napr. vault pre `secrets.yml`) |
+| Variables | extra premenné (`-e`, najvyššia priorita) |
+| Forks | `-f` (0 = predvolených 5) |
+| Limit | `--limit` |
+| Verbosity | `-v` … `-vvvv` |
+| Job tags, Skip tags | `--tags`, `--skip-tags` |
+| Privilege escalation | `-b` (lepšie `become` v playbooku) |
+| Job slicing, Timeout, Show changes… | rozdelenie behu, časový limit, `--diff` |
+| Enable webhook | spúšťanie udalosťou |
+
+Lektor na test vytvoril jednoduchú rolu `awx` (úlohy `shell: ls -la`, `whoami` a `debug msg`) a playbook pre host `MM localhost`.
+
+### Webhook z GitLabu
+
+1. V job template zapni **Enable webhook**, služba **GitLab**, ulož. AWX vygeneruje **Webhook URL** a **Webhook key**.
+2. V GitLabe: projekt → **Settings → Webhooks → Add new webhook** — URL z AWX, **Secret token** = webhook key, trigger **Push events** (prípadne aj merge requesty).
+3. **Test → Push events** — GitLab pošle skúšobnú udalosť a v AWX sa template spustí (**Views → Jobs**).
+
+Odteraz každý push do repozitára spustí playbook. Výstup jobu vyzerá ako v termináli, ale každá úloha sa dá rozkliknúť — vstup, výstup, YAML s výsledkom.
+
+### Workflow template
+
+**Templates → Add → Add workflow template** — vizuálny editor, kde z job templatov skladáš **strom**: po úspechu (*on success*) pokračuj týmto templatom, po zlyhaní (*on failure*) iným. Zo zadania: najprv playbook s rolou LAMP, potom s MariaDB — ako dva kroky workflow.
+
+## Záver kurzu
+
+Lektorova rada ku skúške: zameraj sa na **základy** — na čo sú roly a ako je projekt zorganizovaný, štruktúra playbooku, odsadenie v YAML (napr. `become` omylom medzi parametrami modulu), základné moduly. Skôr celkový prehľad o technológii než detaily jednotlivých modulov.
+
+## Otestuj sa
+
+<Question q="Ako sa Ansible pripája na Windows a aké porty používa WinRM?">
+Cez WinRM (`ansible_connection: winrm`, porty 5985 HTTP a 5986 HTTPS) alebo cez SSH.
+</Question>
+
+<Question q="Prečo na Windows hosta nefunguje `ansible.builtin.ping`?">
+Linuxové moduly sú v Pythone a pre Unix. Pre Windows treba moduly `win_*`, napr. `win_ping`.
+</Question>
+
+<Question q="Čo je AWX a čo nerieši?">
+Webový orchestrátor playbookov (open-source verzia Ansible Tower) — spúšťanie, webhooky, workflow, prístupy, záznamy behov. Playbooky a roly zaňho nenapíše.
+</Question>
+
+<Question q="Prečo z projektu pre AWX odstrániť `ansible.cfg`?">
+AWX by z neho bral inventár a heslo k vaultu (`vault_password_file`) namiesto nastavení v AWX.
+</Question>
+
+<Question q="Ktoré credentials potrebuje job template, ktorý sa cez SSH pripája na Ubuntu a načíta šifrovaný `secrets.yml`?">
+Machine (používateľ `ubuntu`, SSH kľúč, privilege escalation používateľ `ubuntu` a jeho heslo) a Vault (heslo k vaultu).
+</Question>
+
+<Question q="Ako spustíš playbook v AWX pri každom pushi do GitLabu?">
+V job template zapneš webhook (GitLab), URL a key z AWX vložíš do GitLabu ako webhook s *Push events*.
+</Question>
+
+<Question q="Čo robí `until` s `retries` a `delay`?">
+Opakuje úlohu (najviac `retries`-krát, s pauzou `delay` sekúnd), kým podmienka v `until` nie je pravdivá.
+</Question>
+
+## Cvičenia
+
+### 16.1 · Projekt v AWX
+
+Priprav kópiu projektu pre AWX (bez `ansible.cfg`, `hosts`, `.vault_pass`, s `collections/requirements.yml`), pushni ju do svojho GitLab/GitHub repozitára a v AWX vytvor inventár s Ubuntu, projekt, credentials (machine + vault) a job template pre `lamp_install.yml`. Spusti ho ručne.
+
+<p class="practises">Precvičíš: inventár, projekt, credentials, job template.</p>
+
+<Solution>
+
+```bash
+cp -r 007-mariadb 008-awx && cd 008-awx
+rm ansible.cfg hosts .vault_pass
+mkdir -p collections && printf 'collections:\n  - name: community.general\n  - name: community.mysql\n' > collections/requirements.yml
+git add . && git commit -m "awx version" && git push
+```
+
+V AWX:
+
+1. Inventory `XY hosts` → host `ubuntu` s premennými `ansible_host: <IP_UBUNTU>`.
+2. Project `XY project` → Git URL repozitára, branch `main`, *Update revision on launch*.
+3. Credentials `XY ubuntu` (Machine: `ubuntu`, privátny kľúč, become `sudo`/`ubuntu`/heslo) a `XY vault` (Vault: `test`).
+4. Template `XY lamp` → inventory, project, playbook `008-awx/lamp_install.yml`, credentials oboch typov → Launch.
+
+V *Jobs* skontroluj výstup a rozklikni jednotlivé úlohy.
+
+</Solution>
+
+### 16.2 · Webhook a workflow
+
+K templatu zapni webhook z GitLabu a over ho pushom. Potom vytvor workflow: template s rolou LAMP a po jeho úspechu template s rolou `mariadb_conf`.
+
+<p class="practises">Precvičíš: webhook, workflow template.</p>
+
+<Solution>
+
+Webhook podľa časti [Webhook z GitLabu](#webhook-z-gitlabu). Push (napr. zmena `index.html`) → v *Jobs* nový beh.
+
+Workflow: *Templates → Add workflow template* → uložiť → v editore *Start* → pridať node s LAMP templatom → na ňom *+* → *On success* → node s MariaDB templatom → Save → Launch.
+
+</Solution>

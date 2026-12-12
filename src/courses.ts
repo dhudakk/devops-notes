@@ -99,8 +99,8 @@ export const courses: Course[] = [
     status: 'active',
     label: { sk: 'Ansible', en: 'Ansible' },
     summary: {
-      sk: 'Automatizácia a Infrastructure as Code bez agentov: riadiaci uzol a spravované hosty cez SSH, inventár a skupiny, ansible.cfg, ad-hoc príkazy a moduly, playbooky, premenné a cykly, šablóny Jinja2, Ansible Vault, roly, štruktúra projektu, nasadenie LAMP na viac distribúcií a spracovanie chýb.',
-      en: 'Agentless automation and Infrastructure as Code: a control node and managed hosts over SSH, inventory and groups, ansible.cfg, ad-hoc commands and modules, playbooks, variables and loops, Jinja2 templates, Ansible Vault, roles, project layout, deploying LAMP across distributions, and error handling.',
+      sk: 'Automatizácia a Infrastructure as Code bez agentov: riadiaci uzol a spravované hosty cez SSH, inventár a skupiny, ansible.cfg, ad-hoc príkazy a moduly, playbooky, premenné a cykly, šablóny Jinja2, Ansible Vault, roly, štruktúra projektu, nasadenie LAMP na viac distribúcií, spracovanie chýb, konfigurácia MariaDB, Windows a AWX.',
+      en: 'Agentless automation and Infrastructure as Code: a control node and managed hosts over SSH, inventory and groups, ansible.cfg, ad-hoc commands and modules, playbooks, variables and loops, Jinja2 templates, Ansible Vault, roles, project layout, deploying LAMP across distributions, error handling, configuring MariaDB, Windows, and AWX.',
     },
   },
   {
