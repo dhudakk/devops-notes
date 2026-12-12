@@ -1,0 +1,330 @@
+---
+title: Docker via a Role — register and when
+description: A dev role that installs Docker following the official guide using only modules — the key via get_url, the repository via deb822_repository, the architecture via command and register, a when condition on changed, the debug module, the docker group and user, and pitfalls (python3-debian, become, quoted mode).
+kind: chapter
+day: 3
+sidebar:
+  order: 10
+  label: 10 · Docker, register, when
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- A shell guide is rewritten **step by step into modules**: `apt` (prerequisites), `file` (keyrings directory), `get_url` (GPG key), `deb822_repository` (repository), `apt` (packages), `group`, `user`.
+- Values the guide computes with a command (`$(. /etc/os-release …)`) — look for them in the facts first: `ansible_facts.distribution_release`. What's not there, get with a `command` task and **`register`**.
+- **`register: variable`** stores a task's result (`stdout`, `stdout_lines`, `rc`, `changed`…). **`debug: var: variable`** shows it.
+- **`when: added_docker_repo.changed`** — the task runs only when the condition holds, otherwise it's `skipped`. The condition applies to the whole task.
+- `deb822_repository` needs the **`python3-debian`** library on the host. `user` with `groups: docker` needs **`append: yes`**, otherwise it removes the user from the other groups.
+</KeyPoints>
+
+## The assignment
+
+A **dev** role and a **`development.yml`** playbook for the group of developer computers (again only Ubuntu): the common role, a different background image, plus **Docker** and **Git**. Docker following the [official guide ↗](https://docs.docker.com/engine/install/ubuntu/) — the *Install using the apt repository* section. The condition: not one big `shell`, but modules.
+
+The guide in shell (shortened):
+
+```bash
+sudo apt-get update
+sudo apt-get install ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+# repository: Types deb, URIs …, Suites $(. /etc/os-release && echo "$VERSION_CODENAME"),
+#             Components stable, Architectures $(dpkg --print-architecture), Signed-By …
+sudo apt-get update
+sudo apt-get install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+```
+
+## Prerequisites, directory, and key
+
+```yaml title="roles/dev/tasks/main.yml (1/3)"
+---
+- name: Install Docker prerequisites
+  become: yes
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - python3-debian          # needed by deb822_repository
+    state: present
+    update_cache: yes
+    cache_valid_time: 3600
+
+- name: Create keyrings directory
+  become: yes
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Download Docker GPG key
+  become: yes
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/ubuntu/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    mode: "0644"
+```
+
+- `install -m 0755 -d` = `file` with `state: directory` and `mode`.
+- `curl … -o` + `chmod a+r` = `get_url` with `dest` and `mode` (`a+r` on a file with default permissions gives `0644`).
+- **`mode` in quotes** — `"0755"`. Without quotes `755` would be the decimal number 755 and the file would get completely different permissions.
+- With `become`, owner and group will be `root` — no need to write them.
+
+## The repository — facts and `register`
+
+The repository is added with the **`deb822_repository`** module (`apt_repository` is deprecated, [chapter 7](/devops-notes/en/ansible/sablony/#php-from-a-third-party-repository)). The guide has two values that the shell computes:
+
+| In the guide | In Ansible |
+| --- | --- |
+| `$(. /etc/os-release && echo "$VERSION_CODENAME")` | the fact **`ansible_facts.distribution_release`** — `resolute` on Ubuntu 26.04 |
+| `$(dpkg --print-architecture)` — `amd64` | **not** in the facts (`ansible_facts.architecture` is `x86_64`, not `amd64`) → `command` + `register` |
+
+The lecturer found the distribution codename by printing `setup` and searching it for the string `resolute` from `/etc/os-release`. He found both `ansible_lsb.codename` and `ansible_distribution_release`.
+
+The facts don't have the architecture in the form APT wants. Students solved it with a lookup table `x86_64 → amd64, aarch64 → arm64`. That works for common architectures but fails on others. The lecturer showed a more general solution: run the guide's command and **register** its output:
+
+```yaml title="roles/dev/tasks/main.yml (2/3)"
+- name: Get architecture
+  ansible.builtin.command: dpkg --print-architecture
+  register: arch_output
+
+- name: Print registered variable
+  ansible.builtin.debug:
+    var: arch_output
+
+- name: Add docker repo
+  become: yes
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: deb
+    uris: https://download.docker.com/linux/ubuntu
+    suites: "{{ ansible_facts.distribution_release }}"
+    components: stable
+    architectures: "{{ arch_output.stdout }}"
+    signed_by: /etc/apt/keyrings/docker.asc
+  register: added_docker_repo
+```
+
+For a simple command `command` is enough (safer than `shell`, [chapter 4](/devops-notes/en/ansible/ad-hoc-prikazy/#command-vs-shell)).
+
+### What's in a registered variable
+
+`register` stores the task's **whole result** — the same as you see in the output with `-v`. The **`debug`** module prints it:
+
+```text
+TASK [dev : Print registered variable] ********************************
+ok: [ubuntu] => {
+    "arch_output": {
+        "changed": true,
+        "cmd": ["dpkg", "--print-architecture"],
+        "rc": 0,
+        "stdout": "amd64",
+        "stdout_lines": ["amd64"],
+        "stderr": "",
+        ...
+    }
+}
+```
+
+Reach the attributes with a dot: `arch_output.stdout`, `arch_output.rc`, `arch_output.changed`. When you're not sure what's in a variable, always print it first.
+
+`debug` is a module like any other. The lecturer usually writes it without `name`, because it's mostly a temporary debugging print. `debug` takes either `msg` (text with Jinja2) or `var` (a variable name, without `{{ }}`).
+
+## The `when` condition
+
+After adding the repository, `apt-get update` is needed, otherwise APT doesn't know about the Docker packages. But only when the repository was really added or changed:
+
+```yaml title="roles/dev/tasks/main.yml (3/3)"
+- name: Update cache when needed
+  become: yes
+  ansible.builtin.apt:
+    update_cache: yes
+  when: added_docker_repo.changed
+
+- name: Install dev packages
+  become: yes
+  ansible.builtin.apt:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-buildx-plugin
+      - docker-compose-plugin
+      - git
+    state: present
+    update_cache: yes
+    cache_valid_time: 3600
+
+- name: Ensure group "docker" exists
+  become: yes
+  ansible.builtin.group:
+    name: docker
+    state: present
+
+- name: Add the user to docker group
+  become: yes
+  ansible.builtin.user:
+    name: "{{ ansible_user }}"
+    groups: docker
+    append: yes
+```
+
+- **`when`** takes an expression **without `{{ }}`** (it already is a Jinja2 expression): `when: added_docker_repo.changed`, `when: not arch_output.changed`, `when: x is true`.
+- On the first run the repository is new → `changed: true` → the cache is refreshed. On the second `changed: false` → the task is **`skipping`**.
+- The condition applies to **the whole task**. If `when` were on the package installation, Git wouldn't be installed on the second run either. That's why the cache refresh is a separate task.
+- You can't rely on `changed` from a `command` task — `command`/`shell` always report `changed` ([chapter 4](/devops-notes/en/ansible/ad-hoc-prikazy/#command-vs-shell)). `deb822_repository` knows the state.
+- `cache_valid_time` stays on the installation — if the cache was just refreshed, it isn't refreshed again.
+
+You can have many registered variables and build a condition even 20 tasks later. That's how you steer a playbook's flow based on what happened before.
+
+### Group and user
+
+- `group` with `state: present` makes sure the `docker` group exists (the `docker-ce` package usually creates it itself).
+- `user` with **`groups: docker` and `append: yes`** adds the user to the group. **Careful:** `append` defaults to `no` — without it `user` would set **only** the listed groups and remove the user from the others. The `group` parameter (singular) changes the primary group; you don't want that here.
+- `name` is a string, not a list. Several users → `loop` (`loop: ["{{ ansible_user }}", root]` with `name: "{{ item }}"`).
+- `{{ ansible_user }}` is the inventory variable — the user Ansible connects as.
+
+## Pitfalls from the course
+
+The lecturer ran the whole role live and hit these errors:
+
+| Error | Cause and fix |
+| --- | --- |
+| *Python 3 debian is not installed … install_python_debian is false* | `deb822_repository` needs the `python3-debian` library. Add it to the prerequisites (or `install_python_debian: yes`). Python is on the host — only the library is missing. |
+| *… /etc/apt/sources.list.d … is not writable* | `become: yes` missing on `deb822_repository` |
+| *Could not open lock file* | `become: yes` missing on `apt` (cache refresh) |
+| repository added but cache not refreshed | the first run failed between adding the repository and `apt update`. On later runs `changed: false` and the cache isn't refreshed. A manual `sudo apt-get update` or temporarily disabling `when` helps |
+| `No package matching 'docker'` | the package is called `docker-ce` (+ `docker-ce-cli`, `containerd.io`, plugins), not `docker` |
+
+The first two show that even a module can have **prerequisites** on the host — listed under *Requirements* in the module's documentation.
+
+## The `development.yml` playbook
+
+```ini title="hosts"
+[development_machines]
+ubuntu
+```
+
+```yaml title="development.yml"
+---
+- name: Development playbook
+  hosts:
+    - development_machines
+  vars_files:
+    - secrets.yml
+  vars:
+    bg_dest_file: development_bg.jpg
+  roles:
+    - common
+    - dev
+```
+
+The developers' image is the original one (`ghY4rc.jpg`), so changing just the file name is enough.
+
+## Test yourself
+
+<Question q="How do you get a command's output in Ansible and use it in the next task?">
+A task with `command` (or `shell`) and `register: arch_output`. In the next task `"{{ arch_output.stdout }}"`.
+</Question>
+
+<Question q="How do you find out what's in a registered variable?">
+`- debug: var: arch_output` — it prints the task's whole result (`stdout`, `stdout_lines`, `rc`, `changed`…).
+</Question>
+
+<Question q="Why is the `apt update` after adding the repository a separate task with `when`, rather than a condition on the package installation?">
+`when` applies to the whole task. On the installation, the second run (repository already there, `changed: false`) would skip installing the packages too.
+</Question>
+
+<Question q="Why isn't `ansible_facts.architecture` enough for `architectures` in the Docker repository?">
+The fact holds the kernel form (`x86_64`), APT wants the Debian name (`amd64`). Hence `dpkg --print-architecture` via `command` and `register`.
+</Question>
+
+<Question q="What does the `user` module do with `groups: docker` without `append: yes`?">
+It sets **only** the `docker` group for the user and removes them from the other supplementary groups (e.g. `sudo`). `append` defaults to `no`.
+</Question>
+
+<Question q='Why write `mode: "0755"` in quotes?'>
+Without quotes YAML reads the number differently (`755` as decimal). The string `"0755"` is correctly understood by Ansible as octal permissions.
+</Question>
+
+<Question q="What does a task report when its `when` condition isn't met?">
+`skipping` — the PLAY RECAP counts it under `skipped`.
+</Question>
+
+## Exercises
+
+### 10.1 · The dev role
+
+Create the `dev` role and the `development.yml` playbook from this chapter. Run it twice and compare the status of the *Update cache when needed* task. Check `docker --version` and `groups`.
+
+<p class="practises">Practises: modules instead of shell, `register`, `when`, `deb822_repository`.</p>
+
+<Solution>
+
+```bash
+ansible-galaxy init --init-path roles dev
+# the tasks from this chapter into roles/dev/tasks/main.yml
+ansible-playbook development.yml     # Update cache when needed: changed
+ansible-playbook development.yml     # Update cache when needed: skipping
+ansible development_machines -a "docker --version"
+ansible development_machines -a "groups"     # … docker
+```
+
+The new group takes effect only on a new login (`docker ps` without `sudo` works after reconnecting).
+
+</Solution>
+
+### 10.2 · A condition on output
+
+Add a task that prints "The Docker repo was just added" only if the repository was added in this run, and another that prints "The repo already existed" otherwise.
+
+<p class="practises">Practises: `when`, `not`, `debug msg`.</p>
+
+<Solution>
+
+```yaml
+- name: Report new repo
+  ansible.builtin.debug:
+    msg: "The Docker repo was just added"
+  when: added_docker_repo.changed
+
+- name: Report existing repo
+  ansible.builtin.debug:
+    msg: "The repo already existed"
+  when: not added_docker_repo.changed
+```
+
+One of them always runs, the other is `skipping`.
+
+</Solution>
+
+### 10.3 · Managers
+
+Create a `managers.yml` playbook for the `managers_machines` group that runs the `common`, `dev`, and `office` roles.
+
+<p class="practises">Practises: combining roles.</p>
+
+<Solution>
+
+```ini title="hosts"
+[managers_machines]
+ubuntu
+```
+
+```yaml title="managers.yml"
+---
+- name: Managers playbook
+  hosts:
+    - managers_machines
+  vars_files:
+    - secrets.yml
+  roles:
+    - common
+    - dev
+    - office
+```
+
+</Solution>

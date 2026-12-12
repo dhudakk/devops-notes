@@ -68,6 +68,18 @@ ansible-playbook common.yml -e special_pkg=htop   # najvyššia priorita
 ansible-playbook main.yml                    # import_playbook
 ```
 
+```bash title="Roly a štruktúra" wrap
+ansible-galaxy init common             # kostra roly
+ansible-galaxy init --init-path roles dev
+ansible-galaxy init --force common     # prepíš existujúcu
+ansible-playbook administrative.yml    # roles: [common, office]
+ansible-inventory --host ubuntu        # premenné vrátane host_vars
+
+# koreň: playbooky *.yml, hosts, ansible.cfg
+# roles/<rola>/{tasks,handlers,templates,files,defaults,vars,meta}
+# group_vars/all.yml, host_vars/ubuntu.yml (YAML!)
+```
+
 ```bash title="Ansible Vault" wrap
 ansible-vault create secrets.yml
 ansible-vault edit secrets.yml
@@ -164,6 +176,62 @@ bez configu: inventár /etc/ansible/hosts
         msg: "planéty zmenené"
 ```
 
+```yaml title="Rola dev — register a when" wrap
+- name: Get architecture
+  ansible.builtin.command: dpkg --print-architecture
+  register: arch_output
+
+- name: Add docker repo
+  become: yes
+  ansible.builtin.deb822_repository:   # + python3-debian
+    name: docker
+    types: deb
+    uris: https://download.docker.com/linux/ubuntu
+    suites: "{{ ansible_facts.distribution_release }}"
+    components: stable
+    architectures: "{{ arch_output.stdout }}"
+    signed_by: /etc/apt/keyrings/docker.asc
+  register: added_docker_repo
+
+- name: Update cache when needed
+  become: yes
+  ansible.builtin.apt:
+    update_cache: yes
+  when: added_docker_repo.changed      # bez {{ }}
+
+- ansible.builtin.debug:
+    var: added_docker_repo
+
+- name: Add the user to docker group
+  become: yes
+  ansible.builtin.user:
+    name: "{{ ansible_user }}"
+    groups: docker
+    append: yes                        # inak odstráni ostatné skupiny
+```
+
+```yaml title="Rola lamp — block a handlery" wrap
+# tasks/main.yml
+- name: Sudo block
+  become: yes
+  tags: [lamp]
+  block:
+    - name: Install LAMP
+      ansible.builtin.apt:
+        name: [apache2, php8.5, php8.5-mysql, mariadb-server, mariadb-client]
+      notify: [start apache2, start mariadb]
+    - name: Deploy index.html
+      ansible.builtin.copy:
+        src: index.html                # files/index.html
+        dest: /var/www/html/index.html
+# handlers/main.yml
+- name: start apache2
+  become: yes
+  ansible.builtin.service:
+    name: apache2
+    state: started
+```
+
 ```ini title="ansible.cfg + hosts (Vault)" wrap
 [defaults]
 inventory=hosts
@@ -221,6 +289,10 @@ Host ansible-debian
 | `template` | Jinja2 šablóna → súbor | `src` (`.j2`), `dest` — bez `state` |
 | `debug` | výpis premennej | `msg`, `var` |
 | `apt_repository` | APT repozitár (zastaraný) | `repo: ppa:…` → `deb822_repository` |
+| `deb822_repository` | APT repozitár | `name`, `types`, `uris`, `suites`, `components`, `architectures`, `signed_by` |
+| `group` | skupina | `name`, `state` |
+| `user` | používateľ | `name`, `groups` + `append: yes` |
+| `service` | služba | `name`, `state` (`started`, `restarted`, `stopped`, `reloaded`), `enabled` |
 
 | Výsledok | Význam |
 | --- | --- |
@@ -229,7 +301,7 @@ Host ansible-debian
 | `FAILED` | úloha zlyhala |
 | `UNREACHABLE` | nepripojil sa (SSH, kľúč, odtlačok, stroj dole) |
 
-Priorita premenných: v inventári **host > skupina > `all`**. Celkovo (výber): inventár < `vars` playu < `vars` úlohy < **`-e`**.
+Priorita premenných (výber, od najnižšej): `defaults` roly < inventár < `group_vars/all` < `group_vars/*` < host v inventári < `host_vars/*` < fakty < `vars` playu < `vars_files` < `vars` roly < `vars` bloku < `vars` úlohy < `register`/`set_fact` < **`-e`**.
 
 | Kde | Ako |
 | --- | --- |
@@ -266,3 +338,10 @@ Priorita premenných: v inventári **host > skupina > `all`**. Celkovo (výber):
 - *no vault secrets found* → `--ask-vault-pass` alebo `vault_password_file`.
 - `NOPASSWD` preč bez funkčného hesla → zamknutý `sudo`. Najprv `passwd`, edituj cez `visudo`.
 - `.vault_pass` nikdy do Gitu.
+- Premenná, ktorú má používateľ roly meniť → `defaults/`, nie `vars/` (tie playbook neprepíše).
+- `vars/secrets.yml` po presune → zmeň cestu vo `vars_files`. `group_vars`/`host_vars` sú YAML (`:`), meno súboru = meno skupiny/hosta.
+- `when` platí na celú úlohu — obnovu cache daj do samostatnej úlohy.
+- `user` bez `append: yes` → odstráni ostatné skupiny. `mode` v úvodzovkách (`"0755"`).
+- `deb822_repository` → `python3-debian` na hoste. `ansible_facts.architecture` je `x86_64`, APT chce `amd64`.
+- Handler beží iba po `changed`, na konci a raz. Služba „vždy beží“ → úloha `service state=started`.
+- `loop` pri `block` nefunguje.

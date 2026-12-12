@@ -1,0 +1,295 @@
+---
+title: Project Layout and Variables
+description: Best practices for playbooks and inventories, the recommended project directory layout (playbooks at the root, roles/, group_vars/, host_vars/), dynamic inventory, an alternative layout for environments, and the full variable precedence order.
+kind: chapter
+day: 3
+sidebar:
+  order: 11
+  label: 11 · Project Layout
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- Best practices for playbooks: **blank lines** between tasks, a **`name`** for every task, **`state`** always explicit, **comments** where something needs explaining.
+- The **project root** holds only **playbooks** (`*.yml`), inventories, and `ansible.cfg`. Roles go in **`roles/`** — Ansible looks there by itself.
+- Inventory variables move into **`group_vars/<group>.yml`** and **`host_vars/<host>.yml`** — the file name = the group or host name, the content is **YAML** (`key: value`, not `=`).
+- Ansible doesn't read your own directories (e.g. `vars/secrets.yml`) by itself — you must give the path (`vars_files: [vars/secrets.yml]`).
+- Variable precedence has 22 levels: **lowest are role `defaults`**, … inventory, `group_vars`, `host_vars`, facts, play `vars`, `vars_files`, role `vars`, task `vars`, `register`/`set_fact` … **highest is `-e`**.
+</KeyPoints>
+
+## Best practices for playbooks
+
+From the [documentation ↗](https://docs.ansible.com/ansible/latest/tips_tricks/ansible_tips_tricks.html) (the *Best practices* assignment):
+
+- **Blank lines** between tasks — the playbook is easier to read.
+- **Name** every task, play, and block ([chapter 5](/devops-notes/en/ansible/playbook/#task-names)).
+- **Always give `state`**, even when it's the default — the reader immediately sees whether something is installed, removed, or created.
+- **Comments** (`#`) where something isn't obvious.
+- Group **inventories** by function and environment — a separate inventory for development, staging, and production.
+
+### Dynamic inventory
+
+In the cloud you often don't know in advance what IP addresses the machines will have — the playbook itself may even create them. Instead of a static file, the inventory can be a **script (or plugin) that returns JSON** with the hosts and groups. Ansible then works with them just like with the INI file we wrote by hand. On the course this was only mentioned.
+
+## Directory layout
+
+According to [Sample Ansible setup ↗](https://docs.ansible.com/ansible/latest/tips_tricks/sample_setup.html):
+
+```text
+production                # inventory for production
+staging                   # inventory for staging
+ansible.cfg
+
+group_vars/
+   all.yml                # variables for all hosts
+   webservers.yml         # variables for the webservers group
+host_vars/
+   ubuntu.yml             # variables for the ubuntu host
+
+site.yml                  # main playbook
+webservers.yml            # playbook for web servers
+dbservers.yml             # playbook for database servers
+
+roles/
+    common/               # the common role
+        tasks/main.yml
+        handlers/main.yml
+        templates/
+        files/
+        vars/main.yml
+        defaults/main.yml
+        meta/main.yml
+    webtier/              # more roles
+
+library/                  # custom modules (optional)
+filter_plugins/           # custom filters (optional)
+```
+
+The rules that follow:
+
+- **YAML files at the root = playbooks.** No other `.yml` belongs there.
+- Files without an extension at the root are **inventories** (`hosts`, `production`, `staging`).
+- **`roles/`** is a standard directory — `roles: [common]` in a playbook finds `roles/common/` with no extra setup.
+- Ansible loads **`group_vars/`** and **`host_vars/`** automatically (next to the inventory and next to the playbook).
+- Other directories are up to you — you must give their path.
+
+### An alternative for environments
+
+If environments need **different** `group_vars` and `host_vars`, each gets its own directory:
+
+```text
+inventories/
+   production/
+      hosts
+      group_vars/
+         all.yml
+      host_vars/
+         ubuntu.yml
+   staging/
+      hosts
+      group_vars/
+      host_vars/
+roles/
+site.yml
+```
+
+```bash
+ansible-playbook -i inventories/staging/hosts site.yml
+```
+
+On the course we used the simpler layout (one inventory).
+
+## Refactoring the course project
+
+The lecturer copied the `004-roles` directory to `005-best-practices` and tidied it up:
+
+```bash
+mkdir roles
+mv common dev office roles/
+mv cpu.txt.j2 planet.txt.j2 roles/common/templates/
+rm main.yml template.j2 text.txt readme.md         # leftovers from earlier days
+mkdir vars && mv secrets.yml vars/
+mkdir group_vars host_vars
+```
+
+The result:
+
+```text
+005-best-practices/
+├── ansible.cfg
+├── hosts
+├── .vault_pass           (not in the project in practice)
+├── administrative.yml
+├── development.yml
+├── managers.yml
+├── group_vars/
+│   └── all.yml
+├── host_vars/
+│   ├── debian.yml
+│   ├── redhat.yml
+│   └── ubuntu.yml
+├── roles/
+│   ├── common/
+│   ├── dev/
+│   └── office/
+└── vars/
+    └── secrets.yml
+```
+
+The lecturer made up the `vars/` directory himself. Ansible doesn't look into it, so the playbooks change the path:
+
+```yaml
+  vars_files:
+    - vars/secrets.yml
+```
+
+### `group_vars` and `host_vars`
+
+Everything from the `[all:vars]` section of the inventory goes into `group_vars/all.yml`. Host variables from the inventory lines go into `host_vars/<host_name>.yml`. Careful — it's **YAML**, so `=` becomes `: ` and each variable is on its own line:
+
+```ini title="hosts (before)"
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu  ansible_become_pass="{{ ubuntu_pass }}"
+
+[all:vars]
+ansible_ssh_private_key_file=/home/admin/.ssh/key.pem
+```
+
+```yaml title="host_vars/ubuntu.yml"
+ansible_host: <IP_UBUNTU>
+ansible_user: ubuntu
+ansible_become_pass: "{{ ubuntu_pass }}"
+```
+
+```yaml title="group_vars/all.yml"
+ansible_ssh_private_key_file: /home/admin/.ssh/key.pem
+```
+
+```ini title="hosts (after)"
+debian
+ubuntu
+redhat
+
+[administrative_machines]
+ubuntu
+
+[development_machines]
+ubuntu
+```
+
+The inventory shrank to a list of hosts and groups. The files in `host_vars/` are named exactly like the hosts in the inventory, those in `group_vars/` like the groups — Ansible matches them by name. After the refactoring, `ansible-playbook development.yml` must run as before.
+
+## Variable precedence
+
+We can now put variables in many places: the inventory, `group_vars`, `host_vars`, play `vars` and `vars_files`, role `defaults` and `vars`, task `vars`, `register`, `-e`. When a variable has the same name in several places, the [order from the documentation ↗](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#understanding-variable-precedence) decides — **from lowest to highest**:
+
+1. command-line values (e.g. `-u my_user`) — these are not variables,
+2. **role `defaults`** — lowest, so the role's user can always override them,
+3. inventory group variables (`[group:vars]`),
+4. inventory `group_vars/all`,
+5. playbook `group_vars/all`,
+6. inventory `group_vars/*`,
+7. playbook `group_vars/*`,
+8. inventory host variables (the host line),
+9. inventory `host_vars/*`,
+10. playbook `host_vars/*`,
+11. **host facts** (and cached `set_fact`),
+12. **play `vars`**,
+13. play `vars_prompt`,
+14. play **`vars_files`**,
+15. **role `vars`** (`roles/x/vars/main.yml`),
+16. block `vars` (only for tasks in the block),
+17. **task `vars`**,
+18. `include_vars`,
+19. **`set_fact` and registered variables** (`register`),
+20. role (and `include_role`) parameters,
+21. `include` parameters,
+22. **extra vars `-e`** — always win.
+
+What follows from this:
+
+- General (`all`) has lower precedence than a specific group, a group lower than a host.
+- Facts override the inventory — if you named an inventory variable like a fact, the fact applies.
+- Role `vars` are high up — that's why the playbook's `vars` don't override them ([chapter 9](/devops-notes/en/ansible/roly/#defaults-vs-vars)). It works via a block, a task, `set_fact`, or `-e`.
+- `-e` overrides anything. Don't do it on a daily basis.
+
+A few items that were only mentioned on the course:
+
+- **`vars_prompt`** — Ansible asks for a value at run time. Useful for "installers" for a user (a project from GitHub that asks for an IP etc.), less so for automation.
+- **`include_vars`** — a module that loads variables from a file during the run, e.g. only if the host is Ubuntu.
+- **`set_fact`** — a module that creates a new variable during the run, e.g. assembled from earlier ones.
+
+The lecturer's advice: before each variable, think about what it's for and who should change it — and pick the place accordingly.
+
+## Test yourself
+
+<Question q="What belongs at the project root according to the recommended layout?">
+Playbooks (`*.yml`), inventories, and `ansible.cfg`. Roles go in `roles/`, variables in `group_vars/` and `host_vars/`.
+</Question>
+
+<Question q="What must the variables file for host `ubuntu` and for group `webservers` be called?">
+`host_vars/ubuntu.yml` and `group_vars/webservers.yml` — after the names in the inventory.
+</Question>
+
+<Question q="What changes when you move `ansible_user=ubuntu` from the inventory into `host_vars/ubuntu.yml`?">
+The syntax — it's YAML: `ansible_user: ubuntu`, each variable on its own line.
+</Question>
+
+<Question q="Why does the playbook stop working after moving `secrets.yml` into `vars/`, and how do you fix it?">
+`vars/` isn't a standard directory — Ansible doesn't look into it by itself. Change `vars_files` in the playbook to `vars/secrets.yml`.
+</Question>
+
+<Question q="Which variable source has the lowest and which the highest precedence?">
+Lowest: role `defaults`. Highest: extra vars `-e`.
+</Question>
+
+<Question q="Does a variable in play `vars` override one from `roles/x/vars/main.yml`?">
+No — role `vars` come higher in the order than play `vars` (and `vars_files`). Task `vars`, `set_fact`, or `-e` override them.
+</Question>
+
+<Question q="What is a dynamic inventory for?">
+When the hosts aren't known in advance (cloud). A script or plugin returns JSON with hosts and groups instead of a static file.
+</Question>
+
+## Exercises
+
+### 11.1 · Refactoring
+
+Tidy up the project according to the recommended layout: roles into `roles/`, `secrets.yml` into `vars/`, inventory variables into `group_vars/all.yml` and `host_vars/*.yml`. Check that the playbooks run as before.
+
+<p class="practises">Practises: project layout, `group_vars`, `host_vars`.</p>
+
+<Solution>
+
+The procedure is in [Refactoring the course project](#refactoring-the-course-project). Check:
+
+```bash
+ansible-inventory --graph
+ansible-inventory --host ubuntu       # variables from host_vars and group_vars
+ansible-playbook administrative.yml
+ansible-playbook development.yml
+```
+
+`ansible-inventory --host` shows whether the variables from the new files were loaded. If they're missing, check the file names and the colons.
+
+</Solution>
+
+### 11.2 · Which one wins?
+
+Set the variable `color` to `all` in `group_vars/all.yml`, to `group` in `group_vars/development_machines.yml`, to `host` in `host_vars/ubuntu.yml`, and to `play` in the playbook's `vars`. What does `debug` print? And with `-e color=cli`?
+
+<p class="practises">Practises: variable precedence.</p>
+
+<Solution>
+
+```yaml
+- name: Show color
+  ansible.builtin.debug:
+    msg: "{{ color }}"
+```
+
+It prints `play` (play vars are above all `group_vars`/`host_vars`). With `-e color=cli` it prints `cli`. After removing it from the play: `host`, then `group`, then `all`.
+
+</Solution>

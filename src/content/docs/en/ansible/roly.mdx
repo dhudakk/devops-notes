@@ -1,0 +1,362 @@
+---
+title: Roles
+description: A role as a reusable bundle of tasks — ansible-galaxy init and the role structure (tasks, handlers, templates, files, defaults, vars, meta, tests), roles in a playbook, defaults vs. vars, dependencies, Ansible Galaxy, and combining roles into playbooks for groups of computers.
+kind: chapter
+day: 3
+sidebar:
+  order: 9
+  label: 09 · Roles
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- A **role** bundles tasks, handlers, templates, files, and variables into one **independent unit**. The playbook says *where* (hosts), the role *what*. You use a role in different playbooks and can share it (e.g. via **Ansible Galaxy**).
+- **`ansible-galaxy init common`** creates the skeleton: `tasks/main.yml`, `handlers/`, `templates/`, `files/`, `defaults/`, `vars/`, `meta/`, `tests/`.
+- In a playbook: **`roles: [common, office]`**. Roles run **before** the playbook's `tasks`. `template` and `copy` in a role look for files in the role's `templates/` and `files/` — the file name is enough.
+- **`defaults/`** = values the role's user **can override** (e.g. in the playbook's `vars`). **`vars/`** = the role's internal variables; the playbook **won't override** them.
+- **`meta/main.yml`** → `dependencies`: roles that run before this role.
+</KeyPoints>
+
+## What a role is
+
+A playbook is tied to specific hosts. A **role** is a generic bundle of tasks that can be used anywhere. From the slides:
+
+> *Independent collections of variables, tasks, files, templates, and modules — breaking a playbook into multiple files (complexity), easier to reuse, have to be used within playbooks.*
+
+The example from the course: you manage the computers in a company. Every new laptop needs a basic set of tools and settings → the **common** role. Developers also need development tools → the **dev** role. Administration needs office software → the **office** role. The playbook for each group of computers then just **combines** roles:
+
+| Playbook | Roles |
+| --- | --- |
+| `administrative.yml` | `common`, `office` |
+| `development.yml` | `common`, `dev` |
+| `managers.yml` | `common`, `dev`, `office` |
+
+A role can be shared — within a company or via **[Ansible Galaxy ↗](https://galaxy.ansible.com/)**, a public repository of roles and collections (something like Docker Hub for Ansible). The lecturer's warning: unlike official Docker images, roles on Galaxy are mostly published not by the vendor but by ordinary developers and DevOps engineers. Quality varies, so always read someone else's role before running it.
+
+## `ansible-galaxy init`
+
+The role skeleton is created by:
+
+```bash
+ansible-galaxy init testing_role
+ansible-galaxy init --force testing_role    # overwrite an existing one
+```
+
+You can also create a role by hand — `init` only prepares the directories:
+
+```text
+testing_role/
+├── README.md
+├── defaults/main.yml    # default variables — the user can override them
+├── files/               # files to copy (copy)
+├── handlers/main.yml    # handlers
+├── meta/main.yml        # author, licence, dependencies
+├── tasks/main.yml       # the main list of tasks
+├── templates/           # .j2 templates (template)
+├── tests/
+│   ├── inventory
+│   └── test.yml
+└── vars/main.yml        # the role's internal variables
+```
+
+### `tasks/main.yml`
+
+Tasks go here — exactly what was under `tasks:` in the playbook, but without `hosts` and without the indentation under `tasks`:
+
+```yaml title="roles/common/tasks/main.yml"
+---
+- name: Install vim
+  become: yes
+  ansible.builtin.apt:
+    name: vim
+    state: present
+  tags:
+    - install
+```
+
+When the role is called, Ansible always starts with this file.
+
+### A role in a playbook
+
+```yaml title="common.yml"
+---
+- name: Common playbook
+  hosts:
+    - ubuntu
+  roles:
+    - testing_role
+```
+
+A playbook can have both `roles` and `tasks` — **the roles run first**, then the playbook's tasks. The lecturer puts everything into roles to keep the project consistent. The output shows the role name with each task: `TASK [common : Install base packages]`.
+
+### `templates/` and `files/`
+
+The `template` and `copy` modules in a role look for the file in the role's directory first — the name is enough, no path needed:
+
+```yaml
+- name: Generate file from template
+  ansible.builtin.template:
+    src: template.txt.j2           # roles/<role>/templates/template.txt.j2
+    dest: /tmp/test.txt
+  tags: template
+
+- name: Copy testing file
+  ansible.builtin.copy:
+    src: testing_file.txt           # roles/<role>/files/testing_file.txt
+    dest: /tmp/testing_file.txt
+```
+
+If the file isn't in the role, Ansible keeps looking (e.g. next to the playbook). But a role shouldn't rely on that — everything it needs should be in its own directories. The user should just call it, and it should work.
+
+### `handlers/main.yml`
+
+The role's handlers — ordinary tasks that run after a notification ([chapter 5](/devops-notes/en/ansible/playbook/#handlers)):
+
+```yaml title="roles/dev/handlers/main.yml"
+---
+- name: Restart docker
+  become: yes
+  ansible.builtin.service:
+    name: docker
+    state: restarted
+```
+
+### `defaults/` vs. `vars/`
+
+Both directories hold variables, but for different purposes:
+
+| | `defaults/main.yml` | `vars/main.yml` |
+| --- | --- | --- |
+| for | default values **the role's user can change** | the role's internal variables, so the author doesn't repeat themselves |
+| overridden by the playbook's `vars` | **yes** | **no** |
+| precedence | the lowest of all | high |
+
+Example: the role's author puts `php_version: "8.3"` into `defaults`. A colleague uses the role in their playbook and wants 8.5:
+
+```yaml title="roles/common/defaults/main.yml"
+---
+php_version: "8.3"
+```
+
+```yaml title="administrative.yml"
+- name: Administrative playbook
+  hosts:
+    - administrative_machines
+  vars:
+    php_version: "8.5"      # overrides the role default
+  roles:
+    - common
+```
+
+The role installs 8.5 straight away — not 8.3 first and then an upgrade. The playbook **configures** the role before it runs.
+
+A variable in `vars/main.yml` (e.g. `tempdir: /tmp`, which the role uses in a hundred places) isn't changed by the playbook's `vars` — the role ignores it. The rule: what should be configurable goes into `defaults`. What's just a helper for the author goes into `vars`.
+
+### `meta/main.yml`
+
+The role's metadata (author, description, licence, minimum Ansible version, Galaxy tags) and above all **dependencies**:
+
+```yaml title="roles/deploy_app/meta/main.yml"
+dependencies:
+  - role: prepare_web_server
+```
+
+`prepare_web_server` runs automatically before the `deploy_app` role.
+
+### `tests/`
+
+A small inventory and playbook for testing the role. We didn't use them on the course — according to the lecturer, few people do.
+
+## Lab: common and office
+
+The assignment (*Creating playbooks with roles*):
+
+1. Create a **common** role — everything from the current `common.yml` (packages, background, templates…).
+2. Create a playbook **`administrative.yml`** for the group of administrative computers.
+3. Administration also gets the packages **`libreoffice`** and **`pidgin`** (the **office** role).
+4. Administration has a different background image.
+
+The procedure from the course:
+
+```bash
+cd roles        # (from chapter 11 the roles live in roles/)
+ansible-galaxy init common
+ansible-galaxy init office
+```
+
+The tasks from `common.yml` move to `roles/common/tasks/main.yml`, the templates to `roles/common/templates/`. The question was where to put the variables. So that the role works even for a colleague who sets nothing, and so that they can change them, they go into **`defaults`**:
+
+```yaml title="roles/common/defaults/main.yml"
+---
+apt_packages:
+  - htop
+  - vim
+  - kazam
+  - filezilla
+  - bluefish
+pic_dir: "{{ ansible_facts.user_dir }}/Pictures"
+bg_url: https://cdn.wallpapersafari.com/55/73/ghY4rc.jpg
+bg_dest_file: bg.jpg
+cpu_file: cpu.txt
+planets:
+  - galaxy
+  - vulcan
+  - ameros
+```
+
+The office role has one task for now (more administration settings will come later):
+
+```yaml title="roles/office/tasks/main.yml"
+---
+- name: Install office packages
+  become: yes
+  ansible.builtin.apt:
+    name:
+      - libreoffice
+      - pidgin
+    state: present
+    update_cache: yes
+    cache_valid_time: 3600     # the cache from the common role is fresh
+```
+
+A group of computers in the inventory and a playbook that only combines roles and changes the image:
+
+```ini title="hosts"
+[administrative_machines]
+ubuntu
+```
+
+```yaml title="administrative.yml"
+---
+- name: Administrative playbook
+  hosts:
+    - administrative_machines
+  vars_files:
+    - secrets.yml
+  vars:
+    bg_url: https://img.freepik.com/premium-photo/happy-woman-ceo-isolated-white-background-caucasian-woman-ceo-studio_474717-123517.jpg?w=2000
+    bg_dest_file: administrative_bg.jpg
+  roles:
+    - common
+    - office
+```
+
+Changing the image needs no new task — the common role already downloads it, overriding `bg_url` (it's in `defaults`) is enough.
+
+The warning *"The variable 'planet' is already in use"* appeared when the playbook defined a variable with the same name as the `loop_var` in the role (left over from a day-2 demo). Inside the loop the loop item wins, but don't keep such variables in the playbook.
+
+Other playbooks are made the same way:
+
+```yaml title="managers.yml"
+- name: Managers playbook
+  hosts:
+    - managers_machines
+  vars_files:
+    - secrets.yml
+  roles:
+    - common
+    - dev
+    - office
+```
+
+The **dev** role (Docker and Git) is covered in [chapter 10](/devops-notes/en/ansible/docker/).
+
+## Test yourself
+
+<Question q="What is the difference between a playbook and a role?">
+A playbook is tied to hosts (`hosts`) and says where what runs. A role is a generic bundle of tasks, templates, files, and variables without hosts — usable in different playbooks and shareable.
+</Question>
+
+<Question q="What does `ansible-galaxy init common` create?">
+A `common/` directory with the role skeleton: `tasks/`, `handlers/`, `templates/`, `files/`, `defaults/`, `vars/`, `meta/`, `tests/`, and `README.md`.
+</Question>
+
+<Question q="A playbook has both `roles` and `tasks`. In what order do they run?">
+Roles first, then the playbook's tasks.
+</Question>
+
+<Question q="Why is `src: template.txt.j2` without a path enough in a role?">
+`template` (and `copy` for `files/`) in a role looks for the file first in that role's `templates/` (`files/`) directory.
+</Question>
+
+<Question q="Do you put a PHP version the user should be able to change into the role's `defaults` or `vars`? Why?">
+Into `defaults` — they have the lowest precedence, so e.g. the playbook's `vars` override them. The playbook doesn't override variables in the role's `vars/`.
+</Question>
+
+<Question q="How do you make sure the `prepare_web_server` role always runs before the `deploy_app` role?">
+In `roles/deploy_app/meta/main.yml`: `dependencies: [ { role: prepare_web_server } ]`.
+</Question>
+
+<Question q="What should you watch out for with roles from Ansible Galaxy?">
+They're mostly published by individuals, not the software vendor. Quality varies — read the role before using it and check it does what you want.
+</Question>
+
+## Exercises
+
+### 9.1 · The common role
+
+Move all tasks and templates from `common.yml` (chapters 5–8) into a `common` role and the variables into its `defaults`. After the change, `common.yml` should contain only `hosts`, `vars_files`, and `roles`.
+
+<p class="practises">Practises: `ansible-galaxy init`, role structure, `defaults`.</p>
+
+<Solution>
+
+```bash
+ansible-galaxy init common
+mv cpu.txt.j2 planet.txt.j2 common/templates/
+```
+
+```yaml title="common.yml"
+---
+- name: Common playbook
+  hosts:
+    - ubuntu
+  vars_files:
+    - secrets.yml
+  roles:
+    - common
+```
+
+Copy the list of tasks into `common/tasks/main.yml` (without `tasks:` and aligned to the start of the line), and the whole `vars` block into `common/defaults/main.yml`. `ansible-playbook common.yml` should run without `changed` (the machine is already set up).
+
+</Solution>
+
+### 9.2 · Administration
+
+Create an `office` role (packages `libreoffice`, `pidgin`), an `administrative_machines` group in the inventory, and an `administrative.yml` playbook with the `common` and `office` roles and its own image saved as `administrative_bg.jpg`.
+
+<p class="practises">Practises: combining roles, overriding `defaults` from a playbook.</p>
+
+<Solution>
+
+The solution is in [Lab: common and office](#lab-common-and-office). After running it:
+
+```bash
+ansible-playbook administrative.yml
+ansible administrative_machines -a "ls Pictures"   # both bg.jpg and administrative_bg.jpg
+```
+
+You'll see both images on the one host, because we set it up with several playbooks.
+
+</Solution>
+
+### 9.3 · `defaults` vs. `vars`
+
+Put `tempdir: /tmp` into `roles/common/vars/main.yml` and `php_version: "8.3"` into `defaults`. Print them in a role task (`debug`). In the playbook set `tempdir: /home` and `php_version: "8.5"` in `vars`. What gets printed?
+
+<p class="practises">Practises: precedence of role variables.</p>
+
+<Solution>
+
+```yaml
+- name: Show role variables
+  ansible.builtin.debug:
+    msg: "php={{ php_version }} tempdir={{ tempdir }}"
+```
+
+Output: `php=8.5 tempdir=/tmp`. The playbook overrode the role default but not the variable from the role's `vars/`. Only a stronger source could override it, e.g. `-e tempdir=/home`.
+
+</Solution>

@@ -68,6 +68,18 @@ ansible-playbook common.yml -e special_pkg=htop   # highest precedence
 ansible-playbook main.yml                    # import_playbook
 ```
 
+```bash title="Roles and layout" wrap
+ansible-galaxy init common             # role skeleton
+ansible-galaxy init --init-path roles dev
+ansible-galaxy init --force common     # overwrite an existing one
+ansible-playbook administrative.yml    # roles: [common, office]
+ansible-inventory --host ubuntu        # variables incl. host_vars
+
+# root: playbooks *.yml, hosts, ansible.cfg
+# roles/<role>/{tasks,handlers,templates,files,defaults,vars,meta}
+# group_vars/all.yml, host_vars/ubuntu.yml (YAML!)
+```
+
 ```bash title="Ansible Vault" wrap
 ansible-vault create secrets.yml
 ansible-vault edit secrets.yml
@@ -164,6 +176,62 @@ no config: inventory /etc/ansible/hosts
         msg: "planets changed"
 ```
 
+```yaml title="The dev role — register and when" wrap
+- name: Get architecture
+  ansible.builtin.command: dpkg --print-architecture
+  register: arch_output
+
+- name: Add docker repo
+  become: yes
+  ansible.builtin.deb822_repository:   # + python3-debian
+    name: docker
+    types: deb
+    uris: https://download.docker.com/linux/ubuntu
+    suites: "{{ ansible_facts.distribution_release }}"
+    components: stable
+    architectures: "{{ arch_output.stdout }}"
+    signed_by: /etc/apt/keyrings/docker.asc
+  register: added_docker_repo
+
+- name: Update cache when needed
+  become: yes
+  ansible.builtin.apt:
+    update_cache: yes
+  when: added_docker_repo.changed      # no {{ }}
+
+- ansible.builtin.debug:
+    var: added_docker_repo
+
+- name: Add the user to docker group
+  become: yes
+  ansible.builtin.user:
+    name: "{{ ansible_user }}"
+    groups: docker
+    append: yes                        # otherwise removes other groups
+```
+
+```yaml title="The lamp role — block and handlers" wrap
+# tasks/main.yml
+- name: Sudo block
+  become: yes
+  tags: [lamp]
+  block:
+    - name: Install LAMP
+      ansible.builtin.apt:
+        name: [apache2, php8.5, php8.5-mysql, mariadb-server, mariadb-client]
+      notify: [start apache2, start mariadb]
+    - name: Deploy index.html
+      ansible.builtin.copy:
+        src: index.html                # files/index.html
+        dest: /var/www/html/index.html
+# handlers/main.yml
+- name: start apache2
+  become: yes
+  ansible.builtin.service:
+    name: apache2
+    state: started
+```
+
 ```ini title="ansible.cfg + hosts (Vault)" wrap
 [defaults]
 inventory=hosts
@@ -221,6 +289,10 @@ Host ansible-debian
 | `template` | Jinja2 template → file | `src` (`.j2`), `dest` — no `state` |
 | `debug` | print a variable | `msg`, `var` |
 | `apt_repository` | APT repository (deprecated) | `repo: ppa:…` → `deb822_repository` |
+| `deb822_repository` | APT repository | `name`, `types`, `uris`, `suites`, `components`, `architectures`, `signed_by` |
+| `group` | group | `name`, `state` |
+| `user` | user | `name`, `groups` + `append: yes` |
+| `service` | service | `name`, `state` (`started`, `restarted`, `stopped`, `reloaded`), `enabled` |
 
 | Result | Meaning |
 | --- | --- |
@@ -229,7 +301,7 @@ Host ansible-debian
 | `FAILED` | the task failed |
 | `UNREACHABLE` | couldn't connect (SSH, key, fingerprint, machine down) |
 
-Variable precedence: in the inventory **host > group > `all`**. Overall (a selection): inventory < play `vars` < task `vars` < **`-e`**.
+Variable precedence (a selection, lowest first): role `defaults` < inventory < `group_vars/all` < `group_vars/*` < inventory host < `host_vars/*` < facts < play `vars` < `vars_files` < role `vars` < block `vars` < task `vars` < `register`/`set_fact` < **`-e`**.
 
 | Where | How |
 | --- | --- |
@@ -266,3 +338,10 @@ Variable precedence: in the inventory **host > group > `all`**. Overall (a selec
 - *no vault secrets found* → `--ask-vault-pass` or `vault_password_file`.
 - `NOPASSWD` removed without a working password → `sudo` locked. `passwd` first, edit with `visudo`.
 - `.vault_pass` never into Git.
+- A variable the role's user should change → `defaults/`, not `vars/` (the playbook won't override those).
+- `vars/secrets.yml` after moving → change the path in `vars_files`. `group_vars`/`host_vars` are YAML (`:`), file name = group/host name.
+- `when` applies to the whole task — put the cache refresh in a separate task.
+- `user` without `append: yes` → removes the other groups. Quote `mode` (`"0755"`).
+- `deb822_repository` → `python3-debian` on the host. `ansible_facts.architecture` is `x86_64`, APT wants `amd64`.
+- A handler runs only after `changed`, at the end, and once. A service that "always runs" → a `service state=started` task.
+- `loop` doesn't work on a `block`.

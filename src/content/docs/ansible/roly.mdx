@@ -1,0 +1,362 @@
+---
+title: Roly
+description: Rola ako znovupoužiteľný balík úloh — ansible-galaxy init a štruktúra roly (tasks, handlers, templates, files, defaults, vars, meta, tests), roles v playbooku, defaults vs. vars, závislosti, Ansible Galaxy a kombinovanie rolí do playbookov pre skupiny počítačov.
+kind: chapter
+day: 3
+sidebar:
+  order: 9
+  label: 09 · Roly
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **Rola** zabalí úlohy, handlery, šablóny, súbory a premenné do jedného **nezávislého celku**. Playbook určuje *kde* (hosty), rola *čo*. Rolu použiješ v rôznych playbookoch a môžeš ju zdieľať (napr. cez **Ansible Galaxy**).
+- Kostru vytvorí **`ansible-galaxy init common`**: `tasks/main.yml`, `handlers/`, `templates/`, `files/`, `defaults/`, `vars/`, `meta/`, `tests/`.
+- V playbooku: **`roles: [common, office]`**. Roly sa vykonajú **pred** `tasks` playbooku. `template` a `copy` v roli hľadajú súbory v `templates/` a `files/` roly — stačí meno súboru.
+- **`defaults/`** = hodnoty, ktoré si používateľ roly **môže prepísať** (napr. vo `vars` playbooku). **`vars/`** = interné premenné roly, playbook ich **neprepíše**.
+- **`meta/main.yml`** → `dependencies`: roly, ktoré sa spustia pred touto rolou.
+</KeyPoints>
+
+## Čo je rola
+
+Playbook je viazaný na konkrétne hosty. **Rola** je všeobecný balík úloh, ktorý sa dá použiť kdekoľvek. Zo slajdov:
+
+> *Independent collections of variables, tasks, files, templates, and modules — breaking a playbook into multiple files (complexity), easier to reuse, have to be used within playbooks.*
+
+Príklad z kurzu: si správca počítačov vo firme. Na každý nový notebook musí ísť základný balík nástrojov a nastavení → rola **common**. Vývojári potrebujú navyše vývojárske nástroje → rola **dev**. Administratíva kancelárske programy → rola **office**. Playbook pre každú skupinu počítačov potom len **skombinuje** roly:
+
+| Playbook | Roly |
+| --- | --- |
+| `administrative.yml` | `common`, `office` |
+| `development.yml` | `common`, `dev` |
+| `managers.yml` | `common`, `dev`, `office` |
+
+Rola sa dá zdieľať — v rámci firmy alebo cez **[Ansible Galaxy ↗](https://galaxy.ansible.com/)**, verejný repozitár rolí a kolekcií (niečo ako Docker Hub pre Ansible). Lektorovo varovanie: na rozdiel od oficiálnych Docker obrazov roly na Galaxy väčšinou nevydáva výrobca, ale bežní vývojári a DevOpsáci. Kvalita býva rôzna, preto si cudziu rolu vždy prečítaj, než ju spustíš.
+
+## `ansible-galaxy init`
+
+Kostru roly vytvorí:
+
+```bash
+ansible-galaxy init testing_role
+ansible-galaxy init --force testing_role    # prepíše existujúcu
+```
+
+Rolu môžeš vytvoriť aj ručne — `init` iba pripraví priečinky:
+
+```text
+testing_role/
+├── README.md
+├── defaults/main.yml    # predvolené premenné — používateľ ich môže prepísať
+├── files/               # súbory na kopírovanie (copy)
+├── handlers/main.yml    # handlery
+├── meta/main.yml        # autor, licencia, závislosti
+├── tasks/main.yml       # hlavný zoznam úloh
+├── templates/           # šablóny .j2 (template)
+├── tests/
+│   ├── inventory
+│   └── test.yml
+└── vars/main.yml        # interné premenné roly
+```
+
+### `tasks/main.yml`
+
+Sem idú úlohy — presne to, čo bolo v playbooku pod `tasks:`, ale bez `hosts` a bez odsadenia pod `tasks`:
+
+```yaml title="roles/common/tasks/main.yml"
+---
+- name: Install vim
+  become: yes
+  ansible.builtin.apt:
+    name: vim
+    state: present
+  tags:
+    - install
+```
+
+Ansible pri volaní roly začne vždy týmto súborom.
+
+### Rola v playbooku
+
+```yaml title="common.yml"
+---
+- name: Common playbook
+  hosts:
+    - ubuntu
+  roles:
+    - testing_role
+```
+
+Playbook môže mať `roles` aj `tasks` zároveň — **roly sa vykonajú najprv**, potom úlohy playbooku. Lektor všetko dáva do rolí, aby bol projekt jednotný. Vo výstupe je pri úlohe meno roly: `TASK [common : Install base packages]`.
+
+### `templates/` a `files/`
+
+Moduly `template` a `copy` v roli hľadajú súbor najprv v priečinku roly — stačí meno, netreba cestu:
+
+```yaml
+- name: Generate file from template
+  ansible.builtin.template:
+    src: template.txt.j2           # roles/<rola>/templates/template.txt.j2
+    dest: /tmp/test.txt
+  tags: template
+
+- name: Copy testing file
+  ansible.builtin.copy:
+    src: testing_file.txt           # roles/<rola>/files/testing_file.txt
+    dest: /tmp/testing_file.txt
+```
+
+Ak súbor v roli nie je, Ansible ho hľadá ďalej (napr. vedľa playbooku). Rola sa ale na to nemá spoliehať — všetko, čo potrebuje, má mať vo vlastných priečinkoch. Používateľ ju má len zavolať a má fungovať.
+
+### `handlers/main.yml`
+
+Handlery roly — obyčajné úlohy, ktoré sa spustia po notifikácii ([kapitola 5](/devops-notes/ansible/playbook/#handlery)):
+
+```yaml title="roles/dev/handlers/main.yml"
+---
+- name: Restart docker
+  become: yes
+  ansible.builtin.service:
+    name: docker
+    state: restarted
+```
+
+### `defaults/` vs. `vars/`
+
+Oba priečinky obsahujú premenné, ale s iným účelom:
+
+| | `defaults/main.yml` | `vars/main.yml` |
+| --- | --- | --- |
+| na čo | predvolené hodnoty, ktoré si **používateľ roly môže zmeniť** | interné premenné roly, aby sa autor neopakoval |
+| prepíše ich `vars` playbooku | **áno** | **nie** |
+| priorita | najnižšia zo všetkých | vysoká |
+
+Príklad: autor roly dá do `defaults` `php_version: "8.3"`. Kolega použije rolu vo svojom playbooku a chce 8.5:
+
+```yaml title="roles/common/defaults/main.yml"
+---
+php_version: "8.3"
+```
+
+```yaml title="administrative.yml"
+- name: Administrative playbook
+  hosts:
+    - administrative_machines
+  vars:
+    php_version: "8.5"      # prepíše default roly
+  roles:
+    - common
+```
+
+Rola rovno nainštaluje 8.5 — nie najprv 8.3 a potom upgrade. Playbook rolu **konfiguruje** pred spustením.
+
+Premennú vo `vars/main.yml` (napr. `tempdir: /tmp`, ktorú rola používa na sto miestach) playbook cez svoje `vars` nezmení — rola ju ignoruje. Pravidlo: čo má ísť nastaviť, patrí do `defaults`. Čo je len pomôcka pre autora, do `vars`.
+
+### `meta/main.yml`
+
+Metaúdaje roly (autor, popis, licencia, minimálna verzia Ansiblu, tagy pre Galaxy) a hlavne **závislosti**:
+
+```yaml title="roles/deploy_app/meta/main.yml"
+dependencies:
+  - role: prepare_web_server
+```
+
+Pred rolou `deploy_app` sa automaticky spustí `prepare_web_server`.
+
+### `tests/`
+
+Malý inventár a playbook na otestovanie roly. Na kurze sme ich nepoužívali — podľa lektora to robí málokto.
+
+## Labák: common a office
+
+Zadanie (*Creating playbooks with roles*):
+
+1. Vytvor rolu **common** — všetko z doterajšieho `common.yml` (balíky, pozadie, šablóny…).
+2. Vytvor playbook **`administrative.yml`** pre skupinu administratívnych počítačov.
+3. Administratíva dostane navyše balíky **`libreoffice`** a **`pidgin`** (rola **office**).
+4. Administratíva má iný obrázok pozadia.
+
+Postup z kurzu:
+
+```bash
+cd roles        # (od kapitoly 11 sú roly v priečinku roles/)
+ansible-galaxy init common
+ansible-galaxy init office
+```
+
+Úlohy z `common.yml` sa presunú do `roles/common/tasks/main.yml`, šablóny do `roles/common/templates/`. Otázka znela, kam s premennými. Aby rola fungovala aj u kolegu, ktorý si nič nenastaví, a aby si ich mohol zmeniť, idú do **`defaults`**:
+
+```yaml title="roles/common/defaults/main.yml"
+---
+apt_packages:
+  - htop
+  - vim
+  - kazam
+  - filezilla
+  - bluefish
+pic_dir: "{{ ansible_facts.user_dir }}/Pictures"
+bg_url: https://cdn.wallpapersafari.com/55/73/ghY4rc.jpg
+bg_dest_file: bg.jpg
+cpu_file: cpu.txt
+planets:
+  - galaxy
+  - vulcan
+  - ameros
+```
+
+Rola office má zatiaľ jednu úlohu (do budúcna tam pribudnú ďalšie nastavenia pre administratívu):
+
+```yaml title="roles/office/tasks/main.yml"
+---
+- name: Install office packages
+  become: yes
+  ansible.builtin.apt:
+    name:
+      - libreoffice
+      - pidgin
+    state: present
+    update_cache: yes
+    cache_valid_time: 3600     # cache z roly common je čerstvá
+```
+
+V inventári skupina počítačov a playbook, ktorý iba skombinuje roly a zmení obrázok:
+
+```ini title="hosts"
+[administrative_machines]
+ubuntu
+```
+
+```yaml title="administrative.yml"
+---
+- name: Administrative playbook
+  hosts:
+    - administrative_machines
+  vars_files:
+    - secrets.yml
+  vars:
+    bg_url: https://img.freepik.com/premium-photo/happy-woman-ceo-isolated-white-background-caucasian-woman-ceo-studio_474717-123517.jpg?w=2000
+    bg_dest_file: administrative_bg.jpg
+  roles:
+    - common
+    - office
+```
+
+Na zmenu obrázka netreba novú úlohu — rola common ho už sťahuje, stačí prepísať `bg_url` (je v `defaults`).
+
+Varovanie *„The variable 'planet' is already in use“* sa objavilo, keď playbook definoval premennú s rovnakým menom ako `loop_var` v roli (zvyšok z ukážky z 2. dňa). V cykle vyhrá položka cyklu, ale také premenné v playbooku nemaj.
+
+Ďalšie playbooky vzniknú rovnako:
+
+```yaml title="managers.yml"
+- name: Managers playbook
+  hosts:
+    - managers_machines
+  vars_files:
+    - secrets.yml
+  roles:
+    - common
+    - dev
+    - office
+```
+
+Rolu **dev** (Docker a Git) rozoberá [kapitola 10](/devops-notes/ansible/docker/).
+
+## Otestuj sa
+
+<Question q="Aký je rozdiel medzi playbookom a rolou?">
+Playbook je viazaný na hosty (`hosts`) a hovorí, kde sa čo spustí. Rola je všeobecný balík úloh, šablón, súborov a premenných bez hostov — dá sa použiť v rôznych playbookoch a zdieľať.
+</Question>
+
+<Question q="Čo vytvorí `ansible-galaxy init common`?">
+Priečinok `common/` s kostrou roly: `tasks/`, `handlers/`, `templates/`, `files/`, `defaults/`, `vars/`, `meta/`, `tests/` a `README.md`.
+</Question>
+
+<Question q="Playbook má `roles` aj `tasks`. V akom poradí sa vykonajú?">
+Najprv roly, potom úlohy playbooku.
+</Question>
+
+<Question q="Prečo v roli stačí `src: template.txt.j2` bez cesty?">
+`template` (a `copy` pre `files/`) v roli hľadá súbor najprv v priečinku `templates/` (`files/`) tej roly.
+</Question>
+
+<Question q="Do `defaults` alebo do `vars` roly dáš verziu PHP, ktorú si má používateľ vedieť zmeniť? Prečo?">
+Do `defaults` — majú najnižšiu prioritu, takže ich prepíše napr. `vars` playbooku. Premenné vo `vars/` roly playbook neprepíše.
+</Question>
+
+<Question q="Ako zabezpečíš, že sa pred rolou `deploy_app` vždy spustí rola `prepare_web_server`?">
+V `roles/deploy_app/meta/main.yml`: `dependencies: [ { role: prepare_web_server } ]`.
+</Question>
+
+<Question q="Na čo dávať pozor pri rolách z Ansible Galaxy?">
+Väčšinou ich nevydáva výrobca softvéru, ale jednotlivci. Kvalita sa líši — pred použitím si rolu prečítaj a over, že robí to, čo chceš.
+</Question>
+
+## Cvičenia
+
+### 9.1 · Rola common
+
+Presuň všetky úlohy a šablóny z `common.yml` (kapitoly 5–8) do roly `common` a premenné do jej `defaults`. Playbook `common.yml` má po zmene obsahovať iba `hosts`, `vars_files` a `roles`.
+
+<p class="practises">Precvičíš: `ansible-galaxy init`, štruktúra roly, `defaults`.</p>
+
+<Solution>
+
+```bash
+ansible-galaxy init common
+mv cpu.txt.j2 planet.txt.j2 common/templates/
+```
+
+```yaml title="common.yml"
+---
+- name: Common playbook
+  hosts:
+    - ubuntu
+  vars_files:
+    - secrets.yml
+  roles:
+    - common
+```
+
+Do `common/tasks/main.yml` skopíruj zoznam úloh (bez `tasks:` a so zarovnaním na začiatok riadku), do `common/defaults/main.yml` celý blok `vars`. `ansible-playbook common.yml` má prejsť bez `changed` (stroj už je nastavený).
+
+</Solution>
+
+### 9.2 · Administratíva
+
+Vytvor rolu `office` (balíky `libreoffice`, `pidgin`), skupinu `administrative_machines` v inventári a playbook `administrative.yml` s rolami `common` a `office` a vlastným obrázkom uloženým ako `administrative_bg.jpg`.
+
+<p class="practises">Precvičíš: kombinovanie rolí, prepísanie `defaults` z playbooku.</p>
+
+<Solution>
+
+Riešenie je v časti [Labák: common a office](#labák-common-a-office). Po spustení:
+
+```bash
+ansible-playbook administrative.yml
+ansible administrative_machines -a "ls Pictures"   # bg.jpg aj administrative_bg.jpg
+```
+
+Na jednom hoste uvidíš oba obrázky, lebo ho nastavujeme viacerými playbookmi.
+
+</Solution>
+
+### 9.3 · `defaults` vs. `vars`
+
+Do `roles/common/vars/main.yml` daj `tempdir: /tmp` a do `defaults` `php_version: "8.3"`. V úlohe roly ich vypíš (`debug`). V playbooku nastav vo `vars` `tempdir: /home` a `php_version: "8.5"`. Čo sa vypíše?
+
+<p class="practises">Precvičíš: priorita premenných roly.</p>
+
+<Solution>
+
+```yaml
+- name: Show role variables
+  ansible.builtin.debug:
+    msg: "php={{ php_version }} tempdir={{ tempdir }}"
+```
+
+Výstup: `php=8.5 tempdir=/tmp`. Default roly prepísal playbook, premennú z `vars/` roly nie. Prepísať by ju šlo iba silnejším zdrojom, napr. `-e tempdir=/home`.
+
+</Solution>

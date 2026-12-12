@@ -1,6 +1,6 @@
 ---
 title: Ansible
-description: Five-day Ansible course (lecturer Matej). Agentless automation and configuration management — a control node and managed hosts over SSH, inventory, ansible.cfg, ad-hoc commands and modules, playbooks, variables, loops, templates, and Ansible Vault, then roles and deploying applications.
+description: Five-day Ansible course (lecturer Matej). Agentless automation and configuration management — a control node and managed hosts over SSH, inventory, ansible.cfg, ad-hoc commands and modules, playbooks, variables, loops, templates, Ansible Vault, roles, project layout, and deploying LAMP.
 kind: overview
 sidebar:
   order: 0
@@ -25,3 +25,4 @@ import ChapterList from '../../../../components/ChapterList.astro';
 
 1. **Day 1** — what Ansible is: configuration management, Infrastructure as Code, why not shell scripts, the control node, inventory and hosts over SSH, the agentless model. Three VMs in AWS (Debian, Ubuntu, RHEL), SSH and `ssh-agent`, installing Ansible. The inventory and the first `ping`, groups, `children` and `vars`, variable precedence, `ansible.cfg` and its search order. Ad-hoc commands and modules: `setup`, `-b`/`-K`, rebooting four ways, `command` vs. `shell`, `hostname`, `copy`, `file`, `apt` vs. `package`.
 2. **Day 2** — the first playbook: play, `hosts`, `tasks`, task names, `ansible-playbook` and the PLAY RECAP, `become` for a play and a task, tags, several plays and `import_playbook`, handlers. Packages in one task, `update_cache` and `cache_valid_time`, play variables, quotes, `loop` and `loop_control`, facts via `ansible_facts`, variable precedence and `-e`. `get_url`, Jinja2 templates (`cpu.txt`, planets), an attempt at PHP 8.6 from a PPA. Sudo with a password, `-K`, Ansible Vault, `vault_password_file`, `vars_files`, `encrypt_string`.
+3. **Day 3** — roles: `ansible-galaxy init`, the role structure, `defaults` vs. `vars`, dependencies in `meta`, Ansible Galaxy, the common/office/dev roles and playbooks for groups of computers. Docker following the official guide via modules (`get_url`, `deb822_repository`), `register`, `debug`, and `when`, `group` and `user`. Best practices, project layout with `roles/`, `group_vars/`, and `host_vars/`, full variable precedence. A LAMP role (Apache, PHP 8.5, MariaDB), handlers with `service`, deploying `index.html`/`index.php`, `block`.

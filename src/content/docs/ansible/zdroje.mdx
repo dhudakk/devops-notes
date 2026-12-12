@@ -17,6 +17,8 @@ Pri písaní poznámok neboli k dispozícii stroje v AWS. Odskúšané je lokál
 
 **Deň 2:** playbooky proti `localhost` — `ansible-playbook`, výstup a PLAY RECAP, tagy (`--tags a,b`, `--list-tags`), `loop` nad zoznamom aj objektmi, `loop_control`/`loop_var`, `file state=touch`, `template` (planéty, `cpu.txt` s `ansible_facts.hostname` a `processor`), handler s `notify`, priorita premenných (inventár < play < úloha < `-e`), `gather_facts: no`, varovanie pri `ansible_user_dir`, booleovské hodnoty a chybové hlášky (`file state=present`, `template` so `state`, `loop_controls`, `item` pri `loop_var`, `{{ }}` bez úvodzoviek). Vault: `encrypt`/`decrypt`/`view`, mapovanie `ansible_become_pass="{{ ubuntu_pass }}"`, `-e @secrets.yml` bez hesla aj s `--ask-vault-pass`, `vault_password_file`, `vars_files`, `encrypt_string`, vault ID v hlavičke, súbor s `=` namiesto `:`. Parametre `get_url`, `package`, `apt_repository` (zastaranie) a `deb822_repository` cez `ansible-doc`. Nespustené: `apt` a `become` proti skutočnému hostu, `get_url`, `-K` a sudo s heslom, `visudo`, `apt_repository` s PPA a príklad s `deb822_repository` — výstupy sú zo záznamu.
 
+**Deň 3:** lokálne proti `localhost` — `ansible-galaxy init` (aj `--init-path`) a vygenerovaná štruktúra, roly v playbooku pred úlohami playu, závislosti v `meta`, `defaults` prepísané `vars` playu a `vars` roly neprepísané, hľadanie v `templates/` a `files/` roly, `group_vars/all.yml`, `group_vars/<skupina>.yml` a `host_vars/<host>.yml` (aj poradie host > skupina > all, play nad nimi, `-e` navrchu), `register` + `debug var`, `when: x.changed` a `skipping`, `block` s `become`/`tags`/`when`/`vars` a chyba pri `loop` na bloku, varovanie pri premennej s menom `loop_var`. Parametre `deb822_repository` (vrátane `install_python_debian` a požiadavky `python3-debian`), `user` (`append` predvolene `false`), `service` cez `ansible-doc`. Nespustené: inštalácia Dockeru, `deb822_repository`, `group`/`user`, LAMP a webový server — výstupy sú zo záznamu, úlohy roly dev a lamp sú prepísané zo snímok obrazovky.
+
 **Nespustené (deň 1):** vytváranie inštancií v AWS, SSH medzi strojmi a `ssh-agent`, inštalácia Ansiblu na Debian, `reboot`, `hostname`, `apt`/`package`, `-b`/`-K` a `sudo` — tie by menili systém počítača, na ktorom poznámky vznikali. Výstupy týchto príkazov sú prepísané zo záznamu.
 :::
 
@@ -27,7 +29,8 @@ Pri písaní poznámok neboli k dispozícii stroje v AWS. Odskúšané je lokál
 | záznam 1. dňa (6 h 49 min; obed 02:52–04:01) | prepis zvuku (Soniox), snímky obrazovky na kontrolu príkazov |
 | slajdy *Ansible — IT Automation* (PDF, 65 strán) | teória, konfigurácia, inventár, ad-hoc príkazy; ďalej playbooky, roly, premenné, cykly, bloky, ladenie |
 | záznam 2. dňa (7 h 4 min; obed 03:00–04:15) | prepis zvuku (Soniox), snímky obrazovky na kontrolu playbookov |
-| zdieľaný dokument kurzu (*Tasks*) | príprava strojov v AWS, inštalácia riadiaceho uzla, zadania *Ad-hoc commands*, *Creating your first playbook*, *Storing passwords*; ďalej zadania na ďalšie dni |
+| záznam 3. dňa (6 h 50 min; obed 02:53–04:09; 01:37–02:43 a 05:01–05:36 samostatná práca bez komentára) | prepis zvuku (Soniox), snímky obrazovky (rola dev, rola lamp) |
+| zdieľaný dokument kurzu (*Tasks*) | príprava strojov v AWS, inštalácia riadiaceho uzla, zadania *Ad-hoc commands*, *Creating your first playbook*, *Storing passwords*, *Creating playbooks with roles*, *Best practices*, *Installing LAMP*; ďalej zadania na ďalšie dni |
 | [docs.ansible.com ↗](https://docs.ansible.com/) | dokumentácia modulov, na ktorú sa lektor odvolával |
 
 ## Z čoho je ktorá kapitola
@@ -42,6 +45,10 @@ Pri písaní poznámok neboli k dispozícii stroje v AWS. Odskúšané je lokál
 | [06 · Premenné a cykly](/devops-notes/ansible/premenne-a-cykly/) | deň 2 — záznam 00:17–00:20 (`vars`, typy v YAML), 01:18–01:31 (`update_cache`, `cache_valid_time`, zoznam v `name`, `loop`), 01:31–01:49 (úvodzovky, cyklus nad premennou a objektmi, `gather_facts`, fakty), 01:58 (`ansible_facts.user_dir`), 04:18–04:21 (dynamický playbook), 04:32–04:38 (priorita, `vars` úlohy, premenná v inventári), 00:49–01:08 (`package` bez `update_cache`, EPEL na RHEL); slajdy *Variables*, *Variable issues*, *Loops*; playbook zo snímky 04:20 |
 | [07 · Súbory a šablóny](/devops-notes/ansible/sablony/) | deň 2 — záznam 01:33–01:42 (`file state=touch`), 01:50–01:55 (šablóny), 02:40 (otázka k CPU), 04:15–04:32 (`Pictures`, `get_url`, `cpu.txt`, planéty, `loop_control`), 04:41–05:32 (PHP 8.6, `apt_repository`, `deb822_repository`); slajd *Templates*; zadanie *Creating your first playbook* (body 3–7) |
 | [08 · Ansible Vault](/devops-notes/ansible/vault/) | deň 2 — záznam 05:45–06:15 (sudoers, `-K`, heslo v inventári, `ansible-vault`, `-e @`, `--ask-vault-pass`, `vault_password_file`, bezpečnosť súboru s heslom, `encrypt_string`, vault ID), 06:40–07:03 (zamknutý `sudo`, chyba s `=`, `vars_files`, priorita `-e`, otázka k `-K`); zadanie *Storing passwords*; `ansible.cfg` a `.vault_pass` zo snímky 06:03 |
+| [09 · Roly](/devops-notes/ansible/roly/) | deň 3 — záznam 00:03–00:35 (čo je rola, Galaxy, `ansible-galaxy init`, `tasks`, `templates`, `files`, `handlers`, `defaults` vs. `vars`, `meta`, `tests`, otázky), 01:06–01:22 (spoločné riešenie common/office, `administrative.yml`), 04:42–04:44 (manažéri); slajdy *Role*, *Creating new role*, *Directory structure*, *Role Structure*, *Using role in playbook*; zadanie *Creating playbooks with roles* (body 1–4) |
+| [10 · Docker, register a when](/devops-notes/ansible/docker/) | deň 3 — záznam 01:22–01:26 (zadanie dev), 02:43–02:53 a 04:09–04:42 (spoločné riešenie: `file`, `get_url`, `deb822_repository`, fakty, `register`, `debug`, `when`, `python3-debian`, `group`, `user`); zadanie body 5–7; rola zo snímok 04:24 a 04:39 |
+| [11 · Štruktúra projektu](/devops-notes/ansible/struktura-projektu/) | deň 3 — záznam 04:44–05:00 (best practices, dynamický inventár, *Sample setup*, refaktoring, `group_vars`, `host_vars`), 05:38–05:48 (priorita premenných); slajd *Best Practices* s odkazmi; zadanie *Best practices* |
+| [12 · LAMP](/devops-notes/ansible/lamp/) | deň 3 — záznam 05:52–05:58 (zadanie, handlery, `notify`), 06:35–06:50 (spoločné riešenie, `service`, `block`, kedy handler beží, overenie v prehliadači); slajdy *Blocks*, *Handlers*; zadanie *Installing LAMP*; rola zo snímky 06:44 |
 
 ## Opravy
 
@@ -63,3 +70,10 @@ Pri písaní poznámok neboli k dispozícii stroje v AWS. Odskúšané je lokál
 - **`ansible_facts` „vrátili“** — slovník `ansible_facts` existuje od Ansible 2.5. Zastarané je automatické vkladanie faktov aj ako samostatných premenných `ansible_*` (`INJECT_FACTS_AS_VARS`). Podľa varovania ich ansible-core 2.24 už nebude vkladať.
 - **Gathering Facts a premenné z inventára** — zaznelo, že zber faktov sprístupní aj premenné z inventára. Tie sú k dispozícii vždy, aj s `gather_facts: no`. Zber faktov pridáva iba `ansible_facts`.
 - **Zdieľaný dokument, bod 3 *Storing passwords*** — `ansible_become_pass=’{{ ubuntu_become_pass }}’` má typografické apostrofy (’), ktoré Ansible nepozná. Treba rovné úvodzovky: `ansible_become_pass="{{ ubuntu_pass }}"` (na kurze sa premenná volala `ubuntu_pass`).
+
+**Deň 3**
+
+- **`loop` pri bloku** — lektor povedal, že nad blokom „fungujú aj loopy“. Nefungujú — Ansible hlási *'loop' is not a valid attribute for a Block*. Bloku sa dá dať `become`, `tags`, `when`, `vars`, cyklus iba jednotlivým úlohám.
+- **„Python 3 nie je nainštalovaný“** — chyba `deb822_repository` hovorila o knižnici `python3-debian` (*Python 3 debian is not installed*), nie o Pythone. Python 3.14 na Ubuntu bol, čo lektor po chvíli tiež zistil. Riešenie je balík `python3-debian` (alebo `install_python_debian: yes`).
+- **Používateľ do skupiny docker** — pri module `user` sa doplnkové skupiny zadávajú cez `groups` (množné číslo) s `append: yes`. `group` nastavuje primárnu skupinu.
+- **Slajd *Blocks*** — `apt` so `state: installed`. Modul `apt` takú hodnotu nemá (`present`, `latest`, `absent`…).

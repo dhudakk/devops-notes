@@ -1,0 +1,262 @@
+---
+title: LAMP a nasadenie
+description: Rola lamp — Apache, PHP 8.5, MariaDB na Ubuntu, štart služieb cez handlery a modul service, nasadenie index.html a index.php do /var/www/html, blok (block) so spoločným become a tagmi a kedy sa handlery spustia.
+kind: chapter
+day: 3
+sidebar:
+  order: 12
+  label: 12 · LAMP
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **LAMP** = **L**inux + **A**pache + **M**ySQL/MariaDB + **P**HP (Perl, Python). Na Ubuntu balíky `apache2`, `php8.5`, `php8.5-mysql`, `mariadb-server`, `mariadb-client`.
+- Služby štartuje modul **`service`** (`name`, `state: started | restarted | stopped | reloaded`, `enabled`). Na kurze ako **handlery** notifikované inštaláciou.
+- Handler beží **na konci playu, raz** a **iba po `changed`**. Ak má služba bežať vždy, daj samostatnú úlohu so `state: started`.
+- Aplikácia = statické súbory z `files/` roly skopírované cez **`copy`** do **`/var/www/html/`** — `http://<IP>/` a `http://<IP>/index.php`.
+- **`block`** zoskupí úlohy a dá im spoločné `become`, `tags`, `when`, `vars`. Kľúčové slová píš nad `block:`.
+</KeyPoints>
+
+## Zadanie
+
+Z dokumentu kurzu (*Installing LAMP*): priprav na spravovanom hoste LAMP — `apache2`, PHP 8.5, `php8.5-mysql`, `mariadb-server`, `mariadb-client`. Verziu PHP over ručne `php --version`. Potom nasaď jednoduchú „aplikáciu“ — `index.html` a `index.php` — a over ich v prehliadači:
+
+```html title="index.html"
+<h1>Hello world!</h1>
+```
+
+```php title="index.php"
+<?php
+phpinfo();
+?>
+```
+
+Koreňový priečinok webového servera Apache je `/var/www/html`. `index.html` sa zobrazí na `http://<IP>/`, `index.php` na `http://<IP>/index.php` (tabuľka s konfiguráciou PHP). Port 80 je v security group otvorený od 1. dňa.
+
+Služby majú po inštalácii bežať — Ubuntu ich síce spustí sám, ale playbook to má zabezpečiť sám.
+
+## Rola `lamp`
+
+Lektor skopíroval projekt do `006-lamp`, zmazal staré roly a playbooky a vytvoril novú rolu:
+
+```bash
+cd roles && ansible-galaxy init lamp
+```
+
+```yaml title="lamp_install.yml"
+---
+- name: Install LAMP
+  hosts:
+    - ubuntu
+  vars_files:
+    - vars/secrets.yml
+  roles:
+    - lamp
+```
+
+### Úlohy
+
+```yaml title="roles/lamp/tasks/main.yml"
+---
+- name: Sudo block
+  become: yes
+  tags:
+    - lamp
+  block:
+    - name: Install LAMP
+      ansible.builtin.apt:
+        name:
+          - apache2
+          - php8.5
+          - php8.5-mysql
+          - mariadb-server
+          - mariadb-client
+        state: present
+        update_cache: yes
+        cache_valid_time: 3600
+      notify:
+        - start apache2
+        - start mariadb
+
+    - name: Deploy index.html
+      ansible.builtin.copy:
+        src: index.html                  # roles/lamp/files/index.html
+        dest: /var/www/html/index.html
+
+    - name: Deploy index.php
+      ansible.builtin.copy:
+        src: index.php                   # roles/lamp/files/index.php
+        dest: /var/www/html/index.php
+```
+
+`index.html` a `index.php` sú obyčajné statické súbory v `roles/lamp/files/` — ako keby si aplikáciu stiahol z Gitu a nasadzoval ju. Predpokladáme, že `/var/www/html` po inštalácii Apache existuje.
+
+Na Ubuntu 26.04 je PHP 8.5 v repozitári distribúcie. Balíky fungujú s verziou (`php8.5`, `php8.5-mysql`) aj bez nej (`php`, `php-mysql` — predvolená verzia distribúcie). Na kurze niekomu inštalácia padla iba kvôli medzere navyše v názve balíka.
+
+### Handlery
+
+```yaml title="roles/lamp/handlers/main.yml"
+---
+- name: start apache2
+  become: yes
+  ansible.builtin.service:
+    name: apache2
+    state: started
+
+- name: start mariadb
+  become: yes
+  ansible.builtin.service:
+    name: mariadb
+    state: started
+```
+
+- Meno v `notify` musí **presne** sedieť s `name` handlera — handler bez mena sa zavolať nedá.
+- V playbooku sú handlery v sekcii `handlers:` vedľa `tasks:` ([kapitola 5](/devops-notes/ansible/playbook/#handlery)), v roli v súbore `handlers/main.yml`.
+- `state` modulu `service`: `started` a `stopped` sú idempotentné (robia niečo, iba ak treba), `restarted` reštartuje vždy, `reloaded` načíta konfiguráciu. `enabled: yes` zapne štart pri bootovaní.
+- Služba MariaDB sa volá `mariadb` (na Ubuntu existuje aj alias `mysql`).
+
+### Kedy handler (ne)beží
+
+Vo výstupe prvého behu (skrátene):
+
+```text
+TASK [lamp : Install LAMP] ****************************************
+changed: [ubuntu]
+TASK [lamp : Deploy index.html] ***********************************
+changed: [ubuntu]
+TASK [lamp : Deploy index.php] ************************************
+changed: [ubuntu]
+RUNNING HANDLER [lamp : start apache2] ****************************
+ok: [ubuntu]
+RUNNING HANDLER [lamp : start mariadb] ****************************
+ok: [ubuntu]
+```
+
+- Handlery bežia **až na konci**, po nasadení súborov.
+- Na ten istý handler sa môže odkazovať viac úloh (napr. desať zmien konfigurácie Apache). Spustí sa aj tak **raz** — preto sú handlery na reštarty.
+- Pri druhom behu je inštalácia `ok` → handlery sa **nespustia**. Ak potrebuješ, aby služba bežala vždy (napr. ju niekto medzitým zastavil), nestačí handler — daj samostatnú úlohu `service` so `state: started` (a `enabled: yes`).
+
+Na otázku z kurzu, prečo nenotifikovať reštart Apache aj pri nasadení `index.html`: statický súbor Apache iba zobrazí, reštart netreba. Reštart patrí k zmene **konfigurácie** servera. Pri serveri, ktorý by reštart po nasadení potreboval, by notifikácia patrila k úlohe nasadenia.
+
+## Blok
+
+**`block`** je skupina úloh (zo slajdov: *logical grouping of tasks, in play error handling, easier to define conditions*). Čo napíšeš k bloku, platí pre všetky úlohy v ňom:
+
+```yaml
+- name: Sudo block
+  become: yes          # všetky úlohy v bloku ako root
+  tags:
+    - lamp             # --tags lamp spustí celý blok
+  when: ansible_facts.distribution == "Ubuntu"
+  block:
+    - name: Install LAMP
+      ansible.builtin.apt:
+        name: apache2
+    - name: Deploy index.html
+      ansible.builtin.copy:
+        src: index.html
+        dest: /var/www/html/index.html
+```
+
+- Kľúčové slová (`become`, `tags`, `when`, `vars`) píš **nad** `block:` — pri desiatich úlohách v bloku by si ich na konci prehliadol.
+- `loop` pri bloku **nefunguje** (*'loop' is not a valid attribute for a Block*). Cyklus daj na jednotlivé úlohy.
+- Blok slúži aj na spracovanie chýb (`rescue`, `always`) — o tom na ďalší deň.
+
+Zo slajdov:
+
+```yaml
+tasks:
+  - name: Install Apache
+    block:
+      - ansible.builtin.apt:
+          name: apache2
+          state: present
+      - ansible.builtin.service:
+          name: apache2
+          state: started
+          enabled: True
+```
+
+(Na slajde je `state: installed`. Modul `apt` takú hodnotu nemá — správne `present`.)
+
+## Iné distribúcie
+
+Poznámky z dokumentu kurzu na ďalší deň, keď bude rola fungovať aj inde:
+
+- **Debian** (riadiaci uzol) — spravuje sám seba cez `ansible_connection: local`. PHP 8.5 na Debian 13 treba z cudzieho repozitára.
+- **RHEL** — balíky sa volajú inak: `apache2` → **`httpd`**, `php-mysql` → **`php-mysqlnd`**, PHP 8.5 tiež z cudzieho repozitára.
+
+## Otestuj sa
+
+<Question q="Prečo nestačí spoliehať sa na handler, ak má Apache bežať vždy po spustení playbooku?">
+Handler sa spustí iba vtedy, keď notifikujúca úloha hlási `changed`. Pri ďalšom behu je inštalácia `ok` a handler sa nespustí — zastavenú službu by nik nenaštartoval. Treba samostatnú úlohu `service` so `state: started`.
+</Question>
+
+<Question q="Tri úlohy notifikujú handler „restart apache2“. Koľkokrát a kedy sa spustí?">
+Raz, na konci playu (ak aspoň jedna z nich hlásila `changed`).
+</Question>
+
+<Question q="Kam treba nasadiť `index.html`, aby ho Apache na Ubuntu zobrazil na `http://IP/`?">
+Do `/var/www/html/index.html` — koreňový priečinok predvoleného webu Apache.
+</Question>
+
+<Question q="Na čo je `block` a ktoré kľúčové slová preň fungujú?">
+Zoskupí úlohy a dá im spoločné nastavenia: `become`, `tags`, `when`, `vars` (a spracovanie chýb `rescue`/`always`). `loop` pri bloku nefunguje.
+</Question>
+
+<Question q="Ako sa volajú balíky Apache a PHP–MySQL na RHEL?">
+`httpd` a `php-mysqlnd` (na Ubuntu `apache2` a `php-mysql` / `php8.5-mysql`).
+</Question>
+
+## Cvičenia
+
+### 12.1 · Rola lamp
+
+Vytvor rolu `lamp` a playbook `lamp_install.yml`, ktoré nainštalujú LAMP na Ubuntu, nasadia `index.html` a `index.php` a cez handlery naštartujú Apache a MariaDB. Over v prehliadači a `php --version`.
+
+<p class="practises">Precvičíš: rola, `notify`, handlery, `service`, `copy` z `files/`, `block`.</p>
+
+<Solution>
+
+Súbory z časti [Rola lamp](#rola-lamp) a:
+
+```bash
+ansible-playbook lamp_install.yml
+ansible ubuntu -a "php --version"         # PHP 8.5.x
+curl http://<IP_UBUNTU>/                  # <h1>Hello world!</h1>
+curl -s http://<IP_UBUNTU>/index.php | grep -o '<title>.*</title>'   # PHP … phpinfo()
+ansible-playbook lamp_install.yml          # druhý beh: handlery sa nespustia
+```
+
+</Solution>
+
+### 12.2 · Služba beží vždy
+
+Zastav Apache ručne (`ansible ubuntu -m service -a "name=apache2 state=stopped" -b`) a spusti playbook. Beží potom Apache? Uprav rolu tak, aby áno.
+
+<p class="practises">Precvičíš: handler vs. úloha, idempotentný `state: started`.</p>
+
+<Solution>
+
+Po zastavení a spustení playbooku Apache **nebeží** — inštalácia je `ok`, handler sa nespustí. Oprava — úloha na koniec `tasks/main.yml`:
+
+```yaml
+- name: Ensure services are running
+  become: yes
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: started
+    enabled: yes
+  loop:
+    - apache2
+    - mariadb
+  tags:
+    - lamp
+```
+
+`started` je idempotentné — keď služba beží, úloha hlási `ok`.
+
+</Solution>

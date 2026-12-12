@@ -1,0 +1,262 @@
+---
+title: LAMP and Deployment
+description: A lamp role — Apache, PHP 8.5, and MariaDB on Ubuntu, starting services via handlers and the service module, deploying index.html and index.php to /var/www/html, a block with shared become and tags, and when handlers run.
+kind: chapter
+day: 3
+sidebar:
+  order: 12
+  label: 12 · LAMP
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- **LAMP** = **L**inux + **A**pache + **M**ySQL/MariaDB + **P**HP (Perl, Python). On Ubuntu the packages `apache2`, `php8.5`, `php8.5-mysql`, `mariadb-server`, `mariadb-client`.
+- Services are started by the **`service`** module (`name`, `state: started | restarted | stopped | reloaded`, `enabled`). On the course as **handlers** notified by the installation.
+- A handler runs **at the end of the play, once**, and **only after `changed`**. If a service must always run, add a separate task with `state: started`.
+- The application = static files from the role's `files/` copied with **`copy`** to **`/var/www/html/`** — `http://<IP>/` and `http://<IP>/index.php`.
+- **`block`** groups tasks and gives them shared `become`, `tags`, `when`, `vars`. Write the keywords above `block:`.
+</KeyPoints>
+
+## The assignment
+
+From the course document (*Installing LAMP*): set up LAMP on the managed host — `apache2`, PHP 8.5, `php8.5-mysql`, `mariadb-server`, `mariadb-client`. Check the PHP version by hand with `php --version`. Then deploy a simple "application" — `index.html` and `index.php` — and check both in a browser:
+
+```html title="index.html"
+<h1>Hello world!</h1>
+```
+
+```php title="index.php"
+<?php
+phpinfo();
+?>
+```
+
+Apache's document root is `/var/www/html`. `index.html` shows at `http://<IP>/`, `index.php` at `http://<IP>/index.php` (a table with the PHP configuration). Port 80 has been open in the security group since day 1.
+
+The services should run after installation — Ubuntu starts them itself, but the playbook should make sure of it on its own.
+
+## The `lamp` role
+
+The lecturer copied the project to `006-lamp`, deleted the old roles and playbooks, and created a new role:
+
+```bash
+cd roles && ansible-galaxy init lamp
+```
+
+```yaml title="lamp_install.yml"
+---
+- name: Install LAMP
+  hosts:
+    - ubuntu
+  vars_files:
+    - vars/secrets.yml
+  roles:
+    - lamp
+```
+
+### Tasks
+
+```yaml title="roles/lamp/tasks/main.yml"
+---
+- name: Sudo block
+  become: yes
+  tags:
+    - lamp
+  block:
+    - name: Install LAMP
+      ansible.builtin.apt:
+        name:
+          - apache2
+          - php8.5
+          - php8.5-mysql
+          - mariadb-server
+          - mariadb-client
+        state: present
+        update_cache: yes
+        cache_valid_time: 3600
+      notify:
+        - start apache2
+        - start mariadb
+
+    - name: Deploy index.html
+      ansible.builtin.copy:
+        src: index.html                  # roles/lamp/files/index.html
+        dest: /var/www/html/index.html
+
+    - name: Deploy index.php
+      ansible.builtin.copy:
+        src: index.php                   # roles/lamp/files/index.php
+        dest: /var/www/html/index.php
+```
+
+`index.html` and `index.php` are ordinary static files in `roles/lamp/files/` — as if you'd pulled an application from Git and were deploying it. We assume `/var/www/html` exists after Apache is installed.
+
+On Ubuntu 26.04, PHP 8.5 is in the distribution repository. The packages work with the version (`php8.5`, `php8.5-mysql`) and without it (`php`, `php-mysql` — the distribution's default version). On the course one installation failed only because of an extra space in a package name.
+
+### Handlers
+
+```yaml title="roles/lamp/handlers/main.yml"
+---
+- name: start apache2
+  become: yes
+  ansible.builtin.service:
+    name: apache2
+    state: started
+
+- name: start mariadb
+  become: yes
+  ansible.builtin.service:
+    name: mariadb
+    state: started
+```
+
+- The name in `notify` must match the handler's `name` **exactly** — a handler without a name can't be called.
+- In a playbook, handlers are in a `handlers:` section next to `tasks:` ([chapter 5](/devops-notes/en/ansible/playbook/#handlers)); in a role, in the file `handlers/main.yml`.
+- The `service` module's `state`: `started` and `stopped` are idempotent (they act only if needed), `restarted` always restarts, `reloaded` reloads the configuration. `enabled: yes` starts the service at boot.
+- The MariaDB service is called `mariadb` (on Ubuntu there's also a `mysql` alias).
+
+### When a handler does (not) run
+
+The output of the first run (shortened):
+
+```text
+TASK [lamp : Install LAMP] ****************************************
+changed: [ubuntu]
+TASK [lamp : Deploy index.html] ***********************************
+changed: [ubuntu]
+TASK [lamp : Deploy index.php] ************************************
+changed: [ubuntu]
+RUNNING HANDLER [lamp : start apache2] ****************************
+ok: [ubuntu]
+RUNNING HANDLER [lamp : start mariadb] ****************************
+ok: [ubuntu]
+```
+
+- Handlers run **only at the end**, after the files are deployed.
+- Several tasks can refer to the same handler (e.g. ten Apache configuration changes). It still runs **once** — that's why handlers are used for restarts.
+- On the second run the installation is `ok` → the handlers **don't run**. If you need the service always running (e.g. someone stopped it in the meantime), a handler isn't enough — add a separate `service` task with `state: started` (and `enabled: yes`).
+
+To the question on the course of why not notify an Apache restart when deploying `index.html` too: Apache just serves a static file, no restart needed. A restart belongs to a change of the server's **configuration**. For a server that does need a restart after deployment, the notification would belong to the deploy task.
+
+## Block
+
+A **`block`** is a group of tasks (from the slides: *logical grouping of tasks, in play error handling, easier to define conditions*). What you write on the block applies to all the tasks in it:
+
+```yaml
+- name: Sudo block
+  become: yes          # all tasks in the block as root
+  tags:
+    - lamp             # --tags lamp runs the whole block
+  when: ansible_facts.distribution == "Ubuntu"
+  block:
+    - name: Install LAMP
+      ansible.builtin.apt:
+        name: apache2
+    - name: Deploy index.html
+      ansible.builtin.copy:
+        src: index.html
+        dest: /var/www/html/index.html
+```
+
+- Write the keywords (`become`, `tags`, `when`, `vars`) **above** `block:` — with ten tasks in the block you'd miss them at the end.
+- `loop` **doesn't work** on a block (*'loop' is not a valid attribute for a Block*). Put the loop on individual tasks.
+- A block is also for error handling (`rescue`, `always`) — that's for another day.
+
+From the slides:
+
+```yaml
+tasks:
+  - name: Install Apache
+    block:
+      - ansible.builtin.apt:
+          name: apache2
+          state: present
+      - ansible.builtin.service:
+          name: apache2
+          state: started
+          enabled: True
+```
+
+(The slide has `state: installed`. The `apt` module has no such value — the correct one is `present`.)
+
+## Other distributions
+
+Notes from the course document for the next day, when the role should work elsewhere too:
+
+- **Debian** (the control node) — manages itself via `ansible_connection: local`. PHP 8.5 on Debian 13 needs a third-party repository.
+- **RHEL** — the packages are named differently: `apache2` → **`httpd`**, `php-mysql` → **`php-mysqlnd`**; PHP 8.5 also from a third-party repository.
+
+## Test yourself
+
+<Question q="Why isn't relying on a handler enough if Apache must always be running after the playbook runs?">
+A handler runs only when the notifying task reports `changed`. On the next run the installation is `ok` and the handler doesn't run — nobody would start a stopped service. You need a separate `service` task with `state: started`.
+</Question>
+
+<Question q="Three tasks notify the handler “restart apache2”. How many times and when does it run?">
+Once, at the end of the play (if at least one of them reported `changed`).
+</Question>
+
+<Question q="Where must `index.html` go for Apache on Ubuntu to show it at `http://IP/`?">
+To `/var/www/html/index.html` — the document root of Apache's default site.
+</Question>
+
+<Question q="What is a `block` for and which keywords work on it?">
+It groups tasks and gives them shared settings: `become`, `tags`, `when`, `vars` (and error handling with `rescue`/`always`). `loop` doesn't work on a block.
+</Question>
+
+<Question q="What are the Apache and PHP–MySQL packages called on RHEL?">
+`httpd` and `php-mysqlnd` (on Ubuntu `apache2` and `php-mysql` / `php8.5-mysql`).
+</Question>
+
+## Exercises
+
+### 12.1 · The lamp role
+
+Create a `lamp` role and a `lamp_install.yml` playbook that install LAMP on Ubuntu, deploy `index.html` and `index.php`, and start Apache and MariaDB via handlers. Check in a browser and with `php --version`.
+
+<p class="practises">Practises: role, `notify`, handlers, `service`, `copy` from `files/`, `block`.</p>
+
+<Solution>
+
+The files from [The lamp role](#the-lamp-role), and:
+
+```bash
+ansible-playbook lamp_install.yml
+ansible ubuntu -a "php --version"         # PHP 8.5.x
+curl http://<IP_UBUNTU>/                  # <h1>Hello world!</h1>
+curl -s http://<IP_UBUNTU>/index.php | grep -o '<title>.*</title>'   # PHP … phpinfo()
+ansible-playbook lamp_install.yml          # second run: the handlers don't run
+```
+
+</Solution>
+
+### 12.2 · The service always runs
+
+Stop Apache by hand (`ansible ubuntu -m service -a "name=apache2 state=stopped" -b`) and run the playbook. Is Apache running afterwards? Change the role so that it is.
+
+<p class="practises">Practises: handler vs. task, idempotent `state: started`.</p>
+
+<Solution>
+
+After stopping it and running the playbook, Apache is **not running** — the installation is `ok`, the handler doesn't run. The fix — a task at the end of `tasks/main.yml`:
+
+```yaml
+- name: Ensure services are running
+  become: yes
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: started
+    enabled: yes
+  loop:
+    - apache2
+    - mariadb
+  tags:
+    - lamp
+```
+
+`started` is idempotent — when the service is running, the task reports `ok`.
+
+</Solution>

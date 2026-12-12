@@ -1,0 +1,295 @@
+---
+title: Štruktúra projektu a premenné
+description: Best practices pre playbooky a inventáre, odporúčaná adresárová štruktúra projektu (playbooky v koreni, roles/, group_vars/, host_vars/), dynamický inventár, alternatívna štruktúra pre prostredia a úplné poradie priority premenných.
+kind: chapter
+day: 3
+sidebar:
+  order: 11
+  label: 11 · Štruktúra projektu
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Best practices pre playbooky: **prázdne riadky** medzi úlohami, **`name`** pre každú úlohu, **`state`** vždy explicitne, **komentáre**, kde treba vysvetliť.
+- V **koreni projektu** sú iba **playbooky** (`*.yml`), inventáre a `ansible.cfg`. Roly v **`roles/`** — tam ich Ansible hľadá sám.
+- Premenné z inventára sa presúvajú do **`group_vars/<skupina>.yml`** a **`host_vars/<host>.yml`** — názov súboru = meno skupiny alebo hosta, obsah je **YAML** (`kľúč: hodnota`, nie `=`).
+- Vlastné priečinky (napr. `vars/secrets.yml`) Ansible sám nečíta — cestu treba uviesť (`vars_files: [vars/secrets.yml]`).
+- Priorita premenných má 22 úrovní: **najnižšia `defaults` roly**, … inventár, `group_vars`, `host_vars`, fakty, `vars` playu, `vars_files`, `vars` roly, `vars` úlohy, `register`/`set_fact` … **najvyššia `-e`**.
+</KeyPoints>
+
+## Best practices pre playbooky
+
+Z [dokumentácie ↗](https://docs.ansible.com/ansible/latest/tips_tricks/ansible_tips_tricks.html) (zadanie *Best practices*):
+
+- **Prázdne riadky** medzi úlohami — playbook je čitateľnejší.
+- **Pomenuj** každú úlohu, play aj blok ([kapitola 5](/devops-notes/ansible/playbook/#názvy-úloh)).
+- **Vždy uveď `state`**, aj keď je predvolený — čitateľ hneď vidí, či sa inštaluje, maže alebo vytvára.
+- **Komentáre** (`#`) tam, kde niečo nie je zrejmé.
+- **Inventáre** zoskupuj podľa funkcie a prostredia — samostatný inventár pre vývoj, staging a produkciu.
+
+### Dynamický inventár
+
+V cloude často dopredu nevieš, aké IP adresy budú stroje mať — dokonca ich môže vytvárať samotný playbook. Namiesto statického súboru môže byť inventárom **skript (alebo plugin), ktorý vráti JSON** s hostami a skupinami. Ansible s nimi potom pracuje rovnako ako s INI súborom, ktorý sme písali ručne. Na kurze sa to iba spomenulo.
+
+## Adresárová štruktúra
+
+Podľa [Sample Ansible setup ↗](https://docs.ansible.com/ansible/latest/tips_tricks/sample_setup.html):
+
+```text
+production                # inventár pre produkciu
+staging                   # inventár pre staging
+ansible.cfg
+
+group_vars/
+   all.yml                # premenné pre všetky hosty
+   webservers.yml         # premenné pre skupinu webservers
+host_vars/
+   ubuntu.yml             # premenné pre host ubuntu
+
+site.yml                  # hlavný playbook
+webservers.yml            # playbook pre webové servery
+dbservers.yml             # playbook pre databázové servery
+
+roles/
+    common/               # rola common
+        tasks/main.yml
+        handlers/main.yml
+        templates/
+        files/
+        vars/main.yml
+        defaults/main.yml
+        meta/main.yml
+    webtier/              # ďalšie roly
+
+library/                  # vlastné moduly (voliteľné)
+filter_plugins/           # vlastné filtre (voliteľné)
+```
+
+Pravidlá, ktoré z toho vyplývajú:
+
+- **YAML súbory v koreni = playbooky.** Žiadne iné `.yml` tam nepatria.
+- Súbory bez prípony v koreni sú **inventáre** (`hosts`, `production`, `staging`).
+- **`roles/`** je štandardný priečinok — `roles: [common]` v playbooku nájde `roles/common/` bez ďalšieho nastavenia.
+- **`group_vars/`** a **`host_vars/`** Ansible načíta automaticky (vedľa inventára aj vedľa playbooku).
+- Ostatné priečinky sú na tebe — cestu k nim musíš uviesť.
+
+### Alternatíva pre prostredia
+
+Ak prostredia potrebujú **rôzne** `group_vars` a `host_vars`, každé dostane vlastný priečinok:
+
+```text
+inventories/
+   production/
+      hosts
+      group_vars/
+         all.yml
+      host_vars/
+         ubuntu.yml
+   staging/
+      hosts
+      group_vars/
+      host_vars/
+roles/
+site.yml
+```
+
+```bash
+ansible-playbook -i inventories/staging/hosts site.yml
+```
+
+Na kurze sme použili jednoduchšiu štruktúru (jeden inventár).
+
+## Refaktoring projektu z kurzu
+
+Lektor skopíroval priečinok `004-roles` do `005-best-practices` a upratal ho:
+
+```bash
+mkdir roles
+mv common dev office roles/
+mv cpu.txt.j2 planet.txt.j2 roles/common/templates/
+rm main.yml template.j2 text.txt readme.md         # zvyšky z predchádzajúcich dní
+mkdir vars && mv secrets.yml vars/
+mkdir group_vars host_vars
+```
+
+Výsledok:
+
+```text
+005-best-practices/
+├── ansible.cfg
+├── hosts
+├── .vault_pass           (v praxi nie v projekte)
+├── administrative.yml
+├── development.yml
+├── managers.yml
+├── group_vars/
+│   └── all.yml
+├── host_vars/
+│   ├── debian.yml
+│   ├── redhat.yml
+│   └── ubuntu.yml
+├── roles/
+│   ├── common/
+│   ├── dev/
+│   └── office/
+└── vars/
+    └── secrets.yml
+```
+
+Priečinok `vars/` si lektor vymyslel sám. Ansible doň nepozerá, preto sa v playbookoch mení cesta:
+
+```yaml
+  vars_files:
+    - vars/secrets.yml
+```
+
+### `group_vars` a `host_vars`
+
+Všetko zo sekcie `[all:vars]` v inventári ide do `group_vars/all.yml`. Premenné hostov z riadkov inventára do `host_vars/<meno_hosta>.yml`. Pozor — je to **YAML**, takže `=` sa mení na `: ` a každá premenná je na samostatnom riadku:
+
+```ini title="hosts (pred)"
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu  ansible_become_pass="{{ ubuntu_pass }}"
+
+[all:vars]
+ansible_ssh_private_key_file=/home/admin/.ssh/kluc.pem
+```
+
+```yaml title="host_vars/ubuntu.yml"
+ansible_host: <IP_UBUNTU>
+ansible_user: ubuntu
+ansible_become_pass: "{{ ubuntu_pass }}"
+```
+
+```yaml title="group_vars/all.yml"
+ansible_ssh_private_key_file: /home/admin/.ssh/kluc.pem
+```
+
+```ini title="hosts (po)"
+debian
+ubuntu
+redhat
+
+[administrative_machines]
+ubuntu
+
+[development_machines]
+ubuntu
+```
+
+Inventár sa zúžil na zoznam hostov a skupín. Súbory v `host_vars/` sa volajú presne ako hosty v inventári, v `group_vars/` ako skupiny — podľa mena ich Ansible priradí. Po refaktoringu musí `ansible-playbook development.yml` bežať ako predtým.
+
+## Priorita premenných
+
+Premenné už vieme dávať na veľa miest: inventár, `group_vars`, `host_vars`, `vars` a `vars_files` playu, `defaults` a `vars` roly, `vars` úlohy, `register`, `-e`. Keď má premenná rovnaké meno na viacerých miestach, rozhoduje [poradie z dokumentácie ↗](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#understanding-variable-precedence) — **od najnižšej po najvyššiu**:
+
+1. parametre príkazového riadku (napr. `-u my_user`) — nie sú to premenné,
+2. **`defaults` roly** — najnižšie, aby ich používateľ roly vždy mohol prepísať,
+3. premenné skupín v inventári (`[skupina:vars]`),
+4. inventár `group_vars/all`,
+5. playbook `group_vars/all`,
+6. inventár `group_vars/*`,
+7. playbook `group_vars/*`,
+8. premenné hosta v inventári (riadok hosta),
+9. inventár `host_vars/*`,
+10. playbook `host_vars/*`,
+11. **fakty hosta** (a uložené `set_fact`),
+12. **`vars` playu**,
+13. `vars_prompt` playu,
+14. **`vars_files`** playu,
+15. **`vars` roly** (`roles/x/vars/main.yml`),
+16. `vars` bloku (iba pre úlohy v bloku),
+17. **`vars` úlohy**,
+18. `include_vars`,
+19. **`set_fact` a zaregistrované premenné** (`register`),
+20. parametre roly (a `include_role`),
+21. parametre `include`,
+22. **extra premenné `-e`** — vyhrajú vždy.
+
+Čo z toho vyplýva:
+
+- Všeobecné (`all`) má nižšiu prioritu než konkrétna skupina, skupina nižšiu než host.
+- Fakty prepíšu inventár — keď by si premennú v inventári nazval ako fakt, platí fakt.
+- `vars` roly sú vysoko — preto ich playbook cez `vars` neprepíše ([kapitola 9](/devops-notes/ansible/roly/#defaults-vs-vars)). Ide to cez blok, úlohu, `set_fact` alebo `-e`.
+- `-e` prepíše čokoľvek. Na dennej báze to nerob.
+
+Pár položiek, ktoré na kurze iba zazneli:
+
+- **`vars_prompt`** — Ansible sa pri spustení opýta na hodnotu. Hodí sa pre „inštalačky“ pre používateľa (projekt z GitHubu sa spýta na IP a pod.), pre automatizáciu menej.
+- **`include_vars`** — modul, ktorý počas behu dotiahne premenné zo súboru, napr. iba ak je host Ubuntu.
+- **`set_fact`** — modul, ktorý počas behu vytvorí novú premennú, napr. poskladanú z predchádzajúcich.
+
+Rada lektora: pred každou premennou sa zamysli, na čo slúži a kto ju má meniť — podľa toho vyber miesto.
+
+## Otestuj sa
+
+<Question q="Čo patrí do koreňa projektu podľa odporúčanej štruktúry?">
+Playbooky (`*.yml`), inventáre a `ansible.cfg`. Roly do `roles/`, premenné do `group_vars/` a `host_vars/`.
+</Question>
+
+<Question q="Ako sa musí volať súbor s premennými pre host `ubuntu` a pre skupinu `webservers`?">
+`host_vars/ubuntu.yml` a `group_vars/webservers.yml` — podľa mien v inventári.
+</Question>
+
+<Question q="Čo sa zmení pri presune `ansible_user=ubuntu` z inventára do `host_vars/ubuntu.yml`?">
+Zápis — je to YAML: `ansible_user: ubuntu`, každá premenná na samostatnom riadku.
+</Question>
+
+<Question q="Prečo po presunutí `secrets.yml` do `vars/` prestane playbook fungovať a ako to opravíš?">
+`vars/` nie je štandardný priečinok — Ansible doň sám nepozerá. V playbooku treba zmeniť `vars_files` na `vars/secrets.yml`.
+</Question>
+
+<Question q="Ktorý zdroj premenných má najnižšiu a ktorý najvyššiu prioritu?">
+Najnižšiu `defaults` roly, najvyššiu extra premenné `-e`.
+</Question>
+
+<Question q="Prepíše premenná vo `vars` playu premennú z `roles/x/vars/main.yml`?">
+Nie — `vars` roly sú v poradí vyššie ako `vars` playu (aj `vars_files`). Prepíše ich `vars` úlohy, `set_fact` alebo `-e`.
+</Question>
+
+<Question q="Na čo je dynamický inventár?">
+Keď hosty nie sú známe dopredu (cloud). Skript alebo plugin vráti JSON s hostami a skupinami namiesto statického súboru.
+</Question>
+
+## Cvičenia
+
+### 11.1 · Refaktoring
+
+Uprac projekt podľa odporúčanej štruktúry: roly do `roles/`, `secrets.yml` do `vars/`, premenné z inventára do `group_vars/all.yml` a `host_vars/*.yml`. Over, že playbooky bežia ako predtým.
+
+<p class="practises">Precvičíš: štruktúru projektu, `group_vars`, `host_vars`.</p>
+
+<Solution>
+
+Postup je v časti [Refaktoring projektu z kurzu](#refaktoring-projektu-z-kurzu). Kontrola:
+
+```bash
+ansible-inventory --graph
+ansible-inventory --host ubuntu       # premenné z host_vars aj group_vars
+ansible-playbook administrative.yml
+ansible-playbook development.yml
+```
+
+`ansible-inventory --host` ukáže, či sa premenné z nových súborov načítali. Ak tam chýbajú, skontroluj mená súborov a dvojbodky.
+
+</Solution>
+
+### 11.2 · Ktorá vyhrá?
+
+Premennú `color` nastav na `all` v `group_vars/all.yml`, na `group` v `group_vars/development_machines.yml`, na `host` v `host_vars/ubuntu.yml` a na `play` vo `vars` playbooku. Čo vypíše `debug`? Čo s `-e color=cli`?
+
+<p class="practises">Precvičíš: priorita premenných.</p>
+
+<Solution>
+
+```yaml
+- name: Show color
+  ansible.builtin.debug:
+    msg: "{{ color }}"
+```
+
+Vypíše `play` (vars playu sú nad všetkými `group_vars`/`host_vars`). S `-e color=cli` vypíše `cli`. Po zmazaní z playu `host`, potom `group`, potom `all`.
+
+</Solution>
