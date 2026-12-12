@@ -55,7 +55,7 @@ def term_groups():
 def context_general():
     return [
         {"key": "domain", "value": "DevOps and software engineering lectures, courses, and technical meetings"},
-        {"key": "topics", "value": "Python, Bash and Linux, basic networking, Git, GitLab CI/CD, Docker, Kubernetes (K8s), Helm, Terraform, Google Cloud Platform (GCP), Apache Airflow, and the software development life cycle (SDLC)"},
+        {"key": "topics", "value": "Python, Bash and Linux, basic networking, Git, GitLab CI/CD, Docker, Kubernetes (K8s), Helm, Ansible (playbooks, inventory, roles, ansible-vault, Jinja2), Terraform, Google Cloud Platform (GCP), Apache Airflow, and the software development life cycle (SDLC)"},
         {"key": "content", "value": "Live coding, terminal commands, configuration files such as Dockerfile, .gitlab-ci.yml, values.yaml and Terraform files, and cloud console walkthroughs"},
         {"key": "terminology", "value": "Write tools, commands, file names, and acronyms in their standard spelling and casing (kubectl, gcloud, Dockerfile, CI/CD, K8s, __init__), even when they are spoken inside Slovak sentences"},
         {"key": "languages", "value": "Slovak and English; speakers often mix English technical terms into Slovak sentences"},
@@ -139,6 +139,7 @@ def transcribe(api, ctx, part, out_dir):
 
 def main():
     out_dir = Path(sys.argv[1])
+    out_dir.mkdir(parents=True, exist_ok=True)
     env = read_env()
     ctx = soniox_context(env)
     print(f"context: {len(dumps(ctx).encode())} chars, {len(ctx['terms'])} terms "
