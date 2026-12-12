@@ -1,0 +1,157 @@
+---
+title: Ťahák
+description: Terraform na jednej stránke — príkazy, štruktúra projektu, provider, resource a data source, odkazy, symboly v pláne, security groupy, VM v OpenStacku a pasce.
+kind: cheatsheet
+sidebar:
+  order: 90
+---
+
+## Príkazy
+
+<div class="sheet-grid">
+
+```bash title="Workflow" wrap
+terraform version
+terraform init                  # providery + backend, bezpečné opakovať
+terraform validate              # syntax a odkazy, bez cloudu
+terraform fmt                   # preformátuje *.tf, vypíše zmenené
+terraform fmt -check            # len skontroluje (CI)
+terraform plan                  # čo sa zmení (refresh + diff)
+terraform plan -out=tfplan      # ulož plán (binárny zip, nešifrovaný)
+terraform show tfplan           # prečítaj uložený plán
+terraform apply tfplan          # vykonaj presne uložený plán
+terraform apply                 # nový plán + otázka yes
+terraform destroy               # zmaž všetko z priečinka (yes)
+terraform state list            # čo Terraform spravuje
+terraform graph                 # závislosti (DOT)
+```
+
+```bash title="Nový priečinok" wrap
+mkdir ~/01-single-instance && cd $_
+cp ../00-tenant-base/provider.tf .   # každý priečinok svoj!
+terraform init
+```
+
+```bash title="SSH na VM" wrap
+chmod 600 ~/.ssh/id_ed25519
+ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no ubuntu@<IP>
+ssh-keygen -R <IP>                   # zmaž starý odtlačok
+# po apply počkaj 30–80 s (cloud-init)
+```
+
+```text title="Vim: premenovanie" wrap
+:%s/lektor/<tvoje-meno>/g
+sed -i 's/lektor/<meno>/g' *.tf
+```
+
+</div>
+
+## Štruktúra a bloky
+
+<div class="sheet-grid">
+
+```text title="Projekt" wrap
+00-tenant-base/       spoločné: keypair, security groupy
+  provider.tf  keypair.tf  security-group.tf
+  sg-ssh.tf  sg-otcservice.tf
+01-single-instance/   VM — číta 00 cez data sources
+  provider.tf  locals.tf  instance.tf
+.terraform/           pluginy (nie do Gitu)
+.terraform.lock.hcl   verzie providerov (do Gitu)
+terraform.tfstate     lokálny state (needitovať)
+```
+
+```hcl title="provider.tf" wrap
+terraform {
+  required_version = ">= 0.14.0"
+  required_providers {
+    openstack = {
+      source  = "terraform-provider-openstack/openstack"
+      version = "~> 1.48.0"   # >= 1.48.0, < 1.49.0
+    }
+  }
+}
+
+provider "openstack" {
+  # z env: OS_AUTH_URL, OS_USERNAME, OS_PASSWORD,
+  # OS_USER_DOMAIN_NAME, OS_TENANT_ID, OS_REGION_NAME
+}
+```
+
+```hcl title="Resource, data source, odkazy" wrap
+resource "TYP" "LABEL" {        # label = meno v state
+  name = "v-konzole"
+}
+data "TYP" "MENO" {             # read-only, existujúce
+  name = "sg-student"
+}
+locals { ip_address = "<IP>" }
+
+TYP.LABEL.id                    # resource
+data.TYP.MENO.id                # data source
+local.ip_address                # locals
+```
+
+```text title="Symboly v pláne" wrap
++    create
+~    update in-place (nedeštruktívne)
+-/+  replace — zmaže a vytvorí (# forces replacement)
+-    destroy
+(known after apply)  doplní cloud
+No changes. Your infrastructure matches the configuration.
+```
+
+```hcl title="Security groupa a pravidlo" wrap
+resource "openstack_networking_secgroup_v2" "sg-student" {
+  name                 = "sg-student"
+  description          = "ALL"
+  delete_default_rules = true
+}
+
+resource "openstack_networking_secgroup_rule_v2" "allow_ssh_student" {
+  direction         = "ingress"        # egress
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 22
+  port_range_max    = 22
+  remote_ip_prefix  = "10.0.0.0/8"     # 1 IP = /32
+  security_group_id = openstack_networking_secgroup_v2.sg-student.id
+}
+# + egress 100.64.0.0/10 a 198.19.0.0/16 (služby OTC)
+```
+
+```hcl title="VM: port + inštancia" wrap
+resource "openstack_networking_port_v2" "primary_port" {
+  network_id         = local.network_id
+  security_group_ids = [data.openstack_networking_secgroup_v2.sg-student.id]
+  fixed_ip {
+    subnet_id  = local.subnet_id
+    ip_address = local.ip_address
+  }
+}
+
+resource "openstack_compute_instance_v2" "student-vm" {
+  name              = "student-vm"
+  image_name        = "Standard_Ubuntu_22.04_latest"
+  flavor_name       = "s3.medium.4"   # 1 vCPU, 4 GB
+  availability_zone = "eu-de-03"
+  key_pair          = data.openstack_compute_keypair_v2.student-keypair.name
+  network {
+    port = openstack_networking_port_v2.primary_port.id
+  }
+}
+```
+
+</div>
+
+## Pasce
+
+- **Nový priečinok = nový projekt.** Bez `provider.tf` hľadá `init` neexistujúci `hashicorp/openstack`.
+- Zapísané v súbore ≠ v cloude — kým nedáš `plan` a `apply`, nič sa nestalo.
+- **Čítaj plán**: `-/+` a `-` znamenajú zmazanie (výpadok). V neistote spusti `plan`, nič nemení.
+- `public_key` bez komentára na konci a so správnym typom (`ssh-ed25519` vs. `ssh-rsa`) — inak *failed to generate fingerprint*.
+- V odkaze celý typ aj s `_v2` — inak *Reference to undeclared resource*.
+- Data source → odkaz začína `data.`. Keypair do inštancie ide cez `.name`, security groupy cez `.id`.
+- Súbor v zlom priečinku (napr. `sg-otcservice.tf` aj v `01`) sa tiež načíta — každý `.tf` v priečinku. Tu skončí chybou *Reference to undeclared resource* (groupa v `01` nie je resource).
+- `delete_default_rules = true` zmaže aj odchádzajúci prenos — VM potom potrebuje egress pravidlá na služby cloudu.
+- Súkromný kľúč na spoločnom serveri: nový pár, `chmod 600`, nie tvoj osobný kľúč.

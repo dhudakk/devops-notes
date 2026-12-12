@@ -1,0 +1,306 @@
+---
+title: Security groupy a pravidlá
+description: Security groupa a pravidlá v OpenStacku (ingress, egress, porty, CIDR), odkaz na iný resource cez typ.label.id a implicitné závislosti, update in place vs. nahradenie v pláne, terraform validate a terraform fmt, egress na služby OTC.
+kind: chapter
+day: 1
+sidebar:
+  order: 3
+  label: 03 · Security groupy
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **Security groupa** (`openstack_networking_secgroup_v2`) je firewall pre VM. **Pravidlá** (`openstack_networking_secgroup_rule_v2`) sú samostatné resourcy a každé musí patriť nejakej groupe cez `security_group_id`.
+- Na iný resource odkážeš zápisom **`TYP.LABEL.ATRIBÚT`**, napr. `openstack_networking_secgroup_v2.sg-student.id`. Terraform z toho vie, že groupu treba vytvoriť **skôr** ako pravidlo.
+- `remote_ip_prefix` musí byť platný **CIDR** — jedna IP je `/32`.
+- V pláne rozlišuj **`~` update in-place** (nedeštruktívne) a **`-/+` replace** (zmaže a vytvorí znova → výpadok). Čítaj plán pozorne.
+- **`terraform validate`** skontroluje konfiguráciu bez cloudu. **`terraform fmt`** ju preformátuje do štandardného štýlu.
+</KeyPoints>
+
+## Security groupa
+
+Na VM sa treba dostať cez **SSH (port 22)** — na to treba firewall. V OpenStacku je to **security groupa**, na ktorú sa „namapujú“ jednotlivé **pravidlá** (*security group rules*). Na kurze má každý jednu groupu s popisom `ALL` a do nej pribúdajú pravidlá pre SSH, neskôr HTTP. Pravidlá sa dajú rozdeliť aj do viacerých group (napr. jedna pre webový server) — v lektorovom tíme má zvyčajne jedna groupa viac pravidiel.
+
+```hcl title="00-tenant-base/security-group.tf"
+resource "openstack_networking_secgroup_v2" "sg-student" {
+  name                 = "sg-student"
+  description          = "ALL"
+  delete_default_rules = true
+}
+```
+
+- `name` je povinné, `description` voliteľné.
+- **`delete_default_rules = true`** — OpenStack do novej groupy pridá predvolené pravidlá (povolený všetok odchádzajúci prenos). Tie sa zmažú, aby v groupe bolo **iba to, čo je v kóde**.
+
+V mene typu je `networking` — v OpenStacku je to sieťová služba **Neutron** (výpočtová je **Nova**; v dokumentácii sa stretneš s oboma menami).
+
+Po `plan` a `apply` je groupa v konzole, zatiaľ **bez pravidiel** a bez VM. Samotná nemá význam — pravidlá a VM prídu ďalej.
+
+## Pravidlá
+
+```hcl title="00-tenant-base/sg-ssh.tf"
+resource "openstack_networking_secgroup_rule_v2" "allow_ssh_student" {
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 22
+  port_range_max    = 22
+  remote_ip_prefix  = "10.0.0.0/8"
+  security_group_id = openstack_networking_secgroup_v2.sg-student.id
+}
+
+resource "openstack_networking_secgroup_rule_v2" "outbound_ssh_student" {
+  direction         = "egress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  remote_ip_prefix  = "10.0.0.0/8"
+  security_group_id = openstack_networking_secgroup_v2.sg-student.id
+}
+```
+
+| Argument | Význam |
+| --- | --- |
+| `direction` | **`ingress`** = prichádzajúci (inbound), **`egress`** = odchádzajúci (outbound). Povinné. |
+| `ethertype` | `IPv4` alebo `IPv6`. Povinné. |
+| `protocol` | `tcp`, `udp`, `icmp`… (dokumentácia ich vymenúva veľa) |
+| `port_range_min`, `port_range_max` | rozsah portov. **Rovnaké číslo = jeden port**, bez nich všetky porty |
+| `remote_ip_prefix` | odkiaľ (pri ingress) alebo kam (pri egress) — **CIDR** |
+| `security_group_id` | do ktorej groupy pravidlo patrí. Povinné. |
+
+Prvé pravidlo pustí SSH dnu z vnútornej siete `10.0.0.0/8`, druhé povolí odchádzajúci TCP do tej istej siete.
+
+### CIDR
+
+Na otázku, či musí byť IP s prefixom: dokumentácia hovorí *must be a valid CIDR*. Lektorov tím to kedysi dával aj bez neho, ale odporúča prefix písať vždy:
+
+| Zápis | Čo pokrýva |
+| --- | --- |
+| `10.0.0.5/32` | jednu adresu |
+| `10.0.0.0/24` | `10.0.0.0`–`10.0.0.255` (mení sa posledný oktet) |
+| `10.0.0.0/16` | mení sa posledné dva oktety |
+| `10.0.0.0/8` | celá sieť `10.x.x.x` |
+
+### Odkaz na iný resource
+
+```hcl
+security_group_id = openstack_networking_secgroup_v2.sg-student.id
+#                   └──────────── typ ────────────┘ └ label ─┘ └ atribút
+```
+
+`id` groupy pozná Terraform až po jej vytvorení — v prvom pláne bolo `(known after apply)`. Z odkazu vie, že pravidlo **závisí** od groupy, a vytvorí ich v správnom poradí (*implicitná závislosť*). Niektoré argumenty chcú `id`, iné `name` — povie to dokumentácia.
+
+Chyba z kurzu — v odkaze chýbalo `_v2`:
+
+```text
+Error: Reference to undeclared resource
+
+  on sg-ssh.tf line 8, in resource "openstack_networking_secgroup_rule_v2" "allow_ssh_student":
+   8:   security_group_id = openstack_networking_secgroup.sg-student.id
+
+A managed resource "openstack_networking_secgroup" "sg-student" has not been
+declared in the root module.
+```
+
+Label pravidla (`allow_ssh_student`, `outbound_ssh_student`) si opäť volíš sám — nech je z neho jasné, čo pravidlo robí.
+
+Po `apply`:
+
+```bash
+terraform state list
+```
+
+```text
+openstack_compute_keypair_v2.student-keypair
+openstack_networking_secgroup_rule_v2.allow_ssh_student
+openstack_networking_secgroup_rule_v2.outbound_ssh_student
+openstack_networking_secgroup_v2.sg-student
+```
+
+V konzole vidíš v groupe jedno inbound pravidlo (22) a jedno outbound.
+
+## Egress na služby OTC
+
+:::caution[Doplnené na začiatku 2. dňa]
+Na konci 1. dňa sa na nové VM nedalo pripojiť (*connection refused*) — [4. kapitola](/devops-notes/terraform/prva-instancia/#vm-nenabootovala). Ráno 2. dňa lektor povedal, že problém bol v tejto security groupe, a poslal ďalší súbor do `00-tenant-base`: odchádzajúci prenos na **interné služby cloudu**.
+:::
+
+```hcl title="00-tenant-base/sg-otcservice.tf"
+resource "openstack_networking_secgroup_rule_v2" "sg_otc_service1" {
+  direction         = "egress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 1
+  port_range_max    = 65535
+  remote_ip_prefix  = "100.64.0.0/10"
+  security_group_id = openstack_networking_secgroup_v2.sg-student.id
+}
+
+resource "openstack_networking_secgroup_rule_v2" "sg_otc_service2" {
+  direction         = "egress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 1
+  port_range_max    = 65535
+  remote_ip_prefix  = "198.19.0.0/16"
+  security_group_id = openstack_networking_secgroup_v2.sg-student.id
+}
+```
+
+`100.64.0.0/10` a `198.19.0.0/16` sú rozsahy, na ktorých OTC poskytuje interné služby (napr. interné DNS v `100.125.0.0/16`, ktorý je v tom prvom). Prečo práve toto chýbalo: `delete_default_rules` zmazal predvolené pravidlo „všetok odchádzajúci prenos povolený“ a ani defaultná groupa projektu tieto rozsahy nepovoľovala. Účastník to ráno zhrnul: *„myslel som, že to už je súčasťou tej defaultnej groupy, ale nie, museli sme to pridať extra.“* Na kurze sa podrobnejšie nerozoberalo, ktorú službu VM pri štarte potrebovala. Súbor patrí **iba do `00-tenant-base`**. Jeden účastník ho omylom dal aj do `01-single-instance`. Terraform načíta každý `.tf` v priečinku, a keďže groupa `sg-student` tam nie je resource (iba data source), plán skončí chybou *Reference to undeclared resource*. Keby tam bola, pravidlá by sa vytvárali druhýkrát.
+
+## Zmena: update in place
+
+Opravíš preklep v `description` a dáš `plan`:
+
+```text
+  # openstack_networking_secgroup_v2.sg-student will be updated in-place
+  ~ resource "openstack_networking_secgroup_v2" "sg-student" {
+      ~ description          = "ALL" -> "SSH a HTTP"
+        id                   = "…"
+        name                 = "sg-student"
+        # (4 unchanged attributes hidden)
+    }
+
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+| Symbol | Akcia | |
+| --- | --- | --- |
+| `+` | create | vytvorí |
+| `~` | **update in-place** | zmení existujúci resource, **nedeštruktívne** |
+| `-/+` | **replace** | zmaže a vytvorí znova — v pláne pri tom `# forces replacement` |
+| `-` | destroy | zmaže |
+
+Lektor kládol dôraz na **pozorné čítanie plánu**. Keď prehliadneš destroy alebo replace, resource sa znova vytvorí, ale kým prejde celá pipeline v GitLabe, máš na produkcii 15–20 minút výpadok. Toto je to *safely and predictably* — plán ti presne povie, čo sa stane.
+
+## terraform validate a terraform fmt
+
+```bash
+terraform validate
+```
+
+```text
+Success! The configuration is valid.
+```
+
+Skontroluje syntax a odkazy **bez prístupu ku cloudu** — nemusíš kvôli tomu spúšťať `plan`. (`plan` a `init` kontrolu robia tiež.) Odsadenie HCL nevadí, rozhádzaný súbor je stále platný.
+
+```bash
+terraform fmt
+```
+
+```text
+keypair.tf
+security-group.tf
+```
+
+Preformátuje všetky `.tf` v priečinku do štandardného štýlu (odsadenie dvomi medzerami, zarovnané `=`) a vypíše, **ktoré súbory zmenil**. `terraform fmt -check` nič nemení — len vráti nenulový kód, keď niečo nie je naformátované (hodí sa do CI).
+
+## Otestuj sa
+
+<Question q="Prečo sú pravidlá samostatné resourcy a ako sa spoja s groupou?">
+V OpenStack provideri je groupa (`openstack_networking_secgroup_v2`) a pravidlo (`openstack_networking_secgroup_rule_v2`) zvlášť. Pravidlo sa k groupe priradí argumentom `security_group_id = openstack_networking_secgroup_v2.LABEL.id` — bez neho by „viselo vo vzduchoprázdne“ (je povinný).
+</Question>
+
+<Question q="Ako Terraform vie, že groupu má vytvoriť skôr ako pravidlo?">
+Z odkazu `openstack_networking_secgroup_v2.sg-student.id` — pravidlo potrebuje `id` groupy, ktoré vznikne až po jej vytvorení. Takáto implicitná závislosť určuje poradie, na poradí v súboroch nezáleží.
+</Question>
+
+<Question q="Čo robí `delete_default_rules = true` a čo sa stalo, keď chýbali ďalšie egress pravidlá?">
+Zmaže predvolené pravidlá, ktoré OpenStack do novej groupy pridá (povolený všetok odchádzajúci prenos). V groupe ostane len to, čo je v kóde. Na kurze sa potom na VM nedalo pripojiť. Pomohli egress pravidlá na interné služby cloudu (`100.64.0.0/10`, `198.19.0.0/16`) v `sg-otcservice.tf`.
+</Question>
+
+<Question q="Ako zapíšeš do `remote_ip_prefix` jednu IP adresu?">
+S prefixom `/32`, napr. `10.0.0.5/32` — argument očakáva CIDR.
+</Question>
+
+<Question q="Čo znamenajú v pláne symboly `~` a `-/+` a prečo na nich záleží?">
+`~` je update in-place — resource sa zmení bez zmazania. `-/+` je replace — zmaže a vytvorí znova (pri VM výpadok, nová VM). Prehliadnutý replace na produkcii znamená výpadok.
+</Question>
+
+<Question q="Aký je rozdiel medzi `terraform validate` a `terraform fmt`?">
+`validate` kontroluje, či je konfigurácia platná (syntax, odkazy, povinné argumenty) — nič nemení. `fmt` mení súbory — zjednotí formátovanie. Na platnosť nemá vplyv.
+</Question>
+
+## Cvičenia
+
+### 3.1 · Pravidlo pre HTTP
+
+Do `00-tenant-base` pridaj súbor `sg-http.tf` s pravidlom, ktoré do tvojej groupy pustí TCP port 80 z `10.0.0.0/8`. Over plánom, že pribudne jeden resource.
+
+<p class="practises">Precvičíš: `openstack_networking_secgroup_rule_v2`, odkaz na groupu.</p>
+
+<Solution>
+
+```hcl title="sg-http.tf"
+resource "openstack_networking_secgroup_rule_v2" "allow_http_student" {
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 80
+  port_range_max    = 80
+  remote_ip_prefix  = "10.0.0.0/8"
+  security_group_id = openstack_networking_secgroup_v2.sg-student.id
+}
+```
+
+```bash
+terraform plan -out=tfplan     # Plan: 1 to add, 0 to change, 0 to destroy.
+```
+
+Na 2. deň kurzu takéto pravidlo pribudne aj pre 443 a 8080 — vo verzii s `count`.
+
+</Solution>
+
+### 3.2 · Nájdi chyby
+
+V tomto súbore sú tri chyby. Nájdi ich, a potom over s `terraform validate`.
+
+```hcl
+resource "openstack_networking_secgroup_rule_v2" "allow-ssh" {
+  direction         = "inbound"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 22
+  port_range_max    = 22
+  remote_ip_prefix  = "10.0.0.5"
+  security_group_id = openstack_networking_secgroup.sg-student.id
+}
+```
+
+<p class="practises">Precvičíš: argumenty pravidla, CIDR, odkaz na resource.</p>
+
+<Solution>
+
+1. `direction` je `ingress`, nie `inbound`. (Neodhalí to `validate` ani `plan` — hodnotu odmietne až API cloudu pri `apply`.)
+2. `remote_ip_prefix` bez prefixu — správne `10.0.0.5/32`.
+3. V odkaze chýba `_v2`: `openstack_networking_secgroup_v2.sg-student.id`. `validate` hlási *Reference to undeclared resource*.
+
+</Solution>
+
+### 3.3 · Update vs. replace lokálne
+
+S providerom z cvičenia 2.1 pridaj `resource "terraform_data" "popis" { input = "prvá verzia" }`, aplikuj ho, potom zmeň `input`. Zmeň aj text v `local_file`. Ktorý resource sa zmení na mieste a ktorý sa nahradí?
+
+<p class="practises">Precvičíš: čítanie plánu, `~` vs. `-/+`.</p>
+
+<Solution>
+
+```text
+  # local_file.pozdrav must be replaced
+-/+ resource "local_file" "pozdrav" {
+      ~ content              = <<-EOT # forces replacement
+…
+  # terraform_data.popis will be updated in-place
+  ~ resource "terraform_data" "popis" {
+      ~ input  = "prvá verzia" -> "druhá verzia"
+…
+Plan: 1 to add, 1 to change, 1 to destroy.
+```
+
+`terraform_data` zmenu `input` urobí na mieste (`~`). `local_file` pri zmene obsahu súbor zmaže a vytvorí znova (`-/+`, *forces replacement*). „1 to add, 1 to destroy“ je ten jeden nahradený resource.
+
+</Solution>

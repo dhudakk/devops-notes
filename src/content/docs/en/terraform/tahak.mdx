@@ -1,0 +1,157 @@
+---
+title: Cheat sheet
+description: Terraform on one page — commands, project layout, the provider, resources and data sources, references, plan symbols, security groups, a VM on OpenStack, and pitfalls.
+kind: cheatsheet
+sidebar:
+  order: 90
+---
+
+## Commands
+
+<div class="sheet-grid">
+
+```bash title="Workflow" wrap
+terraform version
+terraform init                  # providers + backend, safe to repeat
+terraform validate              # syntax and references, no cloud
+terraform fmt                   # reformats *.tf, prints changed files
+terraform fmt -check            # only checks (CI)
+terraform plan                  # what will change (refresh + diff)
+terraform plan -out=tfplan      # save the plan (binary zip, unencrypted)
+terraform show tfplan           # read a saved plan
+terraform apply tfplan          # carry out exactly the saved plan
+terraform apply                 # new plan + yes prompt
+terraform destroy               # delete everything in the directory (yes)
+terraform state list            # what Terraform manages
+terraform graph                 # dependencies (DOT)
+```
+
+```bash title="A new directory" wrap
+mkdir ~/01-single-instance && cd $_
+cp ../00-tenant-base/provider.tf .   # every directory needs its own!
+terraform init
+```
+
+```bash title="SSH to the VM" wrap
+chmod 600 ~/.ssh/id_ed25519
+ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no ubuntu@<IP>
+ssh-keygen -R <IP>                   # remove an old fingerprint
+# after apply wait 30–80 s (cloud-init)
+```
+
+```text title="Vim: renaming" wrap
+:%s/lektor/<your-name>/g
+sed -i 's/lektor/<name>/g' *.tf
+```
+
+</div>
+
+## Layout and blocks
+
+<div class="sheet-grid">
+
+```text title="Project" wrap
+00-tenant-base/       shared: keypair, security groups
+  provider.tf  keypair.tf  security-group.tf
+  sg-ssh.tf  sg-otcservice.tf
+01-single-instance/   a VM — reads 00 through data sources
+  provider.tf  locals.tf  instance.tf
+.terraform/           plugins (not in Git)
+.terraform.lock.hcl   provider versions (in Git)
+terraform.tfstate     local state (don't edit)
+```
+
+```hcl title="provider.tf" wrap
+terraform {
+  required_version = ">= 0.14.0"
+  required_providers {
+    openstack = {
+      source  = "terraform-provider-openstack/openstack"
+      version = "~> 1.48.0"   # >= 1.48.0, < 1.49.0
+    }
+  }
+}
+
+provider "openstack" {
+  # from env: OS_AUTH_URL, OS_USERNAME, OS_PASSWORD,
+  # OS_USER_DOMAIN_NAME, OS_TENANT_ID, OS_REGION_NAME
+}
+```
+
+```hcl title="Resource, data source, references" wrap
+resource "TYPE" "LABEL" {       # label = name in the state
+  name = "in-the-console"
+}
+data "TYPE" "NAME" {            # read-only, already exists
+  name = "sg-student"
+}
+locals { ip_address = "<IP>" }
+
+TYPE.LABEL.id                   # resource
+data.TYPE.NAME.id               # data source
+local.ip_address                # locals
+```
+
+```text title="Plan symbols" wrap
++    create
+~    update in-place (non-destructive)
+-/+  replace — delete and create (# forces replacement)
+-    destroy
+(known after apply)  the cloud fills it in
+No changes. Your infrastructure matches the configuration.
+```
+
+```hcl title="Security group and rule" wrap
+resource "openstack_networking_secgroup_v2" "sg-student" {
+  name                 = "sg-student"
+  description          = "ALL"
+  delete_default_rules = true
+}
+
+resource "openstack_networking_secgroup_rule_v2" "allow_ssh_student" {
+  direction         = "ingress"        # egress
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 22
+  port_range_max    = 22
+  remote_ip_prefix  = "10.0.0.0/8"     # 1 IP = /32
+  security_group_id = openstack_networking_secgroup_v2.sg-student.id
+}
+# + egress 100.64.0.0/10 and 198.19.0.0/16 (OTC services)
+```
+
+```hcl title="VM: port + instance" wrap
+resource "openstack_networking_port_v2" "primary_port" {
+  network_id         = local.network_id
+  security_group_ids = [data.openstack_networking_secgroup_v2.sg-student.id]
+  fixed_ip {
+    subnet_id  = local.subnet_id
+    ip_address = local.ip_address
+  }
+}
+
+resource "openstack_compute_instance_v2" "student-vm" {
+  name              = "student-vm"
+  image_name        = "Standard_Ubuntu_22.04_latest"
+  flavor_name       = "s3.medium.4"   # 1 vCPU, 4 GB
+  availability_zone = "eu-de-03"
+  key_pair          = data.openstack_compute_keypair_v2.student-keypair.name
+  network {
+    port = openstack_networking_port_v2.primary_port.id
+  }
+}
+```
+
+</div>
+
+## Pitfalls
+
+- **A new directory = a new project.** Without `provider.tf`, `init` looks for the non-existent `hashicorp/openstack`.
+- Written in a file ≠ in the cloud — nothing happens until you run `plan` and `apply`.
+- **Read the plan**: `-/+` and `-` mean deletion (outage). When unsure, run `plan` — it changes nothing.
+- `public_key` without the trailing comment and with the right type (`ssh-ed25519` vs. `ssh-rsa`) — otherwise *failed to generate fingerprint*.
+- The full type including `_v2` in references — otherwise *Reference to undeclared resource*.
+- Data source → the reference starts with `data.`. The keypair goes into the instance as `.name`, security groups as `.id`.
+- A file in the wrong directory (e.g. `sg-otcservice.tf` in `01` too) is loaded as well — every `.tf` in the directory. Here it fails with *Reference to undeclared resource* (the group isn't a resource in `01`).
+- `delete_default_rules = true` deletes outgoing traffic too — the VM then needs egress rules to the cloud's services.
+- A private key on a shared server: a new pair, `chmod 600`, not your personal key.

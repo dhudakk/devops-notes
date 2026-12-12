@@ -1,0 +1,214 @@
+---
+title: What is Terraform
+description: Infrastructure as Code, declarative vs. imperative, Terraform vs. Ansible, architecture (core, providers, provisioners), single and team workflow, the init, plan, apply, and destroy commands, and the Terraform state file.
+kind: chapter
+day: 1
+sidebar:
+  order: 1
+  label: 01 · What is Terraform
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+import Pipeline from '../../../../components/Pipeline.astro';
+
+<KeyPoints>
+- **Infrastructure as Code (IaC)** — the whole infrastructure (networks, VMs, load balancers, security groups) is described in code and kept in **Git** as the *source of truth*. No clicking around in the console.
+- **Terraform** is a **declarative** provisioning tool by HashiCorp: you write *the state you want* (5 VMs), and Terraform works out what to add or remove. The language is **HCL**, the files are `.tf` (*manifests*), and it's written in Go.
+- Terraform **creates infrastructure** (resource orchestration); Ansible/Chef/Puppet **configure** it (configuration management) — don't mix them.
+- Terraform is just a **binary** (core). It talks to the cloud through **providers** (plugins, downloaded by `terraform init`). **Provisioners** run commands locally or on the machine just created.
+- Workflow: **`init` → `plan` → `apply`** (and `destroy`). Terraform remembers the infrastructure in **`terraform.tfstate`** — remote in a team (remote state, e.g. S3), and never edit it by hand.
+</KeyPoints>
+
+## Infrastructure as Code
+
+*Infrastructure as Code (IaC) is the management of infrastructure (networks, virtual machines, load balancers, and connection topology) in a descriptive model, using the same versioning as DevOps team uses for source code.* (from the slides)
+
+Managing infrastructure looks like software — *"It's all software"*. The workflow is the same as for code:
+
+<Pipeline steps={['Code', 'Version Control', 'Code Review', 'Integrate', 'Deploy']} caption="Infrastructure as Code workflow (from the slides): an editor (VS Code), Git, review, syntax validation, deployment to the cloud." />
+
+The key point is that **nothing is done by hand**: no clicked-together VM, subnet, security group, or rule. Everything is in code in Git. The course starts with Terraform on the command line and in the second half moves everything into **GitLab CI/CD** (a custom Docker image with Terraform and Ansible).
+
+### The cloud in the course
+
+Everything in the course runs on **Open Telekom Cloud** (OTC, now renamed **T Cloud**), which is built on **OpenStack**. To Terraform everything is a **resource** — a VM, a disk, a security group. Services you meet in the course:
+
+| Area | Service | What for |
+| --- | --- | --- |
+| compute | **ECS** — Elastic Cloud Server | virtual machines |
+| storage | **EVS** — Elastic Volume Service | disks (block storage) |
+| storage | **OBS** — Object Storage (S3) | remote Terraform state |
+| network | **ELB**, VPC, Elastic IP | load balancer, networks |
+| security | security groups and rules, KMS | firewall, SSH keys |
+| — | **IMS** — Image Management Service | custom images (built with **Packer**, also by HashiCorp) |
+
+## What Terraform is
+
+From the *Terraform* slide:
+
+- *A provisioning declarative tool based on Infrastructure as a Code paradigm.*
+- Its own syntax — **HCL** (*HashiCorp Configuration Language*).
+- Written in **Go**.
+- Changes infrastructure **safely and predictably** — the lecturer kept coming back to this: the plan shows exactly what will happen.
+- **Plugin-based** architecture — Terraform itself knows nothing about any cloud; you tell it which provider you want and it downloads it.
+- Supports all the major cloud providers and gives them a common language.
+
+Configuration files have the **`.tf`** extension and are also called **manifests** (*Terraform manifest*).
+
+:::note[License and OpenTofu]
+The slide says *open source*; that's no longer true — in 2023 HashiCorp moved Terraform to the Business Source License. The community created the fork **OpenTofu** (command `tofu`, same language). The lecturer's team has already moved to OpenTofu; the course still uses Terraform.
+:::
+
+### Declarative vs. imperative
+
+From the slide *Comparison — Ansible, Chef, Puppet*: those tools were built for **configuration management**. *Suggestion: do not try to mix configuration management and resource orchestration.* Terraform **creates** the infrastructure (orchestration), Ansible then **configures** it.
+
+| | Declarative | Imperative |
+| --- | --- | --- |
+| what you write | the **target state** | the **steps** to get there |
+| examples (from the slides) | Terraform, Puppet, Salt | Ansible, Chef |
+| you delete the line with a user | the user disappears | the user stays — you must write the removal separately |
+| you had 3 VMs, change the number to 5 | Terraform adds **2** | adds **5** → **8** in total; the counting is up to you |
+
+What's written in the `.tf` files **exactly reflects reality**. Want 3 VMs instead of 5? Change the number and Terraform deletes two.
+
+### Other options (and why not)
+
+- **Libraries** such as boto, Fog, or Apache Libcloud — *low-level access to API*. Some target one cloud, others give a common interface to several. Handy for quick one-off API calls.
+- **Custom scripts** (e.g. Bash that creates a VM) — from the slide: error-prone and tedious, lots of human hours, only minimal features, hard to adapt to a changing environment. It may be faster than Terraform, but you lose *safely and predictably*.
+
+## Architecture
+
+The *Architecture* slide (a diagram from the internet):
+
+- **Terraform Core** — the `terraform` binary itself.
+- over **RPC** it calls **plugins** — **providers** and **provisioners** (written in Go).
+- a plugin uses the cloud's **client library** and talks to its API over **HTTPS** (*upstream APIs*).
+
+As a user you don't care much — you work with commands and Terraform handles the rest behind the scenes.
+
+### Providers
+
+*Terraform is used to create, manage, and update infrastructure resources such as physical machines, VMs, network switches, containers, and more. Almost any infrastructure type can be represented as a resource in Terraform.* (from the slides)
+
+A **provider** understands one platform's API and exposes its resources. You only declare which provider you want, and `terraform init` downloads it from the internet.
+
+- **IaaS** — Alibaba Cloud, AWS, GCP, Microsoft Azure, **OpenStack**,
+- **PaaS** — e.g. Heroku,
+- **SaaS** — e.g. Terraform Cloud, DNSimple, Cloudflare.
+
+The registry at [registry.terraform.io ↗](https://registry.terraform.io/browse/providers) listed almost 8,000 of them during the course. So you can manage e.g. Cloudflare DNS with Terraform instead of Ansible and keep it in IaC too.
+
+### Provisioners
+
+*Provisioners can be used to model specific actions on the local machine or on a remote machine in order to prepare servers or other infrastructure objects for service.* (from the slides)
+
+They run code **locally or on the created machine** right after it's created — that's how Terraform hands work over to configuration management (Ansible). The course uses `null_resource` with the `local-exec` and `remote-exec` provisioners (there's also `file`).
+
+## Workflow
+
+### One person
+
+<Pipeline steps={['tf config', 'init', 'plan', 'apply']} caption="Single workflow (from the slides): a DevOps engineer writes the manifests, init downloads providers, plan shows the changes, apply carries them out in the cloud. The state is a local file (local state)." />
+
+### A team
+
+In a team several people work on the same directory of manifests. The code is in **Git**, pushed to **GitLab**, and the whole `init → plan → apply` runs in a **pipeline** (the slide shows Jenkins). The state is no longer local but **remote** — `init` does a *backend initialization* and the state lives e.g. in **S3** object storage.
+
+The lecturer's team doesn't use **state locking** (a lock so two runs can't change the state at once) — only one pipeline runs at a time in GitLab.
+
+## The init, plan, apply, destroy commands
+
+| Command | What it does |
+| --- | --- |
+| `terraform init` | initialises the working directory: syntax check, **downloads providers** (needs internet; provisioners are built in), initialises the **backend** (where the state lives). The first command after writing a configuration. Safe to run **many times** — never deletes configuration or state. |
+| `terraform plan` | the **execution plan**: first a *refresh* (finds the real state), compares it with the configuration, and prints what it will add, change, and delete. With `-out=file` it saves the plan — **the file is not encrypted**. |
+| `terraform apply` | carries out the changes so reality matches the configuration — or exactly a saved plan (`terraform apply tfplan`). |
+| `terraform destroy` | deletes everything Terraform manages in this directory. *Measure twice, cut once*, consider `-target`, don't run it on production. |
+
+The lecture example: a week ago you created 3 ECS. Now you change `3` to `5` in the configuration. After the refresh `plan` sees 3, you want 5 → it shows **2 to add**. Change it to 2 and it shows **1 to destroy**.
+
+:::tip[Destroy by commenting out]
+Thanks to the declarative approach, the lecturer's team doesn't use `terraform destroy` in practice. To delete, comment out (or delete) the manifest — Terraform sees the resources should now be 0 and deletes them on the next `apply`. The change goes through Git and review like any other.
+:::
+
+## The Terraform state file
+
+*Terraform must store state about your managed infrastructure and configuration. This state is used by Terraform to map real world resources to your configuration, keep track of metadata, and to improve performance for large infrastructures.* (from the slides)
+
+- By default it's the local file **`terraform.tfstate`** in the working directory. It's always created — locally or, with a backend, remotely.
+- In a team it belongs **remote** (*remote state*). If everyone had their own local one, everyone would have a different picture of the same infrastructure and they'd overwrite each other.
+- Back it up, turn on **versioning and encryption**.
+- **Don't edit it by hand** — the lecturer's team did it only a few times in exceptional cases.
+
+## Test yourself
+
+<Question q="What does it mean that Terraform is declarative? What happens when you change 3 VMs to 5 in the configuration — and with an imperative tool?">
+You write the target state, not the steps. Terraform compares reality with the configuration and adds **2** VMs. An imperative tool (e.g. Ansible) would create 5 more → 8 VMs. You have to keep track of the counts yourself.
+</Question>
+
+<Question q="What is the difference between Terraform and Ansible according to the course?">
+Terraform does **resource orchestration** — it creates the infrastructure (VMs, networks, disks). Ansible does **configuration management** — it configures what runs on it. The advice from the slides: don't mix them. Terraform can launch Ansible through a provisioner.
+</Question>
+
+<Question q="What is a provider and when is it downloaded?">
+A plugin that understands one platform's API (OpenStack, AWS, Cloudflare…) and exposes its resources. `terraform init` downloads it from the registry — which is why Terraform needs internet access during `init`.
+</Question>
+
+<Question q="What is the difference between a provider and a provisioner?">
+A provider creates and manages resources through an API. A provisioner runs commands locally (`local-exec`) or on the created machine (`remote-exec`) after it's created — e.g. to launch Ansible.
+</Question>
+
+<Question q="What does `terraform plan` do before it prints the changes?">
+A refresh — it reads the real state of the resources. Then it compares it with the configuration (desired state) and prints the difference: what it will add, change, and delete.
+</Question>
+
+<Question q="Why does the state belong in remote storage in a team?">
+The state is the picture of the infrastructure that Terraform maps to the configuration. With local copies everyone would have a different picture of the same infrastructure and they'd overwrite each other. A remote state (e.g. S3) is one for everybody.
+</Question>
+
+<Question q="Can you run `terraform init` more than once?">
+Yes, it's safe — it never deletes configuration or state. Providers it already has aren't downloaded again (*Reusing previous version*).
+</Question>
+
+## Exercises
+
+### 1.1 · Install Terraform
+
+Install Terraform on your computer and check the version. (In the course it was already installed on the bastion server.)
+
+<p class="practises">Practises: `terraform version`.</p>
+
+<Solution>
+
+Follow [HashiCorp's guide ↗](https://developer.hashicorp.com/terraform/install) — e.g. on macOS `brew tap hashicorp/tap && brew install hashicorp/tap/terraform`, on Ubuntu from HashiCorp's repository (`apt install terraform`), or download the zip with the binary from [releases.hashicorp.com ↗](https://releases.hashicorp.com/terraform/) and put it on your `PATH`.
+
+```bash
+terraform version
+# Terraform v1.17.3
+# on darwin_arm64
+```
+
+Terraform is a single binary — without providers it can't work with anything yet.
+
+</Solution>
+
+### 1.2 · Declarative or imperative?
+
+Decide for each example whether it's a declarative or an imperative approach:
+
+1. `for i in 1 2 3; do openstack server create vm-$i …; done`
+2. `count = 3` in a Terraform manifest
+3. an Ansible task `user: name=jano state=present` that you delete from the file
+
+<p class="practises">Practises: declarative vs. imperative.</p>
+
+<Solution>
+
+1. **Imperative** — the script says *what to do*. Run twice, it creates 6 VMs (or fails on duplicate names).
+2. **Declarative** — it says *how many there should be*. Running `apply` again changes nothing.
+3. **Imperative** in the lecture's sense — deleting the task doesn't delete the user. You must write `state=absent`. (The `user` module itself is idempotent, but the playbook doesn't know about state that *isn't* written in it.)
+
+</Solution>

@@ -1,0 +1,400 @@
+---
+title: The provider and the first resource
+description: The working directory and project layout (00-tenant-base), provider.tf with the OpenStack provider, terraform init and .terraform.lock.hcl, the resource block (type, label, arguments), the docs in the Terraform Registry, a keypair, plan with -out, apply, and terraform state list.
+kind: chapter
+day: 1
+sidebar:
+  order: 2
+  label: 02 · Provider and first resource
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- A **working directory** = one Terraform project. Terraform loads **every `.tf` file** in it and merges them — file names are only for people. It doesn't see other directories.
+- **`provider.tf`**: the `terraform { required_providers { … } }` block (where to download from and which version) and the `provider "openstack" { … }` block (credentials). Credentials belong in **environment variables** (`OS_*`), not in Git.
+- **`terraform init`** downloads the provider into `.terraform/` and records the version in **`.terraform.lock.hcl`**. Again in every new directory.
+- The **`resource "TYPE" "LABEL" { arguments }`** block — the type comes from the docs, the **label** is your choice and is how Terraform tracks the resource in the state. In the docs read the *Argument Reference* (required/optional) and *Attribute Reference* (what Terraform fills in).
+- **`terraform plan -out=tfplan`** → **`terraform apply tfplan`** carries out exactly what you saw. **`terraform state list`** shows what Terraform manages.
+</KeyPoints>
+
+## The bastion and the project layout
+
+In the course every participant has their own user on a shared **bastion server** (Ubuntu 22.04). The `terraform` binary runs there and that's where the cloud machines are created from. The lecturer put files into `/tmp/training` on the same server. Copying code through the Teams chat used to break the indentation. (HCL doesn't care about indentation, but Ansible's YAML does.)
+
+The project is split into **directories by purpose** — like the real projects of the lecturer's team:
+
+```text
+~/
+├── 00-tenant-base/        ← shared resources: SSH key (keypair), security groups
+├── 01-single-instance/    ← one VM
+├── 02-multiple-instances/ ← several VMs
+└── …
+```
+
+Each directory is a separate **working directory** with its own provider, `init`, and state. **`00-tenant-base`** holds the resources shared by all the others (*tenant* = the project in OTC). The other directories don't create them again; they just read them through a **data source** ([chapter 4](/devops-notes/en/terraform/prva-instancia/)).
+
+```bash
+mkdir ~/00-tenant-base && cd ~/00-tenant-base
+```
+
+## The provider
+
+First Terraform must know **which provider it's using**. OTC is built on OpenStack, so the course starts with the **OpenStack provider**. (Later the `opentelekomcloud` provider is used too.) You'll find the configuration in the [Terraform Registry ↗](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs) — *Example Usage* and *Configuration Reference*.
+
+```hcl title="00-tenant-base/provider.tf"
+terraform {
+  required_version = ">= 0.14.0"
+  required_providers {
+    openstack = {
+      source  = "terraform-provider-openstack/openstack"
+      version = "~> 1.48.0"
+    }
+  }
+}
+
+provider "openstack" {
+  user_name        = "<USER>"
+  password         = "<PASSWORD>"
+  user_domain_name = "<DOMAIN>"      # domain (account) in OTC
+  tenant_id        = "<TENANT_ID>"   # project (tenant) ID
+  auth_url         = "https://iam.eu-de.otc.t-systems.com:443/v3"
+  region           = "eu-de"
+}
+```
+
+- **`terraform { required_providers }`** — where to download the provider from (`source` = `namespace/name` in the registry) and which version. `~> 1.48.0` means ≥ 1.48.0 and < 1.49.0 (only the last number may change).
+- **`required_version`** — the minimum version of Terraform itself.
+- **`provider "openstack"`** — where and how to log in. Which settings are *required* and which *optional* is in the *Configuration Reference*.
+
+The file name doesn't matter (`provider.tf`, `providers.tf`, even "grandma.tf"). Terraform loads every `.tf` in the directory and merges them — everything could even be in one file. It's split up for people.
+
+### The password doesn't belong in the file
+
+In the course the password is right in `provider.tf` — fine for training. In practice the `provider` block is **empty** and the credentials come from **environment variables** the provider reads itself (the lecturer's team fills them from a secrets manager). Tools like GitGuardian that scan repositories would find a password in Git immediately.
+
+```bash
+export OS_AUTH_URL=https://iam.eu-de.otc.t-systems.com:443/v3
+export OS_USERNAME=<USER>
+export OS_PASSWORD=<PASSWORD>
+export OS_USER_DOMAIN_NAME=<DOMAIN>
+export OS_TENANT_ID=<TENANT_ID>     # or OS_PROJECT_ID
+export OS_REGION_NAME=eu-de
+```
+
+```hcl
+provider "openstack" {
+  # credentials from the OS_* environment variables
+}
+```
+
+That's also how it looks in the GitLab pipeline in the second half of the course.
+
+## terraform init
+
+```bash
+terraform init
+```
+
+```text
+Initializing the backend...
+
+Initializing provider plugins...
+- Finding terraform-provider-openstack/openstack versions matching "~> 1.48.0"...
+- Installing terraform-provider-openstack/openstack v1.48.0...
+- Installed terraform-provider-openstack/openstack v1.48.0 (self-signed, key ID 4F80527A391BEFD2)
+…
+Terraform has created a lock file .terraform.lock.hcl to record the provider
+selections it made above. …
+
+Terraform has been successfully initialized!
+```
+
+After `init` the directory has:
+
+| | What it is |
+| --- | --- |
+| `.terraform/` | the downloaded provider plugin (`.terraform/providers/registry.terraform.io/…`) |
+| `.terraform.lock.hcl` | the recorded provider version and checksums. Belongs **in Git** so everyone (the pipeline too) gets the same version. |
+
+Running `init` again breaks nothing — it prints *Reusing previous version of …* and doesn't download the provider again.
+
+## The resource block
+
+Everything except the provider starts with the word **`resource`**:
+
+```hcl
+resource "openstack_compute_keypair_v2" "student-keypair" {
+  name       = "student-keypair"
+  public_key = "ssh-ed25519 AAAA…"
+}
+```
+
+| Part | Example | What it is |
+| --- | --- | --- |
+| type | `openstack_compute_keypair_v2` | the kind of resource from the provider docs (starts with the provider name) — you don't change it |
+| label (local name) | `student-keypair` | **your name for the resource in code**. Terraform tracks it in the state under this name (`openstack_compute_keypair_v2.student-keypair`) |
+| arguments | `name = …` | settings. The `name` argument is the name you see **in the cloud console** — it can differ from the label |
+
+The lecturer's team gives the label and `name` the same value so they don't mix them up. In the course everyone put their own username into the names — in a shared project you have to find your resources in the console, and two identical names often don't even go through.
+
+### How to read the docs
+
+Search for the resource type (`openstack_compute_keypair_v2`) and open its page in the Terraform Registry. Every page has the same parts:
+
+- **Example Usage** — the example you start from,
+- **Argument Reference** — what you can set, each one *Required* or *Optional*. For the keypair only `name` is required. `public_key` is optional because without it the cloud generates the key pair for you. The course uploads an existing key, though.
+- **Attribute Reference** — what Terraform **fills in and exposes** after creation (for the keypair `fingerprint`, `id`, `region`…).
+
+The lecturer's advice: starting from scratch you get lost easily (there are hundreds of resources). Start from an existing project or a colleague's and adapt it. AI can generate a manifest skeleton too — but you must understand what's in it.
+
+## The SSH key (keypair)
+
+To get onto the VM you create, your **public key** must be on it. The `openstack_compute_keypair_v2` resource uploads it to the cloud as a *keypair*:
+
+```hcl title="00-tenant-base/keypair.tf"
+resource "openstack_compute_keypair_v2" "student-keypair" {
+  name       = "student-keypair"
+  public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…"
+}
+```
+
+- `public_key` is the content of your `~/.ssh/id_ed25519.pub` (or `id_rsa.pub`) **without the comment at the end** (` name@machine`) — the lecturer recommended ending the string right after the key.
+- The type at the start must match the key: `ssh-ed25519` for ed25519, `ssh-rsa` for RSA. One participant's `plan` passed but `apply` failed with *Bad request … Keypair data is invalid: failed to generate fingerprint* — they had `ssh-rsa` in front of an ed25519 key.
+
+Put the matching **private key** on the bastion in `~/.ssh` and restrict its permissions:
+
+```bash
+chmod 600 ~/.ssh/id_ed25519
+```
+
+:::caution[Not your personal key]
+On a shared server root can read everyone's private keys. Generate a new pair for the course (`ssh-keygen -t ed25519`) and don't use a key you log in with elsewhere.
+:::
+
+### Renaming in vim
+
+The lecturer's code had the lecturer's own username in it (here `lektor`). Replace every occurrence at once in vim (`g` = every occurrence on a line):
+
+```text
+:%s/lektor/<your-name>/g
+```
+
+Outside the editor: `sed -i 's/lektor/<your-name>/g' keypair.tf`. Later files have up to a dozen such places.
+
+## Plan and apply
+
+```bash
+terraform plan
+```
+
+```text
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+
+Terraform will perform the following actions:
+
+  # openstack_compute_keypair_v2.student-keypair will be created
+  + resource "openstack_compute_keypair_v2" "student-keypair" {
+      + fingerprint = (known after apply)
+      + id          = (known after apply)
+      + name        = "student-keypair"
+      + private_key = (known after apply)
+      + public_key  = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…"
+      + region      = (known after apply)
+      + user_id     = (known after apply)
+    }
+
+Plan: 1 to add, 0 to change, 0 to destroy.
+
+Note: You didn't use the -out option to save this plan, so Terraform can't
+guarantee to take exactly these actions if you run "terraform apply" now.
+```
+
+- **`+`** = create. You see the values you set; **`(known after apply)`** are attributes the cloud fills in.
+- Always read the summary **`Plan: 1 to add, 0 to change, 0 to destroy`**.
+- `plan` also checks the syntax. When something is missing or extra, Terraform tells you exactly what and where.
+
+### A saved plan
+
+The note at the end says: something can change between `plan` and `apply` (you go to lunch and a colleague edits the manifest). So save the plan:
+
+```bash
+terraform plan -out=tfplan
+```
+
+```text
+Saved the plan to: tfplan
+
+To perform exactly these actions, run the following command to apply:
+    terraform apply "tfplan"
+```
+
+```bash
+terraform apply tfplan
+```
+
+```text
+openstack_compute_keypair_v2.student-keypair: Creating...
+openstack_compute_keypair_v2.student-keypair: Creation complete after 0s [id=student-keypair]
+
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+```
+
+- `-out` **prints** the changes too; you don't need to run `plan` without it first. The file name is up to you.
+- `apply` with a plan doesn't ask for *yes* — it carries out exactly the saved plan. `terraform apply` without a plan makes a new plan and asks before acting.
+- The `tfplan` file is binary (zip); `cat` shows nothing useful. Read it with `terraform show tfplan`. **It's not encrypted** — it can contain sensitive values.
+- This is exactly how it works in GitLab: the first job saves the plan as an artifact, the second (apply) takes it.
+
+Planning again after apply:
+
+```text
+No changes. Your infrastructure matches the configuration.
+```
+
+That's the declarative approach — reality matches what's in the `.tf` files. Whenever you're unsure what state you're in, run `plan` — it changes nothing.
+
+### What Terraform manages
+
+When there are many resources, don't read all the manifests — ask the state:
+
+```bash
+terraform state list
+```
+
+```text
+openstack_compute_keypair_v2.student-keypair
+```
+
+After the first `apply` the directory also has `terraform.tfstate` — the local state.
+
+## Test yourself
+
+<Question q="Which files in a directory does Terraform load, and do their names matter?">
+Every `*.tf` in the current directory (not subdirectories). It merges them into one configuration, so the names don't matter — `provider.tf`, `keypair.tf` are just a convention for people.
+</Question>
+
+<Question q="What's in `.terraform/` and what's in `.terraform.lock.hcl`? Which belongs in Git?">
+`.terraform/` holds the downloaded provider plugins (not for Git). `.terraform.lock.hcl` records the selected provider versions and checksums — it belongs in Git so everyone gets the same version.
+</Question>
+
+<Question q='What does `version = "~> 1.48.0"` mean?'>
+Any version ≥ 1.48.0 and < 1.49.0 — only the last number may change.
+</Question>
+
+<Question q="What is the difference between a resource's label and its `name` argument?">
+The label (`resource "type" "LABEL"`) is the name in code — Terraform tracks the resource in the state under it, and you refer to it with it (`type.LABEL.id`). `name` is an argument the cloud receives — the name you see in the console.
+</Question>
+
+<Question q="Why use `terraform plan -out=tfplan` and `terraform apply tfplan`?">
+`apply` then carries out exactly the plan you saw, even if the manifest or reality changed in the meantime. Without a saved plan `apply` makes a new plan that may differ.
+</Question>
+
+<Question q="How do you find out which resources Terraform manages in a directory?">
+`terraform state list` — it prints the resource addresses from the state (e.g. `openstack_compute_keypair_v2.student-keypair`).
+</Question>
+
+<Question q="Why doesn't the password belong in `provider.tf`, and where should it go?">
+The file goes into Git — anyone with access would see the password (and scanners like GitGuardian find it). Put it in environment variables the provider reads itself (`OS_PASSWORD`, `OS_USERNAME`, …); in CI into masked variables.
+</Question>
+
+## Exercises
+
+The first two exercises work without a cloud — the `hashicorp/local` provider (files) and the built-in `terraform_data` need no login.
+
+### 2.1 · Your first resource, locally
+
+In a new directory create `provider.tf` with the `hashicorp/local` provider (version `~> 2.5`) and `subor.tf` with a `local_file` resource that creates `pozdrav.txt` containing `Ahoj, Terraform!`. Run init, a saved plan, apply, and check `state list`.
+
+<p class="practises">Practises: `required_providers`, the `resource` block, `init`, `plan -out`, `apply`, `state list`.</p>
+
+<Solution variant="hint">
+The `local_file` arguments are `filename` and `content`. The path to the current directory: `${path.module}`.
+</Solution>
+
+<Solution>
+
+```hcl title="provider.tf"
+terraform {
+  required_providers {
+    local = {
+      source  = "hashicorp/local"
+      version = "~> 2.5"
+    }
+  }
+}
+```
+
+```hcl title="subor.tf"
+resource "local_file" "pozdrav" {
+  filename = "${path.module}/pozdrav.txt"
+  content  = "Ahoj, Terraform!\n"
+}
+```
+
+```bash
+terraform init
+terraform plan -out=tfplan     # Plan: 1 to add, 0 to change, 0 to destroy.
+terraform apply tfplan
+cat pozdrav.txt                # Ahoj, Terraform!
+terraform state list           # local_file.pozdrav
+terraform plan                 # No changes.
+```
+
+</Solution>
+
+### 2.2 · Read a saved plan
+
+Change the text in `subor.tf`, save the plan to `zmena.tfplan`, and read it without applying it. What happens to `pozdrav.txt`?
+
+<p class="practises">Practises: `plan -out`, `terraform show`, reading a plan.</p>
+
+<Solution>
+
+```bash
+terraform plan -out=zmena.tfplan
+terraform show zmena.tfplan
+```
+
+```text
+  # local_file.pozdrav must be replaced
+-/+ resource "local_file" "pozdrav" {
+      ~ content              = <<-EOT # forces replacement
+…
+Plan: 1 to add, 0 to change, 1 to destroy.
+```
+
+`local_file` can't change the content in place — a change to `content` **forces replacement** (`-/+`: delete and create again). `cat zmena.tfplan` would only print a binary zip.
+
+</Solution>
+
+### 2.3 · A keypair in OpenStack
+
+Write `keypair.tf` for your public key (the `openstack_compute_keypair_v2` resource). Put your name in both the label and the cloud name. If you have access to an OpenStack cloud, apply it; otherwise at least `init` and `validate` with the provider from this chapter.
+
+<p class="practises">Practises: the `resource` block, `public_key` without the comment.</p>
+
+<Solution>
+
+```bash
+cat ~/.ssh/id_ed25519.pub
+# ssh-ed25519 AAAAC3Nza… jano@notebook   ← leave out the comment at the end
+```
+
+```hcl title="keypair.tf"
+resource "openstack_compute_keypair_v2" "jano-keypair" {
+  name       = "jano-keypair"
+  public_key = "ssh-ed25519 AAAAC3Nza…"
+}
+```
+
+```bash
+terraform init
+terraform validate     # Success! The configuration is valid.
+terraform plan -out=tfplan && terraform apply tfplan
+```
+
+</Solution>

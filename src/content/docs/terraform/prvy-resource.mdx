@@ -1,0 +1,400 @@
+---
+title: Provider a prvý resource
+description: Pracovný priečinok a štruktúra projektu (00-tenant-base), provider.tf s OpenStack providerom, terraform init a .terraform.lock.hcl, blok resource (typ, label, argumenty), dokumentácia v Terraform Registry, keypair, plan s -out, apply a terraform state list.
+kind: chapter
+day: 1
+sidebar:
+  order: 2
+  label: 02 · Provider a prvý resource
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **Pracovný priečinok** = jeden Terraform projekt. Terraform načíta **všetky `.tf` súbory** v ňom a spojí ich — názvy súborov sú len pre ľudí. Iné priečinky nevidí.
+- **`provider.tf`**: blok `terraform { required_providers { … } }` (odkiaľ a akú verziu stiahnuť) a blok `provider "openstack" { … }` (prihlasovacie údaje). Údaje patria do **premenných prostredia** (`OS_*`), nie do Gitu.
+- **`terraform init`** stiahne providera do `.terraform/` a zapíše verziu do **`.terraform.lock.hcl`**. V každom novom priečinku znova.
+- Blok **`resource "TYP" "LABEL" { argumenty }`** — typ je z dokumentácie, **label** si zvolíš sám a pod ním Terraform resource sleduje v state. V dokumentácii čítaj *Argument Reference* (required/optional) a *Attribute Reference* (čo Terraform doplní).
+- **`terraform plan -out=tfplan`** → **`terraform apply tfplan`** vykoná presne to, čo si videl. **`terraform state list`** vypíše, čo Terraform spravuje.
+</KeyPoints>
+
+## Bastion a štruktúra projektu
+
+Na kurze má každý účastník vlastného používateľa na spoločnom **bastion serveri** (Ubuntu 22.04). Odtiaľ beží binárka `terraform` a odtiaľ sa vytvárajú stroje v cloude. Lektor dával súbory do `/tmp/training` na tom istom serveri. Kopírovanie kódu cez chat v Teams v minulosti rozbíjalo odsadenie. (HCL odsadenie nerieši, ale YAML pre Ansible áno.)
+
+Projekt je rozdelený do **priečinkov podľa účelu** — ako v reálnych projektoch lektorovho tímu:
+
+```text
+~/
+├── 00-tenant-base/        ← spoločné resourcy: SSH kľúč (keypair), security groupy
+├── 01-single-instance/    ← jedna VM
+├── 02-multiple-instances/ ← viac VM
+└── …
+```
+
+Každý priečinok je samostatný **pracovný priečinok** (*working directory*) so svojím providerom, `init` a state. **`00-tenant-base`** obsahuje resourcy spoločné pre všetky ostatné (*tenant* = projekt v OTC). Ostatné priečinky ich nevytvárajú znova, ale len načítajú cez **data source** ([4. kapitola](/devops-notes/terraform/prva-instancia/)).
+
+```bash
+mkdir ~/00-tenant-base && cd ~/00-tenant-base
+```
+
+## Provider
+
+Ako prvé musí Terraform vedieť, **na akého providera ide**. OTC je postavený na OpenStacku, preto kurz začína s **OpenStack providerom**. (Neskôr sa použije aj provider `opentelekomcloud`.) Konfiguráciu nájdeš v [Terraform Registry ↗](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs) — *Example Usage* a *Configuration Reference*.
+
+```hcl title="00-tenant-base/provider.tf"
+terraform {
+  required_version = ">= 0.14.0"
+  required_providers {
+    openstack = {
+      source  = "terraform-provider-openstack/openstack"
+      version = "~> 1.48.0"
+    }
+  }
+}
+
+provider "openstack" {
+  user_name        = "<USER>"
+  password         = "<PASSWORD>"
+  user_domain_name = "<DOMAIN>"      # doména (účet) v OTC
+  tenant_id        = "<TENANT_ID>"   # ID projektu (tenantu)
+  auth_url         = "https://iam.eu-de.otc.t-systems.com:443/v3"
+  region           = "eu-de"
+}
+```
+
+- **`terraform { required_providers }`** — odkiaľ providera stiahnuť (`source` = `namespace/meno` v registri) a akú verziu. `~> 1.48.0` znamená ≥ 1.48.0 a < 1.49.0 (mení sa len posledné číslo).
+- **`required_version`** — minimálna verzia samotného Terraformu.
+- **`provider "openstack"`** — kam a ako sa prihlásiť. Ktoré položky sú *required* a ktoré *optional*, je v *Configuration Reference*.
+
+Názov súboru je ľubovoľný (`provider.tf`, `providers.tf`, aj „stara-mama.tf“). Terraform načíta všetky `.tf` v priečinku a spojí ich — kľudne by mohlo byť všetko v jednom súbore. Delí sa to kvôli ľuďom.
+
+### Heslo nepatrí do súboru
+
+Na kurze je heslo priamo v `provider.tf` — pre školenie to stačí. V praxi je blok `provider` **prázdny** a údaje idú z **premenných prostredia**, ktoré provider číta sám (lektorov tím ich plní zo správcu tajomstiev). Nástroje ako GitGuardian, ktoré skenujú repozitáre, by heslo v Gite hneď našli.
+
+```bash
+export OS_AUTH_URL=https://iam.eu-de.otc.t-systems.com:443/v3
+export OS_USERNAME=<USER>
+export OS_PASSWORD=<PASSWORD>
+export OS_USER_DOMAIN_NAME=<DOMAIN>
+export OS_TENANT_ID=<TENANT_ID>     # alebo OS_PROJECT_ID
+export OS_REGION_NAME=eu-de
+```
+
+```hcl
+provider "openstack" {
+  # údaje z premenných prostredia OS_*
+}
+```
+
+Takto to vyzerá aj v GitLab pipeline v druhej polovici kurzu.
+
+## terraform init
+
+```bash
+terraform init
+```
+
+```text
+Initializing the backend...
+
+Initializing provider plugins...
+- Finding terraform-provider-openstack/openstack versions matching "~> 1.48.0"...
+- Installing terraform-provider-openstack/openstack v1.48.0...
+- Installed terraform-provider-openstack/openstack v1.48.0 (self-signed, key ID 4F80527A391BEFD2)
+…
+Terraform has created a lock file .terraform.lock.hcl to record the provider
+selections it made above. …
+
+Terraform has been successfully initialized!
+```
+
+Po `init` pribudli v priečinku:
+
+| | Čo to je |
+| --- | --- |
+| `.terraform/` | stiahnutý plugin providera (`.terraform/providers/registry.terraform.io/…`) |
+| `.terraform.lock.hcl` | zaznamenaná verzia a kontrolné súčty providera. Patrí **do Gitu**, aby všetci (aj pipeline) dostali rovnakú verziu. |
+
+Opakovaný `init` nič nepokazí — vypíše *Reusing previous version of …* a providera znova nesťahuje.
+
+## Blok resource
+
+Všetko okrem providera začína slovom **`resource`**:
+
+```hcl
+resource "openstack_compute_keypair_v2" "student-keypair" {
+  name       = "student-keypair"
+  public_key = "ssh-ed25519 AAAA…"
+}
+```
+
+| Časť | Príklad | Čo to je |
+| --- | --- | --- |
+| typ | `openstack_compute_keypair_v2` | druh resourcu z dokumentácie providera (začína menom providera) — nemeníš ho |
+| label (local name) | `student-keypair` | **tvoje meno resourcu v kóde**. Pod týmto menom ho Terraform sleduje v state (`openstack_compute_keypair_v2.student-keypair`) |
+| argumenty | `name = …` | nastavenia. Argument `name` je meno, ktoré uvidíš **v konzole cloudu** — môže byť iné ako label |
+
+Lektorov tím dáva labelu aj `name` rovnakú hodnotu, aby sa nepomýlili. Na kurze mal každý v menách svoje používateľské meno — v spoločnom projekte musíš svoje resourcy v konzole nájsť a dva rovnaké názvy často ani neprejdú.
+
+### Ako čítať dokumentáciu
+
+Do vyhľadávača zadaj typ resourcu (`openstack_compute_keypair_v2`) a otvor stránku v Terraform Registry. Každá má rovnaké časti:
+
+- **Example Usage** — príklad, z ktorého vychádzaš,
+- **Argument Reference** — čo môžeš nastaviť, pri každom *Required* alebo *Optional*. Pri keypair je povinné len `name`. `public_key` je voliteľný, lebo bez neho ti cloud pár kľúčov vygeneruje. Na kurze sa však nahráva existujúci kľúč.
+- **Attribute Reference** — čo Terraform po vytvorení **doplní a sprístupní** (pri keypair `fingerprint`, `id`, `region`…).
+
+Lektorova rada: od nuly sa v tom ľahko stratíš (tých resourcov sú stovky). Začni z existujúceho projektu alebo od kolegu a uprav si ho. Kostru manifestu ti vygeneruje aj AI — ale musíš rozumieť, čo v nej je.
+
+## SSH kľúč (keypair)
+
+Aby si sa na vytvorenú VM dostal, musí na nej byť tvoj **verejný kľúč**. Resource `openstack_compute_keypair_v2` ho nahrá do cloudu ako *keypair*:
+
+```hcl title="00-tenant-base/keypair.tf"
+resource "openstack_compute_keypair_v2" "student-keypair" {
+  name       = "student-keypair"
+  public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…"
+}
+```
+
+- `public_key` je obsah tvojho `~/.ssh/id_ed25519.pub` (alebo `id_rsa.pub`) **bez komentára na konci** (` meno@stroj`) — lektor odporúčal reťazec ukončiť hneď za kľúčom.
+- Typ na začiatku musí sedieť s kľúčom: `ssh-ed25519` pre ed25519, `ssh-rsa` pre RSA. Jednému účastníkovi prešiel `plan`, ale `apply` zlyhal na *Bad request … Keypair data is invalid: failed to generate fingerprint* — pred ed25519 kľúčom mal `ssh-rsa`.
+
+Zodpovedajúci **súkromný kľúč** daj na bastion do `~/.ssh` a obmedz práva:
+
+```bash
+chmod 600 ~/.ssh/id_ed25519
+```
+
+:::caution[Nie tvoj osobný kľúč]
+Na spoločnom serveri vidí root súkromné kľúče všetkých. Na kurz si vygeneruj nový pár (`ssh-keygen -t ed25519`) a nepoužívaj kľúč, ktorým sa prihlasuješ inam.
+:::
+
+### Premenovanie vo vim
+
+Lektor dával kód so svojím používateľským menom (tu `lektor`). Všetky výskyty naraz prepíšeš vo vim príkazom (`g` = všetky výskyty na riadku):
+
+```text
+:%s/lektor/<tvoje-meno>/g
+```
+
+Mimo editora: `sed -i 's/lektor/<tvoje-meno>/g' keypair.tf`. V neskorších súboroch je takých miest aj dvanásť.
+
+## Plan a apply
+
+```bash
+terraform plan
+```
+
+```text
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+
+Terraform will perform the following actions:
+
+  # openstack_compute_keypair_v2.student-keypair will be created
+  + resource "openstack_compute_keypair_v2" "student-keypair" {
+      + fingerprint = (known after apply)
+      + id          = (known after apply)
+      + name        = "student-keypair"
+      + private_key = (known after apply)
+      + public_key  = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…"
+      + region      = (known after apply)
+      + user_id     = (known after apply)
+    }
+
+Plan: 1 to add, 0 to change, 0 to destroy.
+
+Note: You didn't use the -out option to save this plan, so Terraform can't
+guarantee to take exactly these actions if you run "terraform apply" now.
+```
+
+- **`+`** = vytvorí. Hodnoty, ktoré si zadal, vidíš. **`(known after apply)`** sú atribúty, ktoré doplní cloud.
+- Súhrn **`Plan: 1 to add, 0 to change, 0 to destroy`** čítaj vždy.
+- `plan` zároveň kontroluje syntax. Keď niečo chýba alebo prebýva, Terraform presne povie čo a kde.
+
+### Uložený plán
+
+Poznámka na konci hovorí: medzi `plan` a `apply` sa niečo môže zmeniť (ideš na obed a kolega medzitým upraví manifest). Preto plán ulož:
+
+```bash
+terraform plan -out=tfplan
+```
+
+```text
+Saved the plan to: tfplan
+
+To perform exactly these actions, run the following command to apply:
+    terraform apply "tfplan"
+```
+
+```bash
+terraform apply tfplan
+```
+
+```text
+openstack_compute_keypair_v2.student-keypair: Creating...
+openstack_compute_keypair_v2.student-keypair: Creation complete after 0s [id=student-keypair]
+
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+```
+
+- `-out` zmeny **aj vypíše**, netreba najprv spúšťať `plan` bez neho. Meno súboru je ľubovoľné.
+- `apply` s plánom sa už nepýta *yes* — vykoná presne uložený plán. `terraform apply` bez plánu si urobí nový plán a pred vykonaním sa spýta.
+- Súbor `tfplan` je binárny (zip), `cat` z neho nič nevyčíta. Prečítaš ho cez `terraform show tfplan`. **Nie je šifrovaný** — môžu v ňom byť citlivé hodnoty.
+- Presne takto to funguje v GitLabe: prvý job uloží plán ako artefakt, druhý (apply) ho zoberie.
+
+Opakovaný plán po apply:
+
+```text
+No changes. Your infrastructure matches the configuration.
+```
+
+To je deklaratívny prístup — skutočnosť zodpovedá tomu, čo je v `.tf`. Kedykoľvek si nie si istý, v akom stave si, spusti `plan` — nič nemení.
+
+### Čo Terraform spravuje
+
+Keď je resourcov veľa, nečítaj všetky manifesty — opýtaj sa state:
+
+```bash
+terraform state list
+```
+
+```text
+openstack_compute_keypair_v2.student-keypair
+```
+
+Po prvom `apply` pribudol v priečinku `terraform.tfstate` — lokálny state.
+
+## Otestuj sa
+
+<Question q="Ktoré súbory v priečinku Terraform načíta a záleží na ich mene?">
+Všetky `*.tf` v aktuálnom priečinku (podpriečinky nie). Spojí ich do jednej konfigurácie, takže na menách nezáleží — `provider.tf`, `keypair.tf` sú len konvencia pre ľudí.
+</Question>
+
+<Question q="Čo je v `.terraform/` a čo v `.terraform.lock.hcl`? Čo z toho patrí do Gitu?">
+`.terraform/` obsahuje stiahnuté pluginy providerov (do Gitu nepatrí). `.terraform.lock.hcl` zaznamenáva vybrané verzie a kontrolné súčty providerov — patrí do Gitu, aby všetci dostali rovnakú verziu.
+</Question>
+
+<Question q='Čo znamená `version = "~> 1.48.0"`?'>
+Ľubovoľná verzia ≥ 1.48.0 a < 1.49.0 — mení sa len posledné číslo.
+</Question>
+
+<Question q="Aký je rozdiel medzi labelom resourcu a argumentom `name`?">
+Label (`resource "typ" "LABEL"`) je meno v kóde — pod ním Terraform resource sleduje v state a odkazuje naň (`typ.LABEL.id`). `name` je argument, ktorý dostane cloud — meno, ktoré uvidíš v konzole.
+</Question>
+
+<Question q="Prečo použiť `terraform plan -out=tfplan` a `terraform apply tfplan`?">
+`apply` potom vykoná presne plán, ktorý si videl, aj keď sa medzitým zmenil manifest alebo skutočnosť. Bez uloženého plánu si `apply` urobí nový plán, ktorý môže byť iný.
+</Question>
+
+<Question q="Ako zistíš, ktoré resourcy Terraform v priečinku spravuje?">
+`terraform state list` — vypíše adresy resourcov zo state (napr. `openstack_compute_keypair_v2.student-keypair`).
+</Question>
+
+<Question q="Prečo nepatrí heslo do `provider.tf` a kam ho dať?">
+Súbor ide do Gitu — heslo by videl každý s prístupom (a skenery ako GitGuardian ho nájdu). Daj ho do premenných prostredia, ktoré provider číta sám (`OS_PASSWORD`, `OS_USERNAME`, …), v CI do maskovaných premenných.
+</Question>
+
+## Cvičenia
+
+Prvé dve cvičenia sa dajú robiť bez cloudu — providery `hashicorp/local` (súbory) a vstavaný `terraform_data` netreba nikde prihlasovať.
+
+### 2.1 · Prvý resource lokálne
+
+V novom priečinku vytvor `provider.tf` s providerom `hashicorp/local` (verzia `~> 2.5`) a `subor.tf` s resourcom `local_file`, ktorý vytvorí `pozdrav.txt` s textom `Ahoj, Terraform!`. Urob init, uložený plán, apply a over `state list`.
+
+<p class="practises">Precvičíš: `required_providers`, blok `resource`, `init`, `plan -out`, `apply`, `state list`.</p>
+
+<Solution variant="hint">
+Argumenty `local_file` sú `filename` a `content`. Cesta k aktuálnemu priečinku: `${path.module}`.
+</Solution>
+
+<Solution>
+
+```hcl title="provider.tf"
+terraform {
+  required_providers {
+    local = {
+      source  = "hashicorp/local"
+      version = "~> 2.5"
+    }
+  }
+}
+```
+
+```hcl title="subor.tf"
+resource "local_file" "pozdrav" {
+  filename = "${path.module}/pozdrav.txt"
+  content  = "Ahoj, Terraform!\n"
+}
+```
+
+```bash
+terraform init
+terraform plan -out=tfplan     # Plan: 1 to add, 0 to change, 0 to destroy.
+terraform apply tfplan
+cat pozdrav.txt                # Ahoj, Terraform!
+terraform state list           # local_file.pozdrav
+terraform plan                 # No changes.
+```
+
+</Solution>
+
+### 2.2 · Prečítaj uložený plán
+
+Zmeň text v `subor.tf`, ulož plán do `zmena.tfplan` a prečítaj ho bez toho, aby si ho aplikoval. Čo sa stane s `pozdrav.txt`?
+
+<p class="practises">Precvičíš: `plan -out`, `terraform show`, čítanie plánu.</p>
+
+<Solution>
+
+```bash
+terraform plan -out=zmena.tfplan
+terraform show zmena.tfplan
+```
+
+```text
+  # local_file.pozdrav must be replaced
+-/+ resource "local_file" "pozdrav" {
+      ~ content              = <<-EOT # forces replacement
+…
+Plan: 1 to add, 0 to change, 1 to destroy.
+```
+
+`local_file` nevie obsah zmeniť na mieste — zmena `content` **vynúti nahradenie** (`-/+`: zmaže a vytvorí znova). `cat zmena.tfplan` by vypísal len binárny zip.
+
+</Solution>
+
+### 2.3 · Keypair v OpenStacku
+
+Napíš `keypair.tf` pre svoj verejný kľúč (resource `openstack_compute_keypair_v2`). Label aj meno v cloude nech obsahujú tvoje meno. Ak máš prístup k OpenStack cloudu, aplikuj ho. Inak aspoň `init` a `validate` s providerom z tejto kapitoly.
+
+<p class="practises">Precvičíš: blok `resource`, `public_key` bez komentára.</p>
+
+<Solution>
+
+```bash
+cat ~/.ssh/id_ed25519.pub
+# ssh-ed25519 AAAAC3Nza… jano@notebook   ← komentár na konci vynechaj
+```
+
+```hcl title="keypair.tf"
+resource "openstack_compute_keypair_v2" "jano-keypair" {
+  name       = "jano-keypair"
+  public_key = "ssh-ed25519 AAAAC3Nza…"
+}
+```
+
+```bash
+terraform init
+terraform validate     # Success! The configuration is valid.
+terraform plan -out=tfplan && terraform apply tfplan
+```
+
+</Solution>

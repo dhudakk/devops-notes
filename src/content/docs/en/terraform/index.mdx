@@ -1,0 +1,26 @@
+---
+title: Terraform
+description: Four-day Terraform course (lecturer Ľubo). Infrastructure as Code on Open Telekom Cloud (OpenStack) — providers, resources and data sources, the plan/apply workflow, state, security groups, virtual machines.
+kind: overview
+sidebar:
+  order: 0
+  label: Course overview
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+import ChapterList from '../../../../components/ChapterList.astro';
+
+## Chapters
+
+<ChapterList course="terraform" />
+
+## For revision
+
+<CardGrid>
+  <LinkCard title="Cheat sheet" description="Commands, project layout, HCL blocks, plan symbols, and pitfalls on one page." href="/devops-notes/en/terraform/tahak/" />
+  <LinkCard title="Sources" description="Recordings, files from the bastion and from GitLab, where each chapter comes from, what was tested, and corrections to the lecture." href="/devops-notes/en/terraform/zdroje/" />
+</CardGrid>
+
+## Course timeline
+
+1. **Day 1** — Infrastructure as Code, Open Telekom Cloud, Terraform as a declarative provisioning tool, comparison with Ansible, architecture (core, providers, provisioners), single and team workflow, `init`/`plan`/`apply`/`destroy`, the state file. On the bastion server: project layout with `00-tenant-base`, the OpenStack provider, `terraform init`, the `resource` block, a keypair, `plan -out` and `apply`, `state list`, a security group and rules, `type.label.id` references, update in place, `validate` and `fmt`. The `01-single-instance` directory: data sources, `locals`, a networking port, a compute instance, flavors, SSH, and `terraform destroy` (the VM didn't boot; fixed on day 2).

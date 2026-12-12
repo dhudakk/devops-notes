@@ -106,11 +106,11 @@ export const courses: Course[] = [
   {
     id: 'terraform',
     abbr: 'Tf',
-    status: 'planned',
+    status: 'active',
     label: { sk: 'Terraform', en: 'Terraform' },
     summary: {
-      sk: 'Infrastructure as Code, providery, state, moduly a plan/apply workflow.',
-      en: 'Infrastructure as Code, providers, state, modules, and the plan/apply workflow.',
+      sk: 'Infrastructure as Code v Open Telekom Cloude: deklaratívny prístup, providery a provisionery, init/plan/apply/destroy, state, resourcy a data sources, security groupy a virtuálky v OpenStacku.',
+      en: 'Infrastructure as Code on Open Telekom Cloud: the declarative approach, providers and provisioners, init/plan/apply/destroy, state, resources and data sources, security groups, and virtual machines on OpenStack.',
     },
   },
 ];

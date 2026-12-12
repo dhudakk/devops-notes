@@ -1,0 +1,214 @@
+---
+title: Čo je Terraform
+description: Infrastructure as Code, deklaratívny vs. imperatívny prístup, Terraform vs. Ansible, architektúra (core, providery, provisionery), single a team workflow, príkazy init, plan, apply a destroy a Terraform state file.
+kind: chapter
+day: 1
+sidebar:
+  order: 1
+  label: 01 · Čo je Terraform
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+import Pipeline from '../../../components/Pipeline.astro';
+
+<KeyPoints>
+- **Infrastructure as Code (IaC)** — celá infraštruktúra (siete, VM, load balancery, security groupy) je popísaná v kóde a uložená v **Gite** ako *source of truth*. Žiadne ručné klikanie v konzole.
+- **Terraform** je **deklaratívny** provisioning nástroj od HashiCorpu: napíšeš, *aký stav chceš* (5 VM), a Terraform sám zistí, čo treba pridať alebo zmazať. Jazyk **HCL**, súbory `.tf` (*manifesty*), napísaný v Go.
+- Terraform **vytvára infraštruktúru** (resource orchestration), Ansible/Chef/Puppet ju **konfigurujú** (configuration management) — nemiešať.
+- Terraform je len **binárka** (core). S cloudom hovorí cez **providery** (pluginy, stiahne ich `terraform init`). **Provisionery** spúšťajú príkazy lokálne alebo na vytvorenom stroji.
+- Workflow: **`init` → `plan` → `apply`** (a `destroy`). Stav infraštruktúry si Terraform pamätá v **`terraform.tfstate`** — v tíme vzdialene (remote state, napr. S3), nikdy ho needituj ručne.
+</KeyPoints>
+
+## Infrastructure as Code
+
+*Infrastructure as Code (IaC) is the management of infrastructure (networks, virtual machines, load balancers, and connection topology) in a descriptive model, using the same versioning as DevOps team uses for source code.* (zo slajdov)
+
+Celý manažment infraštruktúry vyzerá ako softvér — *„It's all software“*. Workflow je rovnaký ako pri kóde:
+
+<Pipeline steps={['Code', 'Version Control', 'Code Review', 'Integrate', 'Deploy']} caption="Infrastructure as Code workflow (zo slajdov): editor (VS Code), Git, review, validácia syntaxe, nasadenie do cloudu." />
+
+Kľúčové je, že **nič sa nerobí ručne**: žiadne vyklikané VM, subnet, security groupa ani pravidlo. Všetko je v kóde v Gite. Na kurze sa najprv pracuje s Terraformom na príkazovom riadku a v druhej polovici sa všetko presunie do **GitLab CI/CD** (vlastný Docker obraz s Terraformom a Ansiblom).
+
+### Cloud z kurzu
+
+Všetko sa na kurze robí v **Open Telekom Cloude** (OTC, dnes premenovaný na **T Cloud**), ktorý je postavený na **OpenStacku**. Pre Terraform je všetko **resource** — VM, disk aj security groupa. Služby, s ktorými sa na kurze stretneš:
+
+| Oblasť | Služba | Na čo |
+| --- | --- | --- |
+| compute | **ECS** — Elastic Cloud Server | virtuálne stroje |
+| storage | **EVS** — Elastic Volume Service | disky (block storage) |
+| storage | **OBS** — Object Storage (S3) | vzdialený Terraform state |
+| network | **ELB**, VPC, Elastic IP | load balancer, siete |
+| security | security groupy a pravidlá, KMS | firewall, SSH kľúče |
+| — | **IMS** — Image Management Service | vlastné obrazy (tie sa stavajú nástrojom **Packer**, tiež od HashiCorpu) |
+
+## Čo je Terraform
+
+Zo slajdu *Terraform*:
+
+- *A provisioning declarative tool based on Infrastructure as a Code paradigm.*
+- Vlastná syntax — **HCL** (*HashiCorp Configuration Language*).
+- Napísaný v **Go**.
+- Mení infraštruktúru **bezpečne a predvídateľne** (*safely and predictably*) — lektor sa k tomu počas kurzu stále vracal: plán presne ukáže, čo sa stane.
+- **Plugin-based** architektúra — Terraform sám nevie nič o konkrétnom cloude, povieš mu, ktorého providera chceš, a ten si stiahne.
+- Podporuje všetkých veľkých cloud providerov a dáva im spoločný jazyk.
+
+Konfiguračné súbory majú príponu **`.tf`** a hovorí sa im aj **manifesty** (*Terraform manifest*).
+
+:::note[Licencia a OpenTofu]
+Na slajde stojí *open source*, to už neplatí — HashiCorp v roku 2023 zmenil licenciu Terraformu na Business Source License. Komunita preto vytvorila fork **OpenTofu** (príkaz `tofu`, rovnaký jazyk). Lektorov tím už prešiel na OpenTofu, kurz je ešte na Terraforme.
+:::
+
+### Deklaratívny vs. imperatívny prístup
+
+Zo slajdu *Comparison — Ansible, Chef, Puppet*: tieto nástroje vznikli na **configuration management**. *Suggestion: do not try to mix configuration management and resource orchestration.* Terraform infraštruktúru **vytvorí** (orchestrácia), Ansible ju potom **nakonfiguruje**.
+
+| | Deklaratívny | Imperatívny |
+| --- | --- | --- |
+| čo píšeš | **cieľový stav** | **kroky**, ako sa k nemu dostať |
+| príklady (zo slajdov) | Terraform, Puppet, Salt | Ansible, Chef |
+| zmažeš riadok s používateľom | používateľ zmizne | používateľ ostane — zmazanie musíš napísať zvlášť |
+| mal si 3 VM, zmeníš číslo na 5 | Terraform pridá **2** | pridá **5** → spolu **8**, rátať musíš sám |
+
+To, čo je zapísané v `.tf` súboroch, **presne odráža realitu**. Ak chceš 3 VM namiesto 5, zmeníš číslo a Terraform dve zmaže.
+
+### Ďalšie možnosti (a prečo nie)
+
+- **Knižnice** ako boto, Fog alebo Apache Libcloud — *low-level access to API*. Niektoré sú pre konkrétny cloud, iné dávajú spoločné rozhranie viacerým. Hodia sa na rýchle jednorazové volania API.
+- **Vlastné skripty** (napr. Bash, ktorý vytvorí VM) — zo slajdu: chybové a zdĺhavé (*error-prone and tedious*), veľa ľudskej práce, len minimálne funkcie, ťažko sa prispôsobujú meniacemu sa prostrediu. Môže to byť rýchlejšie ako Terraform, ale stratíš *safely and predictably*.
+
+## Architektúra
+
+Slajd *Architecture* (diagram z internetu):
+
+- **Terraform Core** — samotná binárka `terraform`.
+- cez **RPC** volá **pluginy** — **providery** a **provisionery** (napísané v Go).
+- plugin používa **klientsku knižnicu** daného cloudu a cez **HTTPS** hovorí s jeho API (*upstream APIs*).
+
+Ako používateľa ťa to až tak nezaujíma — pracuješ s príkazmi a Terraform si to na pozadí zmanažuje sám.
+
+### Providery
+
+*Terraform is used to create, manage, and update infrastructure resources such as physical machines, VMs, network switches, containers, and more. Almost any infrastructure type can be represented as a resource in Terraform.* (zo slajdov)
+
+**Provider** rozumie API konkrétnej platformy a sprístupní jej resourcy. Terraformu len zadeklaruješ, ktorého providera chceš, a `terraform init` si ho stiahne z internetu.
+
+- **IaaS** — Alibaba Cloud, AWS, GCP, Microsoft Azure, **OpenStack**,
+- **PaaS** — napr. Heroku,
+- **SaaS** — napr. Terraform Cloud, DNSimple, Cloudflare.
+
+V registri na [registry.terraform.io ↗](https://registry.terraform.io/browse/providers) ich boli na kurze takmer 8 000. Aj napr. DNS v Cloudflare teda môžeš spravovať Terraformom namiesto Ansiblu, a mať ho tak v IaC.
+
+### Provisionery
+
+*Provisioners can be used to model specific actions on the local machine or on a remote machine in order to prepare servers or other infrastructure objects for service.* (zo slajdov)
+
+Spúšťajú kód **lokálne alebo na vytvorenom stroji** po jeho vytvorení — tak Terraform odovzdá prácu configuration managementu (Ansiblu). Na kurze sa použije `null_resource` s provisionerom `local-exec` a `remote-exec` (a existuje aj `file`).
+
+## Workflow
+
+### Jeden človek
+
+<Pipeline steps={['tf config', 'init', 'plan', 'apply']} caption="Single workflow (zo slajdov): DevOps inžinier napíše manifesty, init stiahne providery, plan ukáže zmeny, apply ich vykoná v cloude. Stav je v lokálnom súbore (local state)." />
+
+### Tím
+
+V tíme pracuje viac ľudí nad tým istým priečinkom s manifestmi. Kód je v **Gite**, pushuje sa do **GitLabu** a celé `init → plan → apply` beží v **pipeline** (na slajde je Jenkins). State už nie je lokálny, ale **vzdialený** (*remote state*) — `init` urobí *backend initialization* a state je napr. v objektovom úložisku **S3**.
+
+**State locking** (zámok, aby state nemenili dvaja naraz) lektorov tím nepoužíva — v GitLabe beží naraz iba jedna pipeline.
+
+## Príkazy init, plan, apply, destroy
+
+| Príkaz | Čo robí |
+| --- | --- |
+| `terraform init` | inicializuje pracovný priečinok: kontrola syntaxe, **stiahne providery** (treba internet; provisionery sú vstavané), inicializuje **backend** (kde bude state). Prvý príkaz po napísaní konfigurácie. Bezpečné spustiť **viackrát** — nikdy nezmaže konfiguráciu ani state. |
+| `terraform plan` | **vykonávací plán**: najprv *refresh* (zistí skutočný stav), porovná ho s konfiguráciou a vypíše, čo pridá, zmení a zmaže. S `-out=súbor` plán uloží — **súbor nie je šifrovaný**. |
+| `terraform apply` | vykoná zmeny, aby skutočnosť zodpovedala konfigurácii — alebo presne uložený plán (`terraform apply tfplan`). |
+| `terraform destroy` | zmaže všetko, čo Terraform v tomto priečinku spravuje. *Measure twice, cut once*, zváž `-target`, nespúšťaj na produkcii. |
+
+Príklad z prednášky: pred týždňom si vytvoril 3 ECS. Teraz v konfigurácii prepíšeš `3` na `5`. `plan` po refreshi zistí, že sú 3, chceš 5 → ukáže **2 na pridanie**. Pri zmene na 2 ukáže **1 na zmazanie**.
+
+:::tip[Destroy zakomentovaním]
+Vďaka deklaratívnemu prístupu lektorov tím `terraform destroy` v praxi nepoužíva. Na zmazanie stačí manifest zakomentovať (alebo zmazať) — Terraform zistí, že resourcov má byť 0, a v ďalšom `apply` ich zmaže. Zmena tak ide cez Git a review ako každá iná.
+:::
+
+## Terraform state file
+
+*Terraform must store state about your managed infrastructure and configuration. This state is used by Terraform to map real world resources to your configuration, keep track of metadata, and to improve performance for large infrastructures.* (zo slajdov)
+
+- Predvolene je to lokálny súbor **`terraform.tfstate`** v pracovnom priečinku. Vznikne vždy, lokálne alebo — s backendom — vzdialene.
+- V tíme patrí **vzdialene** (*remote state*). Keby mal každý svoj lokálny, mal by každý iný obraz tej istej infraštruktúry a navzájom by si ju prepisovali.
+- Zálohuj ho, zapni **verzovanie a šifrovanie**.
+- **Needituj ho ručne** — lektorov tím to urobil len párkrát vo výnimočných prípadoch.
+
+## Otestuj sa
+
+<Question q="Čo znamená, že Terraform je deklaratívny? Čo sa stane, keď v konfigurácii zmeníš 3 VM na 5 — a čo pri imperatívnom nástroji?">
+Píšeš cieľový stav, nie kroky. Terraform porovná skutočnosť s konfiguráciou a pridá **2** VM. Imperatívny nástroj (napr. Ansible) by spustil vytvorenie 5 ďalších → 8 VM. Počty si musíš strážiť sám.
+</Question>
+
+<Question q="Aký je rozdiel medzi Terraformom a Ansiblom podľa kurzu?">
+Terraform robí **resource orchestration** — vytvára infraštruktúru (VM, siete, disky). Ansible robí **configuration management** — konfiguruje, čo na nej beží. Odporúčanie zo slajdov: nemiešať ich. Terraform môže Ansible spustiť cez provisioner.
+</Question>
+
+<Question q="Čo je provider a kedy sa stiahne?">
+Plugin, ktorý rozumie API konkrétnej platformy (OpenStack, AWS, Cloudflare…) a sprístupní jej resourcy. Stiahne ho `terraform init` z registra — preto Terraform pri `init` potrebuje internet.
+</Question>
+
+<Question q="Aký je rozdiel medzi providerom a provisionerom?">
+Provider vytvára a spravuje resourcy cez API. Provisioner spustí príkazy lokálne (`local-exec`) alebo na vytvorenom stroji (`remote-exec`) po jeho vytvorení — napr. pustí Ansible.
+</Question>
+
+<Question q="Čo robí `terraform plan` pred tým, ako vypíše zmeny?">
+Refresh — zistí skutočný stav resourcov. Potom ho porovná s konfiguráciou (desired state) a vypíše rozdiel: čo pridá, zmení a zmaže.
+</Question>
+
+<Question q="Prečo patrí state v tíme na vzdialené úložisko?">
+State je obraz infraštruktúry, ktorý Terraform mapuje na konfiguráciu. Keby ho mal každý lokálne, každý by mal iný obraz tej istej infraštruktúry a navzájom by si ju prepisovali. Vzdialený state (napr. S3) je jeden pre všetkých.
+</Question>
+
+<Question q="Môžeš `terraform init` spustiť viackrát?">
+Áno, je to bezpečné — nikdy nezmaže konfiguráciu ani state. Providery, ktoré už má, znova nesťahuje (*Reusing previous version*).
+</Question>
+
+## Cvičenia
+
+### 1.1 · Nainštaluj Terraform
+
+Nainštaluj si Terraform na svoj počítač a over verziu. (Na kurze bol už pripravený na bastion serveri.)
+
+<p class="practises">Precvičíš: `terraform version`.</p>
+
+<Solution>
+
+Podľa [návodu HashiCorpu ↗](https://developer.hashicorp.com/terraform/install) — napr. na macOS `brew tap hashicorp/tap && brew install hashicorp/tap/terraform`, na Ubuntu z repozitára HashiCorpu (`apt install terraform`), alebo stiahni zip so samotnou binárkou z [releases.hashicorp.com ↗](https://releases.hashicorp.com/terraform/) a daj ju do `PATH`.
+
+```bash
+terraform version
+# Terraform v1.17.3
+# on darwin_arm64
+```
+
+Terraform je jediná binárka — bez providerov ešte nevie s ničím pracovať.
+
+</Solution>
+
+### 1.2 · Deklaratívne alebo imperatívne?
+
+Rozhodni pri každom príklade, či ide o deklaratívny alebo imperatívny prístup:
+
+1. `for i in 1 2 3; do openstack server create vm-$i …; done`
+2. `count = 3` v manifeste Terraformu
+3. Ansible úloha `user: name=jano state=present`, ktorú zo súboru zmažeš
+
+<p class="practises">Precvičíš: deklaratívny vs. imperatívny prístup.</p>
+
+<Solution>
+
+1. **Imperatívny** — skript hovorí, *čo urobiť*. Spustený dvakrát vytvorí 6 VM (alebo zlyhá na rovnakých menách).
+2. **Deklaratívny** — hovorí, *koľko ich má byť*. Opakovaný `apply` nič nezmení.
+3. **Imperatívny** v zmysle prednášky — zmazaním úlohy sa používateľ nezmaže. Musíš napísať `state=absent`. (Samotný modul `user` je idempotentný, ale playbook nepozná stav, ktorý *nie je* zapísaný.)
+
+</Solution>

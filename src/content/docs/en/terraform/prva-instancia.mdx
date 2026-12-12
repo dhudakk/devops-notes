@@ -1,0 +1,413 @@
+---
+title: The first virtual machine
+description: A new working directory 01-single-instance, data sources for existing resources, locals, a networking port with security groups and a fixed IP, a compute instance (image, flavor, availability zone, keypair), dependency order, SSH to the VM, a failed boot, and terraform destroy.
+kind: chapter
+day: 1
+sidebar:
+  order: 4
+  label: 04 · First VM
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- Every new working directory needs **its own `provider.tf` and `terraform init`** — it knows nothing about `00-tenant-base`.
+- A **data source** (`data "TYPE" "NAME" { … }`) is a **read-only** view of a resource that already exists (created by Terraform elsewhere or by hand). Terraform only reads it; it neither creates nor deletes it. Reference: `data.TYPE.NAME.id`.
+- **`openstack_networking_port_v2`** is like a network card: network, subnet, fixed IP, and security groups. **`openstack_compute_instance_v2`** is the VM: `image_name`, `flavor_name` (CPU + RAM), `availability_zone`, `key_pair`, and `network { port = … }`.
+- The creation order comes from **references** (the port first, then the VM), not the order in the file. The plan has lots of `(known after apply)` — the cloud fills those in.
+- **`terraform destroy`** deletes everything in the current directory (asks for `yes`). In the course only in `01-single-instance`; `00-tenant-base` stays.
+</KeyPoints>
+
+## A new working directory
+
+```bash
+mkdir ~/01-single-instance && cd ~/01-single-instance
+```
+
+Don't put it under `00-tenant-base` — that's just the base so the key and groups needn't be repeated. To Terraform the new directory is **a completely new project**: it doesn't know `00-tenant-base` exists or that there are security groups in it. So it needs the provider again:
+
+```bash
+cp ../00-tenant-base/provider.tf .
+terraform init
+```
+
+Without `provider.tf`, `init` fails — Terraform guessed the provider `hashicorp/openstack`, which doesn't exist (the right one is `terraform-provider-openstack/openstack`):
+
+```text
+Error: Failed to query available provider packages
+
+Could not retrieve the list of available versions for provider
+hashicorp/openstack: provider registry registry.terraform.io does not have a
+provider named registry.terraform.io/hashicorp/openstack
+```
+
+That's why the lecturer's team has a `provider.tf` in **every** directory.
+
+## Data sources
+
+*A data source in Terraform is a read-only configuration block that allows Terraform to fetch and use information from external APIs, existing cloud infrastructure, or other Terraform configurations without managing their lifecycle.*
+
+- **Read-only** — Terraform only reads it.
+- **No lifecycle** — `plan`/`apply`/`destroy` don't create, change, or delete it.
+- It doesn't matter whether the resource was created by another Terraform project (like `00-tenant-base` here) or by someone in the console. What matters is that it **exists**.
+
+```hcl
+data "openstack_networking_secgroup_v2" "sg-student" {
+  name = "sg-student"
+}
+```
+
+`data "TYPE" "LOCAL_NAME"` — the type comes from the docs (data sources have their own section in the registry), the local name is your choice. Logically it's named after the group it reads. The `name` argument says **which** group to look for in the cloud. It's like declaring a variable: you declare it here and use it below.
+
+A reference to a data source starts with **`data`**:
+
+```hcl
+data.openstack_networking_secgroup_v2.sg-student.id     # data source
+openstack_networking_secgroup_v2.sg-student.id          # resource (in 00-tenant-base)
+```
+
+If no such group exists (a typo in the name), `plan` fails right away — data sources are read on every plan.
+
+## locals
+
+The lecturer put the IP address and network IDs into a separate file:
+
+```hcl title="01-single-instance/locals.tf"
+locals {
+  ip_address = "<IP_VM1>"
+  subnet_id  = "<SUBNET_ID>"
+  network_id = "<NETWORK_ID>"
+}
+```
+
+The `locals` block defines **local values** — named constants of the project. Use them as `local.ip_address` (the block is `locals`, but the reference is `local.` without the *s*). Every participant got three IP addresses: the first for one VM, the second for the second VM with multiple instances, the third for the load balancer. The network and subnet were the same for everyone.
+
+Where do the network and subnet IDs come from? The cloud admins assigned them to the lecturer's team eight years ago and they haven't changed since, so they're hard-coded. (They could also be read with a data source, e.g. `openstack_networking_network_v2` by name.)
+
+## The VM: port and instance
+
+```hcl title="01-single-instance/instance.tf"
+data "openstack_networking_secgroup_v2" "sg-academy-default" {
+  name = "sg-academy-default"
+}
+
+data "openstack_networking_secgroup_v2" "sg-student" {
+  name = "sg-student"
+}
+
+data "openstack_compute_keypair_v2" "student-keypair" {
+  name = "student-keypair"
+}
+
+resource "openstack_networking_port_v2" "primary_port" {
+  network_id = local.network_id
+  security_group_ids = [
+    data.openstack_networking_secgroup_v2.sg-student.id,
+    data.openstack_networking_secgroup_v2.sg-academy-default.id,
+  ]
+  admin_state_up = "true"
+  fixed_ip {
+    subnet_id  = local.subnet_id
+    ip_address = local.ip_address
+  }
+}
+
+resource "openstack_compute_instance_v2" "student-vm" {
+  name              = "student-vm"
+  image_name        = "Standard_Ubuntu_22.04_latest"
+  flavor_name       = "s3.medium.4"
+  availability_zone = "eu-de-03"
+  key_pair          = data.openstack_compute_keypair_v2.student-keypair.name
+
+  network {
+    port = openstack_networking_port_v2.primary_port.id
+  }
+}
+```
+
+### Data sources
+
+- `sg-student` and `student-keypair` — your resources from `00-tenant-base`.
+- `sg-academy-default` — the **project's default group**, created when the project was set up (it had a different name in the course). It opens the way to package repositories, DNS, the proxy, and other services the VM needs. It's shared by everyone.
+
+### Networking port
+
+[`openstack_networking_port_v2` ↗](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_port_v2) is an abstraction layer — think of a **network card** (NIC). Attached to it are:
+
+- `network_id` — the network (the only required argument),
+- `fixed_ip { subnet_id, ip_address }` — the subnet and a fixed IP,
+- `security_group_ids` — a list of security groups. Data sources → the reference starts with `data.` and takes the **`id`**.
+
+The security groups and the network could go straight into `openstack_compute_instance_v2`. The lecturer's team had trouble with that on changes (lifecycle), though. Since then everything network-related is on the port and changes happen only at its level. Not even the lecturer could explain `admin_state_up` — the port is up (`true` is also the default).
+
+### Compute instance
+
+| Argument | Value | Meaning |
+| --- | --- | --- |
+| `name` | `student-vm` | the VM name in the console |
+| `image_name` | `Standard_Ubuntu_22.04_latest` | the OS image (OTC public images) |
+| `flavor_name` | `s3.medium.4` | the **flavor** = a combination of vCPU and RAM — `s3.medium.4` is 1 vCPU and 4 GB |
+| `availability_zone` | `eu-de-03` | a zone in the `eu-de` region (there are three: `eu-de-01`, `-02`, `-03`) |
+| `key_pair` | `data….student-keypair.name` | which key to put on the VM — here the **name**, not the `id` |
+| `network { port }` | `openstack_networking_port_v2.primary_port.id` | attaches the port. It's a resource, so no `data.` |
+
+You find flavors and images in the cloud console (e.g. by starting to create an ECS by hand without finishing) — the provider docs don't list them, because every cloud has different ones and they change. In AWS it's called an *instance type*. When choosing a flavor:
+
+- don't undersize (the VM can't keep up),
+- don't oversize — you pay for everything. A VM at 20–30 % load is needlessly big; around **50–60 %** with headroom is sensible.
+
+The `openstack_compute_instance_v2` docs have many examples — attached disks, booting from a volume, `user_data` (the course gets to them later).
+
+### Order
+
+The order of blocks in the file doesn't matter — Terraform builds a **dependency graph** from the references. First it reads the data sources, then creates the port (the VM needs its `id`), finally the VM. It's clearer to write the file in that order anyway: data sources, port, instance.
+
+```bash
+terraform graph    # dependencies in DOT format
+```
+
+```text
+"openstack_compute_instance_v2.student-vm" -> "data.openstack_compute_keypair_v2.student-keypair";
+"openstack_compute_instance_v2.student-vm" -> "openstack_networking_port_v2.primary_port";
+"openstack_networking_port_v2.primary_port" -> "data.openstack_networking_secgroup_v2.sg-academy-default";
+"openstack_networking_port_v2.primary_port" -> "data.openstack_networking_secgroup_v2.sg-student";
+```
+
+## Plan and apply
+
+```bash
+terraform plan -out=tfplan
+```
+
+```text
+data.openstack_compute_keypair_v2.student-keypair: Reading...
+data.openstack_networking_secgroup_v2.sg-student: Reading...
+…
+  # openstack_compute_instance_v2.student-vm will be created
+  + resource "openstack_compute_instance_v2" "student-vm" {
+      + access_ip_v4        = (known after apply)
+      …
+      + name                = "student-vm"
+      + power_state         = "active"
+      …
+      + network {
+          + fixed_ip_v4    = (known after apply)
+          + mac            = (known after apply)
+          + port           = (known after apply)
+          …
+        }
+    }
+
+  # openstack_networking_port_v2.primary_port will be created
+  + resource "openstack_networking_port_v2" "primary_port" {
+      + admin_state_up     = true
+      + mac_address        = (known after apply)
+      + network_id         = "<NETWORK_ID>"
+      + security_group_ids = [
+          + "…",
+          + "…",
+        ]
+      …
+      + fixed_ip {
+          + ip_address = "<IP_VM1>"
+          + subnet_id  = "<SUBNET_ID>"
+        }
+    }
+
+Plan: 2 to add, 0 to change, 0 to destroy.
+```
+
+- Data sources are only read (*Reading…*) — they're not among the resources to create.
+- The plan lists resources alphabetically, **not in creation order**.
+- Lots of `(known after apply)` — MAC address, ID, … the cloud decides.
+
+```bash
+terraform apply tfplan
+```
+
+```text
+openstack_networking_port_v2.primary_port: Creating...
+openstack_networking_port_v2.primary_port: Creation complete after 6s [id=…]
+openstack_compute_instance_v2.student-vm: Creating...
+openstack_compute_instance_v2.student-vm: Still creating... [10s elapsed]
+openstack_compute_instance_v2.student-vm: Still creating... [20s elapsed]
+openstack_compute_instance_v2.student-vm: Creation complete after 24s [id=…]
+
+Apply complete! Resources: 2 added, 0 changed, 0 destroyed.
+```
+
+First the port, then the VM — in under half a minute. In the console the VM shows: the Ubuntu 22.04 image, the keypair, the system disk (the default, small one — a 20 GB data disk comes later), the network card with the IP, and both security groups. Only 22 is allowed inbound.
+
+## SSH to the VM
+
+The user on Ubuntu images is **`ubuntu`**:
+
+```bash
+ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no ubuntu@<IP_VM1>
+```
+
+- Without `-i`, `ssh` tries only the **default key names** (`~/.ssh/id_rsa`, `id_ecdsa`, `id_ed25519`, …). A key with another name must be given with `-i` — one participant got *Permission denied (publickey)* without `-i` and got in with it.
+- `-o StrictHostKeyChecking=no` — the VM will be deleted and re-created often on the same IP with a new host fingerprint. Without the option `ssh` stops you with a changed-key warning and you'd have to delete the entry from `~/.ssh/known_hosts` (`ssh-keygen -R <IP_VM1>`).
+- Give the VM time after it's created. While **cloud-init** (first-boot initialisation) runs, SSH isn't listening yet — in the course that took 30–80 seconds.
+
+### The VM didn't boot
+
+On day 1 nobody could connect to their VM — `ssh` and `nc` reported **`Connection refused`** even after several minutes. The VM's console log showed that **cloud-init** hadn't reached the point where login is ready. The lecturer tried changing the image (`image_name` → Red Hat). The plan showed **update in-place** — the OpenStack provider reinstalls (*rebuilds*) the VM when the image changes instead of creating a new one. It didn't help.
+
+The fix came on the morning of day 2: the security group was missing **egress rules to the cloud's internal services** — the file `sg-otcservice.tf` in `00-tenant-base` ([chapter 3](/devops-notes/en/terraform/security-groupy/#egress-to-otc-services)). After applying it and re-creating the VM, SSH connected within a minute.
+
+## terraform destroy
+
+At the end of the day the lecturer asked everyone to delete their VM and free the IP addresses — **only in `01-single-instance`**. The keypair and security groups in `00-tenant-base` stay. Other directories will use them as data sources and they cost nothing.
+
+```bash
+cd ~/01-single-instance
+terraform destroy
+```
+
+```text
+  # openstack_compute_instance_v2.student-vm will be destroyed
+  - resource "openstack_compute_instance_v2" "student-vm" {
+  …
+  # openstack_networking_port_v2.primary_port will be destroyed
+  …
+Plan: 0 to add, 0 to change, 2 to destroy.
+
+Do you really want to destroy all resources?
+  Terraform will destroy all your managed infrastructure, as shown above.
+  There is no undo. Only 'yes' will be accepted to approve.
+
+  Enter a value: yes
+…
+Destroy complete! Resources: 2 destroyed.
+```
+
+Destroy deletes in **reverse** creation order — first the VM, then the port. Data sources stay untouched.
+
+## Test yourself
+
+<Question q="Why isn't `terraform init` without `provider.tf` enough in `01-single-instance`?">
+A working directory is a separate project — it doesn't know the provider from `00-tenant-base`. Without `required_providers` Terraform looks for `hashicorp/openstack`, which doesn't exist in the registry, and `init` fails.
+</Question>
+
+<Question q="How does a data source differ from a resource?">
+A data source is read-only — it only reads an existing object (from another project or created by hand); Terraform doesn't create, change, or delete it. A resource has its whole lifecycle managed by Terraform. A reference to a data source starts with `data.`.
+</Question>
+
+<Question q="How do you refer to the `id` of a security group read by the data source `sg-student`?">
+`data.openstack_networking_secgroup_v2.sg-student.id`.
+</Question>
+
+<Question q="Why are the security groups and the IP on the port and not directly on the instance?">
+The port works like a network card. With the network set directly in `openstack_compute_instance_v2` the lecturer's team had trouble on changes (lifecycle). On the port, network changes happen without touching the VM.
+</Question>
+
+<Question q="What is a flavor and how do you choose one?">
+A combination of vCPU and RAM (e.g. `s3.medium.4` = 1 vCPU, 4 GB). Don't undersize, but don't oversize either — you pay for everything. Around 50–60 % load is sensible.
+</Question>
+
+<Question q="In what order does Terraform create the port and the VM, and why, when the VM is first in the file?">
+The port first, then the VM. The VM refers to `openstack_networking_port_v2.primary_port.id`, so the port must exist first. The dependency graph decides the order, not the order in the file.
+</Question>
+
+<Question q="Why did `ssh ubuntu@<IP>` report `Permission denied (publickey)` but work with `-i`?">
+Without `-i`, `ssh` tries only the default key names (`id_rsa`, `id_ed25519`, …). A key with another name must be given with `-i ~/.ssh/name` (or renamed, or added to `~/.ssh/config`).
+</Question>
+
+<Question q="What does `terraform destroy` run in `01-single-instance` delete?">
+Only the resources in this directory's state — the VM and the port. It deletes neither the data sources (keypair, security groups) nor anything in `00-tenant-base`.
+</Question>
+
+## Exercises
+
+### 4.1 · A data source, locally
+
+Without a cloud: in a new directory (provider `hashicorp/local`) create a file `kluc.pub` by hand. Read it with a `local_file` data source and use a `local_file` resource to make a copy `authorized_keys`. Then delete `kluc.pub` and run `plan`.
+
+<p class="practises">Practises: the `data` block, the reference `data.TYPE.NAME.attribute`, data source vs. resource.</p>
+
+<Solution>
+
+```hcl title="main.tf"
+data "local_file" "kluc" {
+  filename = "${path.module}/kluc.pub"
+}
+
+resource "local_file" "kopia" {
+  filename = "${path.module}/authorized_keys"
+  content  = data.local_file.kluc.content
+}
+```
+
+```bash
+echo "ssh-ed25519 AAAATEST jano@notebook" > kluc.pub
+terraform init && terraform apply
+terraform state list
+# data.local_file.kluc
+# local_file.kopia
+rm kluc.pub && terraform plan
+# Error: Read local file data source error
+```
+
+Someone else (you, by hand) created `kluc.pub` — Terraform only reads it and won't delete it on `destroy`. When the source is missing, the plan fails, just like with a typo in a security group name.
+
+</Solution>
+
+### 4.2 · A second VM
+
+Write `instance.tf` for a VM `student-vm02` with the Ubuntu 22.04 image, a flavor with 1 vCPU and 8 GB RAM (`s3.medium.8`), in zone `eu-de-01`, with IP `<IP_VM2>`. Use the same data sources as in the chapter.
+
+<p class="practises">Practises: port, compute instance, data sources, locals.</p>
+
+<Solution>
+
+```hcl title="locals.tf"
+locals {
+  ip_address = "<IP_VM2>"
+  subnet_id  = "<SUBNET_ID>"
+  network_id = "<NETWORK_ID>"
+}
+```
+
+In the chapter's `instance.tf` change the instance:
+
+```hcl
+resource "openstack_compute_instance_v2" "student-vm02" {
+  name              = "student-vm02"
+  image_name        = "Standard_Ubuntu_22.04_latest"
+  flavor_name       = "s3.medium.8"
+  availability_zone = "eu-de-01"
+  key_pair          = data.openstack_compute_keypair_v2.student-keypair.name
+
+  network {
+    port = openstack_networking_port_v2.primary_port.id
+  }
+}
+```
+
+If it's a new directory, don't forget `cp ../00-tenant-base/provider.tf .` and `terraform init`.
+
+</Solution>
+
+### 4.3 · Delete, but not everything
+
+The directory has a VM, a port, and a data disk. You want to delete only the VM. How, without `terraform destroy`, and what does the plan show?
+
+<p class="practises">Practises: declarative destroy, reading a plan.</p>
+
+<Solution>
+
+Comment out (or delete) the `openstack_compute_instance_v2` block — and everything that refers to it (e.g. the disk attachment). Then:
+
+```bash
+terraform plan -out=tfplan
+# - destroy
+# Plan: 0 to add, 0 to change, 1 to destroy.
+terraform apply tfplan
+```
+
+Terraform compares the state with the configuration: the resource is in the state but not in the code → it deletes it. That's what the lecturer's team does instead of `terraform destroy`. A one-off `terraform destroy -target=openstack_compute_instance_v2.student-vm` works too, but then the code wouldn't match reality — the next `apply` would create the VM again.
+
+</Solution>

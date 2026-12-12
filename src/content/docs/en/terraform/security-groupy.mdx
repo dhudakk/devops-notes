@@ -1,0 +1,306 @@
+---
+title: Security groups and rules
+description: An OpenStack security group and rules (ingress, egress, ports, CIDR), referring to another resource with type.label.id and implicit dependencies, update in place vs. replacement in the plan, terraform validate and terraform fmt, egress to OTC services.
+kind: chapter
+day: 1
+sidebar:
+  order: 3
+  label: 03 · Security groups
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- A **security group** (`openstack_networking_secgroup_v2`) is the VM's firewall. **Rules** (`openstack_networking_secgroup_rule_v2`) are separate resources, and each must belong to a group through `security_group_id`.
+- Refer to another resource with **`TYPE.LABEL.ATTRIBUTE`**, e.g. `openstack_networking_secgroup_v2.sg-student.id`. From that Terraform knows the group must be created **before** the rule.
+- `remote_ip_prefix` must be a valid **CIDR** — a single IP is `/32`.
+- In the plan tell apart **`~` update in-place** (non-destructive) and **`-/+` replace** (delete and create again → outage). Read the plan carefully.
+- **`terraform validate`** checks the configuration without the cloud. **`terraform fmt`** reformats it to the standard style.
+</KeyPoints>
+
+## The security group
+
+You need to reach the VM over **SSH (port 22)** — that needs a firewall. In OpenStack that's a **security group** onto which individual **rules** (*security group rules*) are "mapped". In the course everyone has one group described as `ALL`, and rules for SSH and later HTTP go into it. Rules can be split into several groups too (e.g. one for a web server) — in the lecturer's team one group usually has several rules.
+
+```hcl title="00-tenant-base/security-group.tf"
+resource "openstack_networking_secgroup_v2" "sg-student" {
+  name                 = "sg-student"
+  description          = "ALL"
+  delete_default_rules = true
+}
+```
+
+- `name` is required, `description` optional.
+- **`delete_default_rules = true`** — OpenStack adds default rules to a new group (all outgoing traffic allowed). They get deleted so the group holds **only what's in the code**.
+
+The type name contains `networking` — in OpenStack that's the network service **Neutron** (the compute service is **Nova**; you'll see both names in the docs).
+
+After `plan` and `apply` the group is in the console, **with no rules** yet and no VM. On its own it's useless — rules and VMs come next.
+
+## Rules
+
+```hcl title="00-tenant-base/sg-ssh.tf"
+resource "openstack_networking_secgroup_rule_v2" "allow_ssh_student" {
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 22
+  port_range_max    = 22
+  remote_ip_prefix  = "10.0.0.0/8"
+  security_group_id = openstack_networking_secgroup_v2.sg-student.id
+}
+
+resource "openstack_networking_secgroup_rule_v2" "outbound_ssh_student" {
+  direction         = "egress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  remote_ip_prefix  = "10.0.0.0/8"
+  security_group_id = openstack_networking_secgroup_v2.sg-student.id
+}
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `direction` | **`ingress`** = incoming (inbound), **`egress`** = outgoing (outbound). Required. |
+| `ethertype` | `IPv4` or `IPv6`. Required. |
+| `protocol` | `tcp`, `udp`, `icmp`… (the docs list many) |
+| `port_range_min`, `port_range_max` | the port range. **Same number = one port**; without them all ports |
+| `remote_ip_prefix` | from where (ingress) or to where (egress) — a **CIDR** |
+| `security_group_id` | which group the rule belongs to. Required. |
+
+The first rule lets SSH in from the internal network `10.0.0.0/8`, the second allows outgoing TCP to the same network.
+
+### CIDR
+
+Asked whether an IP must have a prefix: the docs say *must be a valid CIDR*. The lecturer's team used to leave it out sometimes, but the lecturer recommends always writing the prefix:
+
+| Notation | What it covers |
+| --- | --- |
+| `10.0.0.5/32` | one address |
+| `10.0.0.0/24` | `10.0.0.0`–`10.0.0.255` (the last octet varies) |
+| `10.0.0.0/16` | the last two octets vary |
+| `10.0.0.0/8` | the whole `10.x.x.x` network |
+
+### Referring to another resource
+
+```hcl
+security_group_id = openstack_networking_secgroup_v2.sg-student.id
+#                   └──────────── type ───────────┘ └ label ─┘ └ attribute
+```
+
+Terraform knows the group's `id` only after it's created — in the first plan it was `(known after apply)`. From the reference it knows the rule **depends** on the group and creates them in the right order (an *implicit dependency*). Some arguments want an `id`, others a `name` — the docs tell you.
+
+An error from the course — `_v2` was missing in the reference:
+
+```text
+Error: Reference to undeclared resource
+
+  on sg-ssh.tf line 8, in resource "openstack_networking_secgroup_rule_v2" "allow_ssh_student":
+   8:   security_group_id = openstack_networking_secgroup.sg-student.id
+
+A managed resource "openstack_networking_secgroup" "sg-student" has not been
+declared in the root module.
+```
+
+You choose the rule labels (`allow_ssh_student`, `outbound_ssh_student`) yourself again — make it clear what the rule does.
+
+After `apply`:
+
+```bash
+terraform state list
+```
+
+```text
+openstack_compute_keypair_v2.student-keypair
+openstack_networking_secgroup_rule_v2.allow_ssh_student
+openstack_networking_secgroup_rule_v2.outbound_ssh_student
+openstack_networking_secgroup_v2.sg-student
+```
+
+In the console the group now shows one inbound rule (22) and one outbound.
+
+## Egress to OTC services
+
+:::caution[Added at the start of day 2]
+At the end of day 1 nobody could connect to the new VMs (*connection refused*) — [chapter 4](/devops-notes/en/terraform/prva-instancia/#the-vm-didnt-boot). On the morning of day 2 the lecturer said the problem was in this security group and sent another file for `00-tenant-base`: outgoing traffic to the **cloud's internal services**.
+:::
+
+```hcl title="00-tenant-base/sg-otcservice.tf"
+resource "openstack_networking_secgroup_rule_v2" "sg_otc_service1" {
+  direction         = "egress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 1
+  port_range_max    = 65535
+  remote_ip_prefix  = "100.64.0.0/10"
+  security_group_id = openstack_networking_secgroup_v2.sg-student.id
+}
+
+resource "openstack_networking_secgroup_rule_v2" "sg_otc_service2" {
+  direction         = "egress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 1
+  port_range_max    = 65535
+  remote_ip_prefix  = "198.19.0.0/16"
+  security_group_id = openstack_networking_secgroup_v2.sg-student.id
+}
+```
+
+`100.64.0.0/10` and `198.19.0.0/16` are the ranges where OTC provides internal services (e.g. internal DNS in `100.125.0.0/16`, which is inside the first one). Why exactly this was missing: `delete_default_rules` deleted the default "all outgoing traffic allowed" rule, and the project's default group didn't allow these ranges either. A participant summed it up that morning: *"I thought this was already part of the default group, but no, we had to add it extra."* The course didn't go into which service the VM needed at boot. The file belongs **only in `00-tenant-base`**. One participant put it in `01-single-instance` by mistake. Terraform loads every `.tf` in a directory, and since `sg-student` isn't a resource there (only a data source), the plan fails with *Reference to undeclared resource*. If it were, the rules would be created a second time.
+
+## A change: update in place
+
+You fix a typo in `description` and run `plan`:
+
+```text
+  # openstack_networking_secgroup_v2.sg-student will be updated in-place
+  ~ resource "openstack_networking_secgroup_v2" "sg-student" {
+      ~ description          = "ALL" -> "SSH a HTTP"
+        id                   = "…"
+        name                 = "sg-student"
+        # (4 unchanged attributes hidden)
+    }
+
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+| Symbol | Action | |
+| --- | --- | --- |
+| `+` | create | creates |
+| `~` | **update in-place** | changes the existing resource, **non-destructive** |
+| `-/+` | **replace** | deletes and creates again — the plan shows `# forces replacement` |
+| `-` | destroy | deletes |
+
+The lecturer stressed **reading the plan carefully**. If you overlook a destroy or replace, the resource is created again, but until the whole GitLab pipeline runs you have a 15–20 minute outage in production. That's *safely and predictably* — the plan tells you exactly what will happen.
+
+## terraform validate and terraform fmt
+
+```bash
+terraform validate
+```
+
+```text
+Success! The configuration is valid.
+```
+
+It checks syntax and references **without accessing the cloud** — you don't have to run `plan` for that. (`plan` and `init` check too.) HCL indentation doesn't matter; a messy file is still valid.
+
+```bash
+terraform fmt
+```
+
+```text
+keypair.tf
+security-group.tf
+```
+
+It reformats every `.tf` in the directory to the standard style (two-space indentation, aligned `=`) and prints **which files it changed**. `terraform fmt -check` changes nothing — it only returns a non-zero exit code when something isn't formatted (useful in CI).
+
+## Test yourself
+
+<Question q="Why are rules separate resources, and how are they tied to a group?">
+In the OpenStack provider the group (`openstack_networking_secgroup_v2`) and the rule (`openstack_networking_secgroup_rule_v2`) are separate. The rule is attached to the group with `security_group_id = openstack_networking_secgroup_v2.LABEL.id` — without it the rule would "hang in thin air" (it's required).
+</Question>
+
+<Question q="How does Terraform know to create the group before the rule?">
+From the reference `openstack_networking_secgroup_v2.sg-student.id` — the rule needs the group's `id`, which exists only after the group is created. Such an implicit dependency decides the order; the order in the files doesn't matter.
+</Question>
+
+<Question q="What does `delete_default_rules = true` do, and what happened when more egress rules were missing?">
+It deletes the default rules OpenStack adds to a new group (all outgoing traffic allowed). Only what's in the code stays in the group. In the course you then couldn't connect to the VM. Egress rules to the cloud's internal services (`100.64.0.0/10`, `198.19.0.0/16`) in `sg-otcservice.tf` fixed it.
+</Question>
+
+<Question q="How do you write a single IP address in `remote_ip_prefix`?">
+With the `/32` prefix, e.g. `10.0.0.5/32` — the argument expects a CIDR.
+</Question>
+
+<Question q="What do the plan symbols `~` and `-/+` mean, and why do they matter?">
+`~` is update in-place — the resource changes without being deleted. `-/+` is replace — delete and create again (for a VM: an outage, a new VM). An overlooked replace in production means an outage.
+</Question>
+
+<Question q="What is the difference between `terraform validate` and `terraform fmt`?">
+`validate` checks whether the configuration is valid (syntax, references, required arguments) — it changes nothing. `fmt` changes files — it unifies the formatting. It has no effect on validity.
+</Question>
+
+## Exercises
+
+### 3.1 · A rule for HTTP
+
+Add a file `sg-http.tf` to `00-tenant-base` with a rule that lets TCP port 80 from `10.0.0.0/8` into your group. Check with a plan that one resource is added.
+
+<p class="practises">Practises: `openstack_networking_secgroup_rule_v2`, referring to the group.</p>
+
+<Solution>
+
+```hcl title="sg-http.tf"
+resource "openstack_networking_secgroup_rule_v2" "allow_http_student" {
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 80
+  port_range_max    = 80
+  remote_ip_prefix  = "10.0.0.0/8"
+  security_group_id = openstack_networking_secgroup_v2.sg-student.id
+}
+```
+
+```bash
+terraform plan -out=tfplan     # Plan: 1 to add, 0 to change, 0 to destroy.
+```
+
+On day 2 of the course such a rule is added for 443 and 8080 too — in a version with `count`.
+
+</Solution>
+
+### 3.2 · Find the mistakes
+
+This file has three mistakes. Find them, then check with `terraform validate`.
+
+```hcl
+resource "openstack_networking_secgroup_rule_v2" "allow-ssh" {
+  direction         = "inbound"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 22
+  port_range_max    = 22
+  remote_ip_prefix  = "10.0.0.5"
+  security_group_id = openstack_networking_secgroup.sg-student.id
+}
+```
+
+<p class="practises">Practises: rule arguments, CIDR, referring to a resource.</p>
+
+<Solution>
+
+1. `direction` is `ingress`, not `inbound`. (Neither `validate` nor `plan` catches it — the cloud API rejects the value only at `apply`.)
+2. `remote_ip_prefix` without a prefix — correctly `10.0.0.5/32`.
+3. The reference is missing `_v2`: `openstack_networking_secgroup_v2.sg-student.id`. `validate` reports *Reference to undeclared resource*.
+
+</Solution>
+
+### 3.3 · Update vs. replace, locally
+
+With the provider from exercise 2.1 add `resource "terraform_data" "popis" { input = "prvá verzia" }`, apply it, then change `input`. Change the text in `local_file` too. Which resource changes in place and which is replaced?
+
+<p class="practises">Practises: reading a plan, `~` vs. `-/+`.</p>
+
+<Solution>
+
+```text
+  # local_file.pozdrav must be replaced
+-/+ resource "local_file" "pozdrav" {
+      ~ content              = <<-EOT # forces replacement
+…
+  # terraform_data.popis will be updated in-place
+  ~ resource "terraform_data" "popis" {
+      ~ input  = "prvá verzia" -> "druhá verzia"
+…
+Plan: 1 to add, 1 to change, 1 to destroy.
+```
+
+`terraform_data` changes `input` in place (`~`). `local_file` deletes the file and creates it again when the content changes (`-/+`, *forces replacement*). "1 to add, 1 to destroy" is that one replaced resource.
+
+</Solution>

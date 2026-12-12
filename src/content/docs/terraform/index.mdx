@@ -1,0 +1,26 @@
+---
+title: Terraform
+description: Štvordňový kurz Terraform (lektor Ľubo). Infrastructure as Code v Open Telekom Cloude (OpenStack) — providery, resourcy a data sources, plan/apply workflow, state, security groupy, virtuálky.
+kind: overview
+sidebar:
+  order: 0
+  label: Prehľad kurzu
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+import ChapterList from '../../../components/ChapterList.astro';
+
+## Kapitoly
+
+<ChapterList course="terraform" />
+
+## Na opakovanie
+
+<CardGrid>
+  <LinkCard title="Ťahák" description="Príkazy, štruktúra projektu, bloky HCL, symboly v pláne a pasce na jednej stránke." href="/devops-notes/terraform/tahak/" />
+  <LinkCard title="Zdroje" description="Záznamy, súbory z bastionu a z GitLabu, z čoho vznikla ktorá kapitola, čo bolo odskúšané a opravy oproti prednáške." href="/devops-notes/terraform/zdroje/" />
+</CardGrid>
+
+## Priebeh kurzu
+
+1. **Deň 1** — Infrastructure as Code, Open Telekom Cloud, Terraform ako deklaratívny provisioning nástroj, porovnanie s Ansiblom, architektúra (core, providery, provisionery), single a team workflow, `init`/`plan`/`apply`/`destroy`, state file. Na bastion serveri: štruktúra projektu s `00-tenant-base`, OpenStack provider, `terraform init`, blok `resource`, keypair, `plan -out` a `apply`, `state list`, security groupa a pravidlá, odkazy `typ.label.id`, update in place, `validate` a `fmt`. Priečinok `01-single-instance`: data sources, `locals`, networking port, compute instance, flavor, SSH a `terraform destroy` (VM nenabootovala, opravené 2. deň).

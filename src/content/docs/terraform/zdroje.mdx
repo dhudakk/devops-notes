@@ -1,0 +1,50 @@
+---
+title: Zdroje
+description: Z čoho vznikla ktorá kapitola kurzu Terraform, čo bolo odskúšané, čo v poznámkach zámerne chýba a opravy oproti prednáške.
+kind: sources
+sidebar:
+  order: 99
+---
+
+Kurz **Terraform** (štyri dni, 7.–10. 12. 2026) vedie Ľubo. Poznámky vznikli z prepisu záznamov (Soniox), zo snímok obrazovky na kontrolu kódu a výstupov a z vlastných `.tf` súborov z kurzu: priečinky z bastion servera (práca na príkazovom riadku) a projekt z GitLabu (pipeline v druhej polovici kurzu). Prezentácia ani zdieľaný dokument k dispozícii neboli. Text, ktorý bol iba na slajdoch v zázname, je označený „zo slajdov“.
+
+:::note[Čo v poznámkach zámerne chýba]
+Prihlasovacie údaje do cloudu (meno, heslo, doména a ID projektu sú `<USER>`, `<PASSWORD>`, `<DOMAIN>`, `<TENANT_ID>`), osobné ID účastníkov (v menách resourcov je `student`), IP adresy (`<IP_VM1>` …), ID siete a subnetu (`<NETWORK_ID>`, `<SUBNET_ID>`), meno predvolenej security groupy projektu (`sg-academy-default`), interné adresy GitLabu a registra obrazov, bucket so state, verejné kľúče a mená účastníkov. Snímky obrazovky do poznámok nejdú — terminál ukazoval interné IP adresy. Slajdy s diagramami sú prepísané do textu.
+:::
+
+:::caution[Čo bolo a nebolo spustené]
+Prístup do OTC pri písaní poznámok nebol. Odskúšané je lokálne s **Terraform 1.17.3** a **1.5.7** (verzia z kurzu) a OpenStack providerom **1.48.0**: `init` (aj výstup a vzniknuté `.terraform/`, `.terraform.lock.hcl`), `validate` a `fmt -check` pre kód z 2.–4. kapitoly, `graph` pre 4. kapitolu, `fmt` na rozhádzanom súbore, `plan` a `plan -out` + `show` pre kód z 2. a 3. kapitoly (OpenStack provider sa pri pláne nových resourcov do cloudu neprihlasuje, takže plán vyšiel aj bez prístupu; výstup v 2. kapitole je z neho — data sources zo 4. kapitoly už prístup potrebujú). Ďalej chyby: `init` bez `provider.tf` (*hashicorp/openstack*), riadok navyše v súbore (*Argument or block definition required*), odkaz bez `_v2` (*Reference to undeclared resource*), IP bez prefixu a `direction = "inbound"` (`validate` aj `plan` ich prepustia). Zo schémy providera: povinné argumenty, `admin_state_up`, premenné prostredia `OS_*`, rebuild pri zmene obrazu. Cvičenia s `hashicorp/local` 2.9.1 a `terraform_data` (create, update in-place, replace, drift, data source, destroy) prebehli celé.
+
+**Nespustené (deň 1):** `apply` a `destroy` v OTC (keypair, security groupy, port, VM), chyba *failed to generate fingerprint*, SSH na VM, boot a cloud-init, konzola cloudu. Výstupy `apply` a plánu VM sú zo záznamu.
+:::
+
+## Materiály
+
+| Materiál | Obsah |
+| --- | --- |
+| záznam 1. dňa (4 h 41 min; prestávka 00:40–01:00, obed 02:22–03:45; koniec skôr — VM nenabootovali) | prepis zvuku (Soniox), slajdy (00:01–00:28), snímky terminálu na kontrolu výstupov |
+| súbory z bastion servera (vlastné) | `00-tenant-base`, `01-single-instance`, `02-multiple-instances` (+ `-refactored`), `03-single-instance_remote-exec`, `04-single-instance_local-exec`, `05-elb-apache` |
+| projekt z GitLabu (vlastný) | `.gitlab-ci.yml`, `manifest/01-simple_instance` … `04-elb` |
+| [Terraform Registry ↗](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs) | dokumentácia OpenStack providera, z ktorej lektor čítal argumenty |
+
+## Z čoho je ktorá kapitola
+
+| Kapitola | Zdroj |
+| --- | --- |
+| [01 · Čo je Terraform](/devops-notes/terraform/co-je-terraform/) | deň 1 — záznam 00:01–00:28 (záznam začína po úvode); slajdy *IaC Overview*, *Infrastructure as Code Workflow*, *Open Telekom Cloud*, *Infographic*, *Terraform*, *Comparison — Ansible, Chef, Puppet*, *Boto, Fog, Apache-Libcloud*, *Custom tooling and scripting*, *Architecture*, *Single workflow*, *Team workflow*, *Terraform providers*, *Terraform provisioners*, *Terraform Core: init, plan, apply, destroy*, *Terraform state file* |
+| [02 · Provider a prvý resource](/devops-notes/terraform/prvy-resource/) | deň 1 — záznam 00:28–00:34 (bastion, štruktúra projektu, `00-tenant-base`), 01:01–01:16 (`provider.tf`, registry, premenné prostredia, `init`), 01:16–01:29 (blok resource, keypair, dokumentácia, súkromný kľúč), 01:31–01:53 (`plan`, `-out`, `apply`, chyby účastníkov), 01:52–01:53 (`state list`); výstup plánu zo snímky 01:32 |
+| [03 · Security groupy](/devops-notes/terraform/security-groupy/) | deň 1 — záznam 01:53–02:04 (security groupa, `delete_default_rules`, update in place), 02:04–02:19 (pravidlá, CIDR, odkaz `typ.label.id`, chyba s `_v2`), 02:20–02:22 (`validate`, `fmt`); deň 2 — záznam 00:00–00:14 (`sg-otcservice.tf`); kód z vlastných súborov z bastionu |
+| [04 · Prvá virtuálka](/devops-notes/terraform/prva-instancia/) | deň 1 — záznam 03:45–04:02 (data sources, networking port, compute instance, flavor, zóny), 04:02–04:17 (nový priečinok, `provider.tf`, IP adresy, `plan`, `apply`), 04:18–04:41 (konzola, SSH, zlyhaný boot, zmena obrazu, `destroy`, `-i`); deň 2 — záznam 00:02–00:12 (SSH funguje, `-i`, `StrictHostKeyChecking`); výstupy zo snímok 04:15 a 04:17 |
+
+## Opravy
+
+**Deň 1**
+
+- **Slajd *Terraform* — „Open source“** — od verzie 1.6 (zmena licencie ohlásená v auguste 2023) je Terraform pod Business Source License, nie open source. Lektor to na kurze spomenul. Verzia 1.5.7 z kurzu je posledná pod pôvodnou licenciou MPL 2.0. Open source fork je **OpenTofu**.
+- **Slajd *Terraform Core: init*** — cesty `terraform.d/plugins/linux_amd64` a `.terraform/plugins/linux_amd64` sú z Terraformu 0.12. Od 0.13 sú providery v `.terraform/providers/<register>/<namespace>/<meno>/<verzia>/<os_arch>/`.
+- **„init stiahne providerov aj provisionerov“** — sťahujú sa len **providery**. Provisionery `local-exec`, `remote-exec` a `file` sú vstavané v Terraforme.
+- **`.terraform.lock.hcl` ako „log“** — je to *dependency lock file*: zaznamenaná verzia a kontrolné súčty providerov. Patrí do Gitu.
+- **Uložený plán sa „už spätne neprečíta“** — `cat` z neho nič nevyčíta (zip), ale `terraform show tfplan` ho vypíše čitateľne.
+- **Slajd *Comparison* — Ansible ako imperatívny** — väčšina modulov Ansiblu je deklaratívna a idempotentná (`state: present`). Imperatívny je v tom, že úlohy idú v poradí a playbook nepozná stav, ktorý v ňom nie je zapísaný — zmazaná úloha nič nezmaže. Presne to bol príklad z prednášky.
+- **Príčina zlyhaného bootu** — lektor na konci dňa skúšal iný obraz. Ráno 2. dňa povedal, že problém bol v security groupe, a pridal egress pravidlá na služby cloudu (`sg-otcservice.tf`).
+- **„SSH zoberie kľúč automaticky z `.ssh`“** — iba kľúče s predvolenými menami (`id_rsa`, `id_ecdsa`, `id_ed25519` …). Iné meno treba zadať cez `-i`.

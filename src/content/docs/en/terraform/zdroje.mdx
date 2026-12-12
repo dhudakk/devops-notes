@@ -1,0 +1,50 @@
+---
+title: Sources
+description: Where each chapter of the Terraform course comes from, what was tested, what is deliberately left out, and corrections to the lecture.
+kind: sources
+sidebar:
+  order: 99
+---
+
+The **Terraform** course (four days, 7–10 Dec 2026) is taught by Ľubo. The notes come from transcripts of the recordings (Soniox), screenshots used to check code and output, and my own `.tf` files from the course: the directories from the bastion server (command-line work) and the project from GitLab (pipelines in the second half of the course). Neither the presentation nor a shared document was available. Text that was only on the slides in the recording is marked "from the slides".
+
+:::note[What is deliberately left out]
+Cloud credentials (user, password, domain, and project ID are `<USER>`, `<PASSWORD>`, `<DOMAIN>`, `<TENANT_ID>`), participants' personal IDs (resource names use `student`), IP addresses (`<IP_VM1>` …), network and subnet IDs (`<NETWORK_ID>`, `<SUBNET_ID>`), the name of the project's default security group (`sg-academy-default`), the internal GitLab and image registry addresses, the state bucket, public keys, and participants' names. No screenshots go into the notes — the terminal showed internal IP addresses. The slides with diagrams are rewritten as text.
+:::
+
+:::caution[What was and wasn't run]
+There was no access to OTC while writing the notes. Tested locally with **Terraform 1.17.3** and **1.5.7** (the course version) and the OpenStack provider **1.48.0**: `init` (including the output and the resulting `.terraform/`, `.terraform.lock.hcl`), `validate` and `fmt -check` for the code in chapters 2–4, `graph` for chapter 4, `fmt` on a messy file, `plan` and `plan -out` + `show` for the code in chapters 2 and 3 (the OpenStack provider doesn't log in to the cloud when planning new resources, so the plan worked without access; the output in chapter 2 comes from it — the data sources in chapter 4 do need access). Also these errors: `init` without `provider.tf` (*hashicorp/openstack*), an extra line in a file (*Argument or block definition required*), a reference without `_v2` (*Reference to undeclared resource*), an IP without a prefix and `direction = "inbound"` (both `validate` and `plan` let them through). From the provider schema: required arguments, `admin_state_up`, the `OS_*` environment variables, rebuild on an image change. The exercises with `hashicorp/local` 2.9.1 and `terraform_data` (create, update in-place, replace, drift, data source, destroy) ran in full.
+
+**Not run (day 1):** `apply` and `destroy` in OTC (keypair, security groups, port, VM), the *failed to generate fingerprint* error, SSH to the VM, boot and cloud-init, the cloud console. The `apply` output and the VM plan are from the recording.
+:::
+
+## Materials
+
+| Material | Content |
+| --- | --- |
+| day 1 recording (4 h 41 min; break 00:40–01:00, lunch 02:22–03:45; ended early — the VMs didn't boot) | audio transcript (Soniox), slides (00:01–00:28), terminal screenshots to check output |
+| files from the bastion server (my own) | `00-tenant-base`, `01-single-instance`, `02-multiple-instances` (+ `-refactored`), `03-single-instance_remote-exec`, `04-single-instance_local-exec`, `05-elb-apache` |
+| the GitLab project (my own) | `.gitlab-ci.yml`, `manifest/01-simple_instance` … `04-elb` |
+| [Terraform Registry ↗](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs) | the OpenStack provider docs the lecturer read the arguments from |
+
+## Where each chapter comes from
+
+| Chapter | Source |
+| --- | --- |
+| [01 · What is Terraform](/devops-notes/en/terraform/co-je-terraform/) | day 1 — recording 00:01–00:28 (the recording starts after the introduction); slides *IaC Overview*, *Infrastructure as Code Workflow*, *Open Telekom Cloud*, *Infographic*, *Terraform*, *Comparison — Ansible, Chef, Puppet*, *Boto, Fog, Apache-Libcloud*, *Custom tooling and scripting*, *Architecture*, *Single workflow*, *Team workflow*, *Terraform providers*, *Terraform provisioners*, *Terraform Core: init, plan, apply, destroy*, *Terraform state file* |
+| [02 · Provider and first resource](/devops-notes/en/terraform/prvy-resource/) | day 1 — recording 00:28–00:34 (bastion, project layout, `00-tenant-base`), 01:01–01:16 (`provider.tf`, registry, environment variables, `init`), 01:16–01:29 (resource block, keypair, docs, private key), 01:31–01:53 (`plan`, `-out`, `apply`, participants' errors), 01:52–01:53 (`state list`); plan output from the screenshot at 01:32 |
+| [03 · Security groups](/devops-notes/en/terraform/security-groupy/) | day 1 — recording 01:53–02:04 (security group, `delete_default_rules`, update in place), 02:04–02:19 (rules, CIDR, `type.label.id` references, the `_v2` error), 02:20–02:22 (`validate`, `fmt`); day 2 — recording 00:00–00:14 (`sg-otcservice.tf`); code from my own bastion files |
+| [04 · First VM](/devops-notes/en/terraform/prva-instancia/) | day 1 — recording 03:45–04:02 (data sources, networking port, compute instance, flavor, zones), 04:02–04:17 (new directory, `provider.tf`, IP addresses, `plan`, `apply`), 04:18–04:41 (console, SSH, failed boot, image change, `destroy`, `-i`); day 2 — recording 00:02–00:12 (SSH works, `-i`, `StrictHostKeyChecking`); output from the screenshots at 04:15 and 04:17 |
+
+## Corrections
+
+**Day 1**
+
+- **The *Terraform* slide — "Open source"** — since version 1.6 (license change announced in August 2023) Terraform is under the Business Source License, not open source. The lecturer mentioned this in the course. Version 1.5.7 used in the course is the last one under the original MPL 2.0 license. The open-source fork is **OpenTofu**.
+- **The *Terraform Core: init* slide** — the paths `terraform.d/plugins/linux_amd64` and `.terraform/plugins/linux_amd64` are from Terraform 0.12. Since 0.13 providers live in `.terraform/providers/<registry>/<namespace>/<name>/<version>/<os_arch>/`.
+- **"init downloads providers and provisioners"** — only **providers** are downloaded. The `local-exec`, `remote-exec`, and `file` provisioners are built into Terraform.
+- **`.terraform.lock.hcl` as a "log"** — it's the *dependency lock file*: the recorded provider versions and checksums. It belongs in Git.
+- **A saved plan "can't be read back"** — `cat` shows nothing useful (it's a zip), but `terraform show tfplan` prints it readably.
+- **The *Comparison* slide — Ansible as imperative** — most Ansible modules are declarative and idempotent (`state: present`). It's imperative in that tasks run in order and a playbook doesn't know about state that isn't written in it — a deleted task deletes nothing. That was exactly the lecture's example.
+- **The cause of the failed boot** — at the end of the day the lecturer tried a different image. On the morning of day 2 the lecturer said the problem was in the security group and added egress rules to the cloud's services (`sg-otcservice.tf`).
+- **"SSH takes the key from `.ssh` automatically"** — only keys with default names (`id_rsa`, `id_ecdsa`, `id_ed25519` …). Another name must be given with `-i`.

@@ -1,0 +1,413 @@
+---
+title: Prvá virtuálka
+description: Nový pracovný priečinok 01-single-instance, data source na existujúce resourcy, locals, networking port so security groupami a pevnou IP, compute instance (image, flavor, availability zone, keypair), poradie podľa závislostí, SSH na VM, zlyhaný boot a terraform destroy.
+kind: chapter
+day: 1
+sidebar:
+  order: 4
+  label: 04 · Prvá virtuálka
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Každý nový pracovný priečinok potrebuje **vlastný `provider.tf` a `terraform init`** — o `00-tenant-base` nič nevie.
+- **Data source** (`data "TYP" "MENO" { … }`) je **read-only** pohľad na resource, ktorý už existuje (vytvorený Terraformom inde alebo ručne). Terraform ho len načíta, nevytvára ani nemaže. Odkaz: `data.TYP.MENO.id`.
+- **`openstack_networking_port_v2`** je ako sieťová karta: sieť, subnet, pevná IP a security groupy. **`openstack_compute_instance_v2`** je VM: `image_name`, `flavor_name` (CPU + RAM), `availability_zone`, `key_pair` a `network { port = … }`.
+- Poradie vytvárania určujú **odkazy** (najprv port, potom VM), nie poradie v súbore. V pláne je veľa `(known after apply)` — doplní ich cloud.
+- **`terraform destroy`** zmaže všetko z aktuálneho priečinka (spýta sa `yes`). Na kurze iba v `01-single-instance`, `00-tenant-base` ostáva.
+</KeyPoints>
+
+## Nový pracovný priečinok
+
+```bash
+mkdir ~/01-single-instance && cd ~/01-single-instance
+```
+
+Nedávaj ho pod `00-tenant-base` — to je len základňa, aby sa kľúč a groupy nemuseli opakovať. Nový priečinok je pre Terraform **úplne nový projekt**: nevie, že existuje `00-tenant-base`, ani že sú tam security groupy. Preto potrebuje znova providera:
+
+```bash
+cp ../00-tenant-base/provider.tf .
+terraform init
+```
+
+Bez `provider.tf` hlási `init` chybu — Terraform hádal providera `hashicorp/openstack`, ktorý neexistuje (správny je `terraform-provider-openstack/openstack`):
+
+```text
+Error: Failed to query available provider packages
+
+Could not retrieve the list of available versions for provider
+hashicorp/openstack: provider registry registry.terraform.io does not have a
+provider named registry.terraform.io/hashicorp/openstack
+```
+
+Preto v projektoch lektorovho tímu je `provider.tf` v **každom** priečinku.
+
+## Data source
+
+*A data source in Terraform is a read-only configuration block that allows Terraform to fetch and use information from external APIs, existing cloud infrastructure, or other Terraform configurations without managing their lifecycle.*
+
+- **Read-only** — Terraform ho iba prečíta.
+- **Žiadny lifecycle** — `plan`/`apply`/`destroy` ho nevytvárajú, nemenia ani nemažú.
+- Nezáleží, či resource vytvoril iný Terraform projekt (ako tu `00-tenant-base`) alebo niekto ručne v konzole. Dôležité je, že **existuje**.
+
+```hcl
+data "openstack_networking_secgroup_v2" "sg-student" {
+  name = "sg-student"
+}
+```
+
+`data "TYP" "LOCAL_NAME"` — typ je z dokumentácie (data sources majú v registri vlastnú sekciu), local name si zvolíš. Logicky dostane meno podľa groupy, ktorú načítava. Argument `name` hovorí, **ktorú** groupu v cloude hľadať. Je to ako deklarácia premennej: tu ju len zadeklaruješ, použiješ nižšie.
+
+Odkaz na data source začína slovom **`data`**:
+
+```hcl
+data.openstack_networking_secgroup_v2.sg-student.id     # data source
+openstack_networking_secgroup_v2.sg-student.id          # resource (v 00-tenant-base)
+```
+
+Ak taká groupa neexistuje (preklep v mene), `plan` hneď zlyhá — data sources sa načítajú pri každom pláne.
+
+## locals
+
+IP adresu a ID siete lektor dal do samostatného súboru:
+
+```hcl title="01-single-instance/locals.tf"
+locals {
+  ip_address = "<IP_VM1>"
+  subnet_id  = "<SUBNET_ID>"
+  network_id = "<NETWORK_ID>"
+}
+```
+
+Blok `locals` definuje **lokálne hodnoty** — pomenované konštanty projektu. Použiješ ich ako `local.ip_address` (v bloku `locals`, ale pri použití `local.` bez *s*). Každý účastník dostal tri IP adresy: prvú pre jednu VM, druhú pre druhú VM pri viacerých inštanciách, tretiu pre load balancer. Sieť a subnet boli pre všetkých rovnaké.
+
+Odkiaľ sú ID siete a subnetu? Lektorovmu tímu ich pridelili správcovia cloudu pred ôsmimi rokmi a odvtedy sa nezmenili, preto sú zapísané napevno. (Dali by sa načítať aj data sourcom, napr. `openstack_networking_network_v2` podľa mena.)
+
+## VM: port a inštancia
+
+```hcl title="01-single-instance/instance.tf"
+data "openstack_networking_secgroup_v2" "sg-academy-default" {
+  name = "sg-academy-default"
+}
+
+data "openstack_networking_secgroup_v2" "sg-student" {
+  name = "sg-student"
+}
+
+data "openstack_compute_keypair_v2" "student-keypair" {
+  name = "student-keypair"
+}
+
+resource "openstack_networking_port_v2" "primary_port" {
+  network_id = local.network_id
+  security_group_ids = [
+    data.openstack_networking_secgroup_v2.sg-student.id,
+    data.openstack_networking_secgroup_v2.sg-academy-default.id,
+  ]
+  admin_state_up = "true"
+  fixed_ip {
+    subnet_id  = local.subnet_id
+    ip_address = local.ip_address
+  }
+}
+
+resource "openstack_compute_instance_v2" "student-vm" {
+  name              = "student-vm"
+  image_name        = "Standard_Ubuntu_22.04_latest"
+  flavor_name       = "s3.medium.4"
+  availability_zone = "eu-de-03"
+  key_pair          = data.openstack_compute_keypair_v2.student-keypair.name
+
+  network {
+    port = openstack_networking_port_v2.primary_port.id
+  }
+}
+```
+
+### Data sources
+
+- `sg-student` a `student-keypair` — tvoje resourcy z `00-tenant-base`.
+- `sg-academy-default` — **predvolená groupa projektu**, ktorá vznikla pri jeho založení (na kurze mala iné meno). Otvára cestu k repozitárom balíkov, DNS, proxy a ďalším službám, ktoré VM potrebuje. Je spoločná pre všetkých.
+
+### Networking port
+
+[`openstack_networking_port_v2` ↗](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_port_v2) je abstraktná vrstva — predstav si **sieťovú kartu** (NIC). Na ňu sa naviaže:
+
+- `network_id` — sieť (jediný povinný argument),
+- `fixed_ip { subnet_id, ip_address }` — subnet a pevná IP,
+- `security_group_ids` — zoznam security group. Data source → odkaz začína `data.` a berie sa **`id`**.
+
+Security groupy aj sieť by sa dali dať priamo do `openstack_compute_instance_v2`. Lektorov tím s tým však mal problémy pri zmenách (lifecycle). Odvtedy je všetko sieťové na porte a zmeny sa dejú len na jeho úrovni. `admin_state_up` ani lektor nevedel vysvetliť — port je zapnutý (`true` je aj predvolená hodnota).
+
+### Compute instance
+
+| Argument | Hodnota | Význam |
+| --- | --- | --- |
+| `name` | `student-vm` | meno VM v konzole |
+| `image_name` | `Standard_Ubuntu_22.04_latest` | obraz OS (verejné obrazy OTC) |
+| `flavor_name` | `s3.medium.4` | **flavor** = kombinácia vCPU a RAM — `s3.medium.4` je 1 vCPU a 4 GB |
+| `availability_zone` | `eu-de-03` | zóna v regióne `eu-de` (sú tri: `eu-de-01`, `-02`, `-03`) |
+| `key_pair` | `data….student-keypair.name` | ktorý kľúč dať na VM — tu **meno**, nie `id` |
+| `network { port }` | `openstack_networking_port_v2.primary_port.id` | pripojí port. Je to resource, takže bez `data.` |
+
+Flavory a obrazy nájdeš v konzole cloudu (napr. pri ručnom vytváraní ECS, ktoré nedokončíš) — dokumentácia providera ich nevymenúva, lebo každý cloud ich má iné a menia sa. V AWS sa to volá *instance type*. Pri voľbe flavoru:
+
+- nepoddimenzovať (VM nestíha),
+- nepredimenzovať — za všetko sa platí. VM vyťažená na 20–30 % je zbytočne veľká, rozumné je okolo **50–60 %** s rezervou.
+
+V dokumentácii `openstack_compute_instance_v2` je veľa príkladov — pripojené disky, boot z disku, `user_data` (k nim sa kurz dostane neskôr).
+
+### Poradie
+
+Na poradí blokov v súbore nezáleží — Terraform si z odkazov postaví **graf závislostí**. Najprv načíta data sources, potom vytvorí port (VM potrebuje jeho `id`), nakoniec VM. Prehľadnejšie je však písať súbor v tom poradí: data sources, port, inštancia.
+
+```bash
+terraform graph    # závislosti vo formáte DOT
+```
+
+```text
+"openstack_compute_instance_v2.student-vm" -> "data.openstack_compute_keypair_v2.student-keypair";
+"openstack_compute_instance_v2.student-vm" -> "openstack_networking_port_v2.primary_port";
+"openstack_networking_port_v2.primary_port" -> "data.openstack_networking_secgroup_v2.sg-academy-default";
+"openstack_networking_port_v2.primary_port" -> "data.openstack_networking_secgroup_v2.sg-student";
+```
+
+## Plan a apply
+
+```bash
+terraform plan -out=tfplan
+```
+
+```text
+data.openstack_compute_keypair_v2.student-keypair: Reading...
+data.openstack_networking_secgroup_v2.sg-student: Reading...
+…
+  # openstack_compute_instance_v2.student-vm will be created
+  + resource "openstack_compute_instance_v2" "student-vm" {
+      + access_ip_v4        = (known after apply)
+      …
+      + name                = "student-vm"
+      + power_state         = "active"
+      …
+      + network {
+          + fixed_ip_v4    = (known after apply)
+          + mac            = (known after apply)
+          + port           = (known after apply)
+          …
+        }
+    }
+
+  # openstack_networking_port_v2.primary_port will be created
+  + resource "openstack_networking_port_v2" "primary_port" {
+      + admin_state_up     = true
+      + mac_address        = (known after apply)
+      + network_id         = "<NETWORK_ID>"
+      + security_group_ids = [
+          + "…",
+          + "…",
+        ]
+      …
+      + fixed_ip {
+          + ip_address = "<IP_VM1>"
+          + subnet_id  = "<SUBNET_ID>"
+        }
+    }
+
+Plan: 2 to add, 0 to change, 0 to destroy.
+```
+
+- Data sources sa len načítajú (*Reading…*) — v pláne nie sú medzi resourcami na vytvorenie.
+- Plán vypisuje resourcy podľa abecedy, **nie v poradí vytvárania**.
+- Veľa `(known after apply)` — MAC adresa, ID, … zistí cloud.
+
+```bash
+terraform apply tfplan
+```
+
+```text
+openstack_networking_port_v2.primary_port: Creating...
+openstack_networking_port_v2.primary_port: Creation complete after 6s [id=…]
+openstack_compute_instance_v2.student-vm: Creating...
+openstack_compute_instance_v2.student-vm: Still creating... [10s elapsed]
+openstack_compute_instance_v2.student-vm: Still creating... [20s elapsed]
+openstack_compute_instance_v2.student-vm: Creation complete after 24s [id=…]
+
+Apply complete! Resources: 2 added, 0 changed, 0 destroyed.
+```
+
+Najprv port, potom VM — za necelých pol minúty. V konzole VM vidíš: obraz Ubuntu 22.04, keypair, systémový disk (predvolený, malý — dátový disk 20 GB pribudne neskôr), sieťovú kartu s IP a obe security groupy. Inbound je povolená iba 22.
+
+## SSH na VM
+
+Používateľ na obrazoch Ubuntu je **`ubuntu`**:
+
+```bash
+ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no ubuntu@<IP_VM1>
+```
+
+- `ssh` bez `-i` skúša len **predvolené mená** kľúčov (`~/.ssh/id_rsa`, `id_ecdsa`, `id_ed25519`, …). Kľúč s iným menom treba zadať cez `-i` — jednému účastníkovi pripojenie bez `-i` hlásilo *Permission denied (publickey)*, s `-i` prešlo.
+- `-o StrictHostKeyChecking=no` — VM sa bude často mazať a vytvárať na tej istej IP s novým odtlačkom hosta. Bez prepínača ťa `ssh` zastaví varovaním o zmenenom kľúči a musel by si mazať záznam z `~/.ssh/known_hosts` (`ssh-keygen -R <IP_VM1>`).
+- Po vytvorení daj VM čas. Kým beží **cloud-init** (inicializácia pri prvom štarte), SSH ešte nepočúva — na kurze to trvalo 30–80 sekúnd.
+
+### VM nenabootovala
+
+Na 1. deň sa na VM nikto nepripojil — `ssh` aj `nc` hlásili **`Connection refused`** aj po niekoľkých minútach. V konzole (*konzolové logy* VM) bolo vidieť, že **cloud-init** nedobehol do stavu, keď je login pripravený. Lektor skúšal zmeniť obraz (`image_name` → Red Hat). Plán ukázal **update in-place** — OpenStack provider pri zmene obrazu VM preinštaluje (*rebuild*), nevytvára novú. Nepomohlo to.
+
+Riešenie prišlo ráno 2. dňa: chýbali **egress pravidlá na interné služby cloudu** v security groupe — súbor `sg-otcservice.tf` v `00-tenant-base` ([3. kapitola](/devops-notes/terraform/security-groupy/#egress-na-služby-otc)). Po jeho aplikovaní a novom vytvorení VM sa SSH pripojilo do minúty.
+
+## terraform destroy
+
+Na konci dňa lektor požiadal všetkých, aby VM zmazali a uvoľnili IP adresy — **iba v `01-single-instance`**. Keypair a security groupy v `00-tenant-base` ostávajú. Ako data sources ich budú používať ďalšie priečinky a nič nestoja.
+
+```bash
+cd ~/01-single-instance
+terraform destroy
+```
+
+```text
+  # openstack_compute_instance_v2.student-vm will be destroyed
+  - resource "openstack_compute_instance_v2" "student-vm" {
+  …
+  # openstack_networking_port_v2.primary_port will be destroyed
+  …
+Plan: 0 to add, 0 to change, 2 to destroy.
+
+Do you really want to destroy all resources?
+  Terraform will destroy all your managed infrastructure, as shown above.
+  There is no undo. Only 'yes' will be accepted to approve.
+
+  Enter a value: yes
+…
+Destroy complete! Resources: 2 destroyed.
+```
+
+Destroy maže v **opačnom poradí** ako vytváranie — najprv VM, potom port. Data sources ostanú nedotknuté.
+
+## Otestuj sa
+
+<Question q="Prečo nestačí v `01-single-instance` spustiť `terraform init` bez `provider.tf`?">
+Pracovný priečinok je samostatný projekt — o providerovi z `00-tenant-base` nevie. Bez `required_providers` Terraform hľadá `hashicorp/openstack`, ktorý v registri neexistuje, a `init` zlyhá.
+</Question>
+
+<Question q="Čím sa líši data source od resourcu?">
+Data source je read-only — len načíta existujúci objekt (z iného projektu alebo vytvorený ručne) a Terraform ho nevytvára, nemení ani nemaže. Resource Terraform spravuje celý lifecycle. Odkaz na data source začína `data.`.
+</Question>
+
+<Question q="Ako odkážeš na `id` security groupy načítanej data sourcom `sg-student`?">
+`data.openstack_networking_secgroup_v2.sg-student.id`.
+</Question>
+
+<Question q="Prečo sú security groupy a IP na porte a nie priamo na inštancii?">
+Port funguje ako sieťová karta. Keď je sieť nastavená priamo v `openstack_compute_instance_v2`, robilo to lektorovmu tímu problémy pri zmenách (lifecycle). Na porte sa sieťové zmeny dejú bez zásahu do VM.
+</Question>
+
+<Question q="Čo je flavor a ako ho vyberieš?">
+Kombinácia vCPU a RAM (napr. `s3.medium.4` = 1 vCPU, 4 GB). Nepoddimenzovať, ale ani predimenzovať — platí sa za všetko. Rozumné vyťaženie je okolo 50–60 %.
+</Question>
+
+<Question q="V akom poradí Terraform vytvorí port a VM a prečo, keď je VM v súbore prvá?">
+Najprv port, potom VM. VM odkazuje na `openstack_networking_port_v2.primary_port.id`, takže port musí existovať skôr. Poradie určuje graf závislostí, nie poradie v súbore.
+</Question>
+
+<Question q="Prečo `ssh ubuntu@<IP>` hlásilo `Permission denied (publickey)` a s `-i` prešlo?">
+`ssh` skúša bez `-i` iba predvolené mená kľúčov (`id_rsa`, `id_ed25519`, …). Kľúč s iným menom musíš zadať cez `-i ~/.ssh/meno` (alebo ho premenovať, alebo dať do `~/.ssh/config`).
+</Question>
+
+<Question q="Čo zmaže `terraform destroy` spustený v `01-single-instance`?">
+Iba resourcy zo state tohto priečinka — VM a port. Data sources (keypair, security groupy) ani nič v `00-tenant-base` nezmaže.
+</Question>
+
+## Cvičenia
+
+### 4.1 · Data source lokálne
+
+Bez cloudu: v novom priečinku (provider `hashicorp/local`) vytvor súbor `kluc.pub` ručne. Načítaj ho data sourcom `local_file` a resourcom `local_file` z neho vyrob kópiu `authorized_keys`. Potom `kluc.pub` zmaž a spusti `plan`.
+
+<p class="practises">Precvičíš: blok `data`, odkaz `data.TYP.MENO.atribút`, data source vs. resource.</p>
+
+<Solution>
+
+```hcl title="main.tf"
+data "local_file" "kluc" {
+  filename = "${path.module}/kluc.pub"
+}
+
+resource "local_file" "kopia" {
+  filename = "${path.module}/authorized_keys"
+  content  = data.local_file.kluc.content
+}
+```
+
+```bash
+echo "ssh-ed25519 AAAATEST jano@notebook" > kluc.pub
+terraform init && terraform apply
+terraform state list
+# data.local_file.kluc
+# local_file.kopia
+rm kluc.pub && terraform plan
+# Error: Read local file data source error
+```
+
+`kluc.pub` vytvoril niekto iný (ty ručne) — Terraform ho len číta a pri `destroy` ho nezmaže. Keď zdroj chýba, plán zlyhá, rovnako ako pri preklepe v mene security groupy.
+
+</Solution>
+
+### 4.2 · Druhá VM
+
+Napíš `instance.tf` pre VM `student-vm02` s obrazom Ubuntu 22.04, flavorom s 1 vCPU a 8 GB RAM (`s3.medium.8`) v zóne `eu-de-01` a s IP `<IP_VM2>`. Použi rovnaké data sources ako v kapitole.
+
+<p class="practises">Precvičíš: port, compute instance, data sources, locals.</p>
+
+<Solution>
+
+```hcl title="locals.tf"
+locals {
+  ip_address = "<IP_VM2>"
+  subnet_id  = "<SUBNET_ID>"
+  network_id = "<NETWORK_ID>"
+}
+```
+
+V `instance.tf` z kapitoly zmeň v inštancii:
+
+```hcl
+resource "openstack_compute_instance_v2" "student-vm02" {
+  name              = "student-vm02"
+  image_name        = "Standard_Ubuntu_22.04_latest"
+  flavor_name       = "s3.medium.8"
+  availability_zone = "eu-de-01"
+  key_pair          = data.openstack_compute_keypair_v2.student-keypair.name
+
+  network {
+    port = openstack_networking_port_v2.primary_port.id
+  }
+}
+```
+
+Ak je to nový priečinok, nezabudni `cp ../00-tenant-base/provider.tf .` a `terraform init`.
+
+</Solution>
+
+### 4.3 · Zmaž, ale nie všetko
+
+V priečinku sú VM, port a dátový disk. Chceš zmazať iba VM. Ako na to bez `terraform destroy` a čo ukáže plán?
+
+<p class="practises">Precvičíš: deklaratívny destroy, čítanie plánu.</p>
+
+<Solution>
+
+Zakomentuj (alebo zmaž) blok `openstack_compute_instance_v2` — a všetko, čo naň odkazuje (napr. pripojenie disku). Potom:
+
+```bash
+terraform plan -out=tfplan
+# - destroy
+# Plan: 0 to add, 0 to change, 1 to destroy.
+terraform apply tfplan
+```
+
+Terraform porovná state s konfiguráciou: resource v state je, v kóde nie → zmaže ho. Tak to robí lektorov tím namiesto `terraform destroy`. Jednorazovo ide aj `terraform destroy -target=openstack_compute_instance_v2.student-vm`, ale kód by potom nezodpovedal realite — ďalší `apply` by VM vytvoril znova.
+
+</Solution>
