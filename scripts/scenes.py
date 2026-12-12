@@ -3,17 +3,19 @@
 Usage: python scripts/scenes.py WORK_DIR
   WORK_DIR/frames/kf/kf_*.jpg (480 px keyframes) and WORK_DIR/frames/kf_times.txt as
   written by the ffmpeg step; writes WORK_DIR/frames/stable.txt and WORK_DIR/sheets/.
-  The crop box assumes the Webex layout of the GitLab CI/CD recordings — check it per course.
+  The crop box defaults to the Webex layout of the GitLab CI/CD recordings; for another
+  layout set SCENES_BOX=x0,y0,x1,y1 (pixels in the 480 px thumbnail).
 """
-import sys, numpy as np
+import os, sys, numpy as np
 from PIL import Image, ImageDraw
 from pathlib import Path
 S = Path(sys.argv[1]); kf = S/'frames/kf'
 times = [float(x) for x in (S/'frames/kf_times.txt').read_text().split()]
 files = sorted(kf.glob('kf_*.jpg'))
 assert len(files) == len(times)
-# shared screen in 480x270 thumb: x 38..441, y 25..244 (above taskbar)
-def load(f): return np.asarray(Image.open(f).convert('L').crop((38, 25, 441, 244)), dtype=np.int16)
+# shared screen in 480x270 thumb; default Webex: x 38..441, y 25..244 (above taskbar)
+BOX = tuple(int(v) for v in os.environ.get('SCENES_BOX', '38,25,441,244').split(','))
+def load(f): return np.asarray(Image.open(f).convert('L').crop(BOX), dtype=np.int16)
 prev = load(files[0]); picks = [0]; scores=[]
 for i in range(1, len(files)):
     cur = load(files[i]); d = np.abs(cur - prev)

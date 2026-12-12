@@ -97,7 +97,7 @@ python3 -m venv scripts/.venv && scripts/.venv/bin/pip install -r scripts/requir
 | `links.py COURSE` | checks links, anchors, and images in `dist/` |
 | `mobile.py COURSE [SLUG …]` | checks for horizontal overflow at 360–1280 px (needs `npx astro preview --port 4329`) |
 
-The crop boxes in `scenes.py` and `grab.py` are measured for one Webex layout — check them for each new course.
+The crop boxes in `scenes.py` and `grab.py` default to one Webex layout. For another layout, measure the shared screen and set `SCENES_BOX=x0,y0,x1,y1` (480 px thumbnail) and `GRAB_BOX=x0,y0,x1,y1` (full resolution); a Teams share of a centred window was `47,28,433,269` and `188,112,1732,1076`.
 
 ### Keep secrets out
 
