@@ -15,7 +15,9 @@ Odkazy na videohovor a na repozitár kurzu na univerzitnom serveri, adresa a pr�
 :::caution[Čo bolo a nebolo spustené]
 Pri písaní poznámok neboli k dispozícii stroje v AWS. Odskúšané je lokálne s **ansible-core 2.22.1** (z pip) proti `localhost` s `ansible_connection=local`: inventár zo [3. kapitoly](/devops-notes/ansible/inventar/) (skupiny, `children`, `vars`, priorita premenných cez `ansible-inventory --graph/--host`), poradie hľadania `ansible.cfg` a `ANSIBLE_CONFIG`, relatívna cesta `inventory=` (počíta sa od `ansible.cfg`) a `ansible_ssh_private_key_file` (posiela sa do `ssh` bez zmeny, teda relatívne k priečinku spustenia), komentáre v `ansible.cfg` a v inventári, `ping`, `setup` s `filter`, predvolený modul `command` (rúra nefunguje, `$HOME` sa rozvinie), `shell`, `-a "cmd=…"` pri `command` aj `shell`, `-a "name = x"` s medzerami (chyba), `copy` (aj opakovane — SUCCESS, aj `remote_src`), `file` (`directory`, `absent`), presun dvomi príkazmi, predvolené hodnoty (`forks` 5, modul `command`) a parametre modulov cez `ansible-doc` (`reboot`, `apt`, `copy`, `file`, `command`).
 
-**Nespustené:** vytváranie inštancií v AWS, SSH medzi strojmi a `ssh-agent`, inštalácia Ansiblu na Debian, `reboot`, `hostname`, `apt`/`package`, `-b`/`-K` a `sudo` — tie by menili systém počítača, na ktorom poznámky vznikali. Výstupy týchto príkazov sú prepísané zo záznamu.
+**Deň 2:** playbooky proti `localhost` — `ansible-playbook`, výstup a PLAY RECAP, tagy (`--tags a,b`, `--list-tags`), `loop` nad zoznamom aj objektmi, `loop_control`/`loop_var`, `file state=touch`, `template` (planéty, `cpu.txt` s `ansible_facts.hostname` a `processor`), handler s `notify`, priorita premenných (inventár < play < úloha < `-e`), `gather_facts: no`, varovanie pri `ansible_user_dir`, booleovské hodnoty a chybové hlášky (`file state=present`, `template` so `state`, `loop_controls`, `item` pri `loop_var`, `{{ }}` bez úvodzoviek). Vault: `encrypt`/`decrypt`/`view`, mapovanie `ansible_become_pass="{{ ubuntu_pass }}"`, `-e @secrets.yml` bez hesla aj s `--ask-vault-pass`, `vault_password_file`, `vars_files`, `encrypt_string`, vault ID v hlavičke, súbor s `=` namiesto `:`. Parametre `get_url`, `package`, `apt_repository` (zastaranie) a `deb822_repository` cez `ansible-doc`. Nespustené: `apt` a `become` proti skutočnému hostu, `get_url`, `-K` a sudo s heslom, `visudo`, `apt_repository` s PPA a príklad s `deb822_repository` — výstupy sú zo záznamu.
+
+**Nespustené (deň 1):** vytváranie inštancií v AWS, SSH medzi strojmi a `ssh-agent`, inštalácia Ansiblu na Debian, `reboot`, `hostname`, `apt`/`package`, `-b`/`-K` a `sudo` — tie by menili systém počítača, na ktorom poznámky vznikali. Výstupy týchto príkazov sú prepísané zo záznamu.
 :::
 
 ## Materiály
@@ -24,7 +26,8 @@ Pri písaní poznámok neboli k dispozícii stroje v AWS. Odskúšané je lokál
 | --- | --- |
 | záznam 1. dňa (6 h 49 min; obed 02:52–04:01) | prepis zvuku (Soniox), snímky obrazovky na kontrolu príkazov |
 | slajdy *Ansible — IT Automation* (PDF, 65 strán) | teória, konfigurácia, inventár, ad-hoc príkazy; ďalej playbooky, roly, premenné, cykly, bloky, ladenie |
-| zdieľaný dokument kurzu (*Tasks*) | príprava strojov v AWS, inštalácia riadiaceho uzla, zadanie *Ad-hoc commands*; ďalej zadania na ďalšie dni |
+| záznam 2. dňa (7 h 4 min; obed 03:00–04:15) | prepis zvuku (Soniox), snímky obrazovky na kontrolu playbookov |
+| zdieľaný dokument kurzu (*Tasks*) | príprava strojov v AWS, inštalácia riadiaceho uzla, zadania *Ad-hoc commands*, *Creating your first playbook*, *Storing passwords*; ďalej zadania na ďalšie dni |
 | [docs.ansible.com ↗](https://docs.ansible.com/) | dokumentácia modulov, na ktorú sa lektor odvolával |
 
 ## Z čoho je ktorá kapitola
@@ -35,6 +38,10 @@ Pri písaní poznámok neboli k dispozícii stroje v AWS. Odskúšané je lokál
 | [02 · Príprava strojov](/devops-notes/ansible/priprava-strojov/) | deň 1 — záznam 00:26–01:45 (AWS: inštancie, kľúč, security group, disk), 01:14–01:41 (SSH z VS Code), 01:57–02:36 (kľúč na Debian, `ssh-agent`, inštalácia, Fedora Kinoite), 02:37–02:41 (Vagrant), 04:02–04:08 (kľúč `id_rsa` vs. agent); zdieľaný dokument (*Machine preparation*, *Install master node*) |
 | [03 · Inventár a ansible.cfg](/devops-notes/ansible/inventar/) | deň 1 — záznam 02:41–02:52 (`/tmp/hosts`, prvý `ping`, `Host key verification failed`), 04:08 (`ansible_ssh_private_key_file`), 04:09–04:19 (`ansible.cfg`, priorita, `ANSIBLE_CONFIG`), 04:19–04:31 (skupiny, `all`, `children`, `vars`, vlastné premenné), 04:40 (priorita premennej hosta); slajdy *Configuration*, *Inventory*; inventár zo snímky 04:26 |
 | [04 · Ad-hoc príkazy](/devops-notes/ansible/ad-hoc-prikazy/) | deň 1 — záznam 04:31–04:47 (moduly, dokumentácia, `-a`, `-f`, `setup`, zadanie), 05:26–05:53 (konzultácie: presun, `-b`, `cmd=`, `command` vs. `shell`), 06:11–06:48 (spoločné riešenie: reboot, become, hostname, copy, file, presun, apt vs. package); slajdy *Shell commands*, *Modules*, *Facts about node*; zdieľaný dokument (*Ad-hoc commands*); príkazy overené na snímkach 06:24–06:45 |
+| [05 · Prvý playbook](/devops-notes/ansible/playbook/) | deň 2 — záznam 00:06–00:37 (štruktúra, `hosts`, `tasks`, názvy, FQCN, `ansible-playbook`, `-v`, tagy, `become`, PLAY RECAP), 01:14–01:18 (spoločné riešenie `common.yml`), 04:37–04:40 (viac playov, `import_playbook`), 05:20–05:24 (handlery); slajdy *Playbook*, *Playbook Structure*, *Run a playbook*, *Tags*, *Hosts to execute*, *Multiple plays*, *Handlers*, *Import playbooks*; zadanie *Creating your first playbook* |
+| [06 · Premenné a cykly](/devops-notes/ansible/premenne-a-cykly/) | deň 2 — záznam 00:17–00:20 (`vars`, typy v YAML), 01:18–01:31 (`update_cache`, `cache_valid_time`, zoznam v `name`, `loop`), 01:31–01:49 (úvodzovky, cyklus nad premennou a objektmi, `gather_facts`, fakty), 01:58 (`ansible_facts.user_dir`), 04:18–04:21 (dynamický playbook), 04:32–04:38 (priorita, `vars` úlohy, premenná v inventári), 00:49–01:08 (`package` bez `update_cache`, EPEL na RHEL); slajdy *Variables*, *Variable issues*, *Loops*; playbook zo snímky 04:20 |
+| [07 · Súbory a šablóny](/devops-notes/ansible/sablony/) | deň 2 — záznam 01:33–01:42 (`file state=touch`), 01:50–01:55 (šablóny), 02:40 (otázka k CPU), 04:15–04:32 (`Pictures`, `get_url`, `cpu.txt`, planéty, `loop_control`), 04:41–05:32 (PHP 8.6, `apt_repository`, `deb822_repository`); slajd *Templates*; zadanie *Creating your first playbook* (body 3–7) |
+| [08 · Ansible Vault](/devops-notes/ansible/vault/) | deň 2 — záznam 05:45–06:15 (sudoers, `-K`, heslo v inventári, `ansible-vault`, `-e @`, `--ask-vault-pass`, `vault_password_file`, bezpečnosť súboru s heslom, `encrypt_string`, vault ID), 06:40–07:03 (zamknutý `sudo`, chyba s `=`, `vars_files`, priorita `-e`, otázka k `-K`); zadanie *Storing passwords*; `ansible.cfg` a `.vault_pass` zo snímky 06:03 |
 
 ## Opravy
 
@@ -49,3 +56,10 @@ Pri písaní poznámok neboli k dispozícii stroje v AWS. Odskúšané je lokál
 - **Slajd *Modules*** — `-a "name = raspberry"` s medzerami okolo `=` skončí chybou. Správne `-a "name=raspberry"`.
 - **Verzie na slajde** — *ansible-core 2.21*. V decembri 2026 bola na PyPI najnovšia 2.22.1.
 - **Zdieľaný dokument** — v príkaze `pip3 install -–break-system-packages` je pomlčka a spojovník (`-–`). Správne sú dva spojovníky: `--break-system-packages`.
+
+**Deň 2**
+
+- **Slajd *Playbook Structure*** — príklad nie je platný YAML: `-name:` bez medzery za pomlčkou a `hosts:` odsadené pod `name`. Správne `- name: install and configure DB` a `hosts:`, `become:`, `vars:`, `tasks:` na rovnakej úrovni ako `name`.
+- **`ansible_facts` „vrátili“** — slovník `ansible_facts` existuje od Ansible 2.5. Zastarané je automatické vkladanie faktov aj ako samostatných premenných `ansible_*` (`INJECT_FACTS_AS_VARS`). Podľa varovania ich ansible-core 2.24 už nebude vkladať.
+- **Gathering Facts a premenné z inventára** — zaznelo, že zber faktov sprístupní aj premenné z inventára. Tie sú k dispozícii vždy, aj s `gather_facts: no`. Zber faktov pridáva iba `ansible_facts`.
+- **Zdieľaný dokument, bod 3 *Storing passwords*** — `ansible_become_pass=’{{ ubuntu_become_pass }}’` má typografické apostrofy (’), ktoré Ansible nepozná. Treba rovné úvodzovky: `ansible_become_pass="{{ ubuntu_pass }}"` (na kurze sa premenná volala `ubuntu_pass`).

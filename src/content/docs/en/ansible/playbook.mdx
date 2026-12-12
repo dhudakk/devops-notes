@@ -1,0 +1,505 @@
+---
+title: Your First Playbook
+description: A playbook as a list of tasks in YAML — play, hosts, tasks, task names, fully qualified module names, ansible-playbook and its output, become for a play and a task, tags, several plays in one file, import_playbook, and handlers.
+kind: chapter
+day: 2
+sidebar:
+  order: 5
+  label: 05 · Your First Playbook
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- A **playbook** is a YAML file with a list of **tasks** run in order on the chosen hosts — "a to-do list for Ansible". A task = one module call, exactly like the examples in the documentation.
+- Every play must have **`hosts`** (a host, group, or list from the inventory) and **`tasks`**. Give every task a **`name`** — the output then shows what is happening right now.
+- Run it with **`ansible-playbook common.yml`**. The same options as with `ansible` work (`-i`, `-b`, `-K`, `-v`…). At the end comes the **PLAY RECAP** — a second run should show nothing `changed`.
+- **`become: yes`** in the playbook instead of `-b` on the command line. Better on a specific task than for the whole play — privileges only where needed.
+- **Tags** (`tags:`) and `--tags install,template` run only the tagged tasks. **`import_playbook`** joins several playbooks into one `main.yml`. A **handler** runs at the end of the play, only if a task with a `changed` result notified it.
+</KeyPoints>
+
+## From ad-hoc commands to a playbook
+
+An ad-hoc command runs one task. A **playbook** is a list of tasks run one after another to bring a machine (or a group of machines) into the desired state. From the slides: *"to-do list for Ansible — contains the steps which the user wants to execute on a particular machine; building blocks for all the use cases"*.
+
+The lecturer split the project into subdirectories by topic — each day he copied the previous directory and continued in the copy:
+
+```text
+dtansible/
+├── 001-ad-hoc/      ← ansible.cfg, hosts from day 1
+├── 002-playbook/    ← + common.yml, templates
+└── 003-vault/       ← + secrets.yml, .vault_pass
+```
+
+`ansible.cfg` and `hosts` are copied along, so the same inventory applies in every directory.
+
+## Playbook structure
+
+```yaml title="playbook.yml"
+---
+- name: Testing playbook
+  hosts:
+    - ubuntu
+  vars:
+    app_version: "2.0"
+  tasks:
+    - name: Install vim and htop
+      become: yes
+      ansible.builtin.apt:
+        name:
+          - vim
+          - htop
+        state: present
+        update_cache: yes
+```
+
+| Key | Meaning |
+| --- | --- |
+| `---` | start of a YAML document (optional, usually written) |
+| `- name:` | the name of a **play** — the dash means the file is a list of plays |
+| `hosts` | **required** — where the play runs: a host, a group (`all`, `webservers`), or a list |
+| `vars` | play variables ([chapter 6](/devops-notes/en/ansible/premenne-a-cykly/)) |
+| `tasks` | the list of tasks. Each task is a list item (`- name: …`) with one module |
+| `become` | run as root (play or task) |
+
+You can write `hosts` as a string or a list. The lecturer prefers a list, it's clearer:
+
+```yaml
+hosts: ubuntu
+hosts: all
+hosts:
+  - ubuntu
+  - webservers
+```
+
+Without `hosts` the play runs nowhere. Even if you want all machines from the inventory, write `hosts: all`.
+
+### A task = an example from the documentation
+
+A task is exactly what you find in a module's documentation under *Examples*. Copy it under `tasks:` and **align** it — `tasks` is a list, so each task starts with a dash and its keys are indented one level deeper:
+
+```yaml
+tasks:
+  - name: Unconditionally reboot the machine with all defaults
+    ansible.builtin.reboot:
+
+  - name: Reboot a slow machine that might have lots of updates to apply
+    ansible.builtin.reboot:
+      reboot_timeout: 3600
+```
+
+The order of keys within a task (or play) doesn't matter — `name` can even go below the module. The convention is `name` on top and important things like `become` right under it.
+
+### Fully qualified module names
+
+`ansible.builtin.apt` and `apt` are the same module. The full name (*FQCN — fully qualified collection name*) includes the collection. The short name works as long as your project has no other `apt` module (Ansible is open source, anyone can write their own module with the same name). You'll see both styles in the documentation and in other people's playbooks.
+
+### Task names
+
+A task without `name` works, but the output only shows the module name. With five `shell` tasks in a row you can't tell which is which:
+
+```text
+TASK [shell] ****************************************************
+TASK [shell] ****************************************************
+```
+
+With a name:
+
+```yaml
+- name: List directory
+  ansible.builtin.shell: ls -la
+```
+
+```text
+TASK [List directory] *******************************************
+```
+
+The name also serves as **documentation** — for a manager, a colleague, and you in six months. Comments (`#`) are possible too, but the task name is visible during the run.
+
+## Running it
+
+```bash
+ansible-playbook playbook.yml
+```
+
+The inventory is read from `ansible.cfg` in the current directory ([chapter 3](/devops-notes/en/ansible/inventar/#configuration--ansiblecfg)). Options from ad-hoc commands work the same:
+
+```bash
+ansible-playbook -i hosts playbook.yml      # a different inventory
+ansible-playbook playbook.yml -b -K         # as root, ask for the password
+ansible-playbook playbook.yml -v            # more detail (-vv, -vvv…)
+ansible-playbook playbook.yml --limit ubuntu
+```
+
+Output:
+
+```text
+PLAY [Testing playbook] *****************************************
+
+TASK [Gathering Facts] ******************************************
+ok: [ubuntu]
+
+TASK [Install vim and htop] *************************************
+changed: [ubuntu]
+
+PLAY RECAP ******************************************************
+ubuntu  : ok=2  changed=1  unreachable=0  failed=0  skipped=0  rescued=0  ignored=0
+```
+
+- **Gathering Facts** — a task you didn't define. At the start Ansible runs the `setup` module and makes the host facts available as variables ([chapter 6](/devops-notes/en/ansible/premenne-a-cykly/#facts-in-a-playbook)).
+- **PLAY RECAP** — a summary per host: how many tasks ran, how many changed something, how many failed.
+- `-v` to `-vvvv` shows return values, SSH connections, and so on. You mostly need it when debugging.
+
+When a task fails on a host, the following tasks no longer run on it. The play continues on the other hosts.
+
+**Best practice:** a second run of the same playbook on a configured machine should have nothing `changed` — the machine is already in the desired state.
+
+## Become in a playbook
+
+Without root privileges `apt` fails (*Permission denied*, *Could not open lock file*). `-b` on the command line works, but the lecturer's rule: **don't rely on the user to type the right options**. Someone always forgets. So `become` goes into the playbook:
+
+```yaml
+- name: Common playbook
+  hosts: ubuntu
+  become: yes            # the whole play as root
+  tasks:
+    ...
+```
+
+It's better to give `become` only to the tasks that need it — installing as root, but e.g. files in the home directory as the normal user:
+
+```yaml
+tasks:
+  - name: Install vim
+    become: yes          # right under name, so it's visible
+    ansible.builtin.apt:
+      name: vim
+      state: present
+
+  - name: Create Pictures directory
+    ansible.builtin.file:          # no become — the normal user will own it
+      path: "{{ pic_dir }}"
+      state: directory
+```
+
+The more specific setting wins: `become: no` on a task applies even when the play has `become: yes`.
+
+## Tags
+
+You can give tasks **tags** and pick only some of them at run time:
+
+```yaml
+- name: Install vim
+  become: yes
+  ansible.builtin.apt:
+    name: vim
+  tags:
+    - install
+    - debian_family
+
+- name: Install vim with yum
+  become: yes
+  ansible.builtin.yum:
+    name: vim
+  tags: redhat_install
+```
+
+```bash
+ansible-playbook common.yml --tags install
+ansible-playbook common.yml --tags "bg,template"     # several tags, comma-separated
+ansible-playbook common.yml --skip-tags install
+ansible-playbook common.yml --list-tags               # which tags the playbook has
+```
+
+From the slides:
+
+```yaml
+tasks:
+  - yum:
+      name:
+        - httpd
+        - memcached
+      state: present
+    tags:
+      - packages
+  - template:
+      src: templates/src.j2
+      dest: /etc/foo.conf
+    tags:
+      - configuration
+```
+
+```bash
+ansible-playbook playbook.yml --tags "configuration,packages"
+```
+
+On the course tags also served as a makeshift way to handle different distributions (`apt` tasks tagged `debian_family`, `yum` tasks tagged `redhat_install`). Without tags the `yum` task would fail on Ubuntu and the `apt` task on RHEL. Cleaner solutions — separate playbooks or **conditions** (`when`) — come later.
+
+### Limiting hosts
+
+From the *Hosts to execute* slide — two ways to run a playbook on only some hosts:
+
+```yaml
+hosts:
+  - raspberries
+  - other_group
+```
+
+```bash
+ansible-playbook playbook.yml --limit raspberries
+```
+
+Either write a separate playbook with a narrower `hosts` (more explicit), or narrow it down with `--limit`.
+
+## Several plays and `import_playbook`
+
+A playbook is a **list of plays** — that's why it starts with a dash. One file can contain several plays, each with different hosts (from the slides):
+
+```yaml
+---
+- hosts: webservers
+  remote_user: root
+  tasks:
+    ...
+
+- hosts: databases
+  remote_user: root
+  tasks:
+    ...
+```
+
+The convention is **one play per file**. Join several playbooks into a main one with `import_playbook`:
+
+```yaml title="main.yml"
+---
+- import_playbook: common.yml
+- import_playbook: dbservers.yml
+```
+
+`ansible-playbook main.yml` runs `common.yml` first, then `dbservers.yml`. Each has its own `hosts`.
+
+## Handlers
+
+A **handler** is an ordinary task in a `handlers` section (at the level of `tasks`) that runs only when another task with a **changed** result **notifies** it:
+
+```yaml
+- name: Handlers demo
+  hosts: ubuntu
+  tasks:
+    - name: Write the apache config file
+      become: yes
+      ansible.builtin.template:
+        src: httpd.j2
+        dest: /etc/httpd.conf
+      notify:
+        - restart apache
+
+  handlers:
+    - name: restart apache
+      become: yes
+      ansible.builtin.service:
+        name: httpd
+        state: restarted
+```
+
+Important:
+
+- the handler doesn't run right after the task but **at the end of the play**, after all tasks finish,
+- it runs **only once**, even if several tasks notified it,
+- if the task changed nothing (`ok`), the handler doesn't run.
+
+Typical use: you change a config file, and the service restarts only if the config file really changed. On the course a handler was also considered for `apt update` after adding a repository — it doesn't help there, because the updated cache is needed **right away** by the next task, not at the end.
+
+## YAML pitfalls
+
+The most common problem of the day was YAML: an extra or missing dash, wrong indentation.
+
+- **A list** (`tasks`, `hosts`, `name` with several packages) → items with a dash `- `.
+- **Object attributes** (module parameters) → `key: value` without a dash.
+- There must be a **space** after a colon and after a dash (`- name: x`, not `-name: x`).
+- Indent with spaces, not tabs.
+
+```yaml
+tasks:
+  name: wrong           # missing dash → tasks is not a list
+  apt:
+    name: vim
+```
+
+An editor with a YAML and Ansible extension (VS Code) underlines indentation errors.
+
+## Test yourself
+
+<Question q="What must every play in a playbook have, and what happens when `hosts` is missing?">
+`hosts` and `tasks`. Without `hosts` the play doesn't know where to run — it runs nowhere.
+</Question>
+
+<Question q="Why give every task a `name`?">
+The `ansible-playbook` output shows what is happening right now (otherwise only the module name, e.g. `shell`). The name also documents the playbook for others.
+</Question>
+
+<Question q="What is the “Gathering Facts” task that isn't in your playbook?">
+At the start of a play Ansible runs the `setup` module and makes the collected host facts available as variables.
+</Question>
+
+<Question q="Why write `become: yes` into the playbook instead of relying on `-b`? And why preferably on a task?">
+The user may forget `-b` — the playbook should work without special options. On a task so that only the tasks that need it get root privileges. Otherwise e.g. files in the home directory would belong to root.
+</Question>
+
+<Question q="How do you run only the tasks tagged `bg` and `template`?">
+`ansible-playbook common.yml --tags "bg,template"`.
+</Question>
+
+<Question q="When does a handler run?">
+At the end of the play (after all tasks) and only if a task with a `changed` result notified it. It runs once even with several notifications.
+</Question>
+
+<Question q="How do you join the playbooks `common.yml` and `dbservers.yml` into one?">
+A `main.yml` file with the list `- import_playbook: common.yml` and `- import_playbook: dbservers.yml`. Run `ansible-playbook main.yml`.
+</Question>
+
+<Question q="What should a second run of the same playbook show?">
+No `changed` — everything `ok`, because the machine is already in the desired state (idempotence).
+</Question>
+
+## Exercises
+
+### 5.1 · The `common.yml` playbook
+
+Create a playbook `common.yml` for Ubuntu that installs `htop`, `vim`, `kazam`, `filezilla`, and `bluefish`. Run it twice and compare the PLAY RECAP.
+
+<p class="practises">Practises: playbook structure, `apt`, `become`, `ansible-playbook`.</p>
+
+<Solution>
+
+```yaml title="common.yml"
+---
+- name: Common playbook
+  hosts:
+    - ubuntu
+  tasks:
+    - name: Install base packages
+      become: yes
+      ansible.builtin.apt:
+        name:
+          - htop
+          - vim
+          - kazam
+          - filezilla
+          - bluefish
+        state: present
+        update_cache: yes
+        cache_valid_time: 3600
+      tags:
+        - install
+```
+
+```bash
+ansible-playbook common.yml     # changed=1
+ansible-playbook common.yml     # changed=0
+```
+
+Without `update_cache`, `apt` won't find some packages on a fresh machine (`No package matching 'filezilla' is available`). Why a list in `name` rather than five tasks is in [chapter 6](/devops-notes/en/ansible/premenne-a-cykly/#installing-several-packages).
+
+</Solution>
+
+### 5.2 · Tags
+
+Add a task to `common.yml` that creates the directory `/tmp/test` (without `become`), tagged `files`. Run only that task, then only the installation.
+
+<p class="practises">Practises: `tags`, `--tags`, `--list-tags`.</p>
+
+<Solution>
+
+```yaml
+    - name: Create test directory
+      ansible.builtin.file:
+        path: /tmp/test
+        state: directory
+      tags:
+        - files
+```
+
+```bash
+ansible-playbook common.yml --list-tags
+ansible-playbook common.yml --tags files
+ansible-playbook common.yml --tags install
+```
+
+With `--tags files`, *Gathering Facts* and the task tagged `files` run. The installation is skipped.
+
+</Solution>
+
+### 5.3 · A main playbook
+
+Create a second playbook `debian.yml` that installs `git` on the `debian` host, and a `main.yml` that runs both.
+
+<p class="practises">Practises: `import_playbook`, several playbooks with different hosts.</p>
+
+<Solution>
+
+```yaml title="debian.yml"
+---
+- name: Debian playbook
+  hosts:
+    - debian
+  tasks:
+    - name: Install git
+      become: yes
+      ansible.builtin.apt:
+        name: git
+        state: present
+        update_cache: yes
+```
+
+```yaml title="main.yml"
+---
+- import_playbook: common.yml
+- import_playbook: debian.yml
+```
+
+```bash
+ansible-playbook main.yml
+```
+
+The output shows two `PLAY […]` blocks, each on its own hosts, and one shared PLAY RECAP.
+
+</Solution>
+
+### 5.4 · A handler
+
+Write a play where a task copies the file `motd.txt` to `/tmp/motd` and notifies a handler that prints "the file changed" (the `debug` module). Run it twice, then change the content of `motd.txt`.
+
+<p class="practises">Practises: `notify`, `handlers`, `changed` vs. `ok`.</p>
+
+<Solution>
+
+```yaml title="handler.yml"
+---
+- name: Handler demo
+  hosts:
+    - ubuntu
+  tasks:
+    - name: Copy motd
+      ansible.builtin.copy:
+        src: motd.txt
+        dest: /tmp/motd
+      notify: File changed
+
+    - name: Another task
+      ansible.builtin.debug:
+        msg: "This task runs before the handler"
+
+  handlers:
+    - name: File changed
+      ansible.builtin.debug:
+        msg: "the file changed"
+```
+
+1st run: `copy` → changed, at the end `RUNNING HANDLER [File changed]`.
+2nd run: `copy` → ok, the handler doesn't run.
+3rd run after changing `motd.txt`: changed again, and the handler.
+
+</Solution>

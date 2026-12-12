@@ -1,0 +1,356 @@
+---
+title: Passwords and Ansible Vault
+description: Sudo with a password (visudo, NOPASSWD), the become password via -K and ansible_become_pass, encrypting files with ansible-vault (create, edit, view, encrypt, decrypt), mapping a secret variable in the inventory, -e @file, --ask-vault-pass, vault_password_file in ansible.cfg, vars_files, encrypt_string, and vault IDs.
+kind: chapter
+day: 2
+sidebar:
+  order: 8
+  label: 08 · Ansible Vault
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- Ansible gets the `sudo` password in three ways: **`-K`** (`--ask-become-pass`, one for all hosts), **`ansible_become_pass`** in the inventory (plain text — bad), or a **variable from an encrypted file**.
+- **Ansible Vault** encrypts files (AES256) with a password: `ansible-vault create | edit | view | encrypt | decrypt secrets.yml`. The file holds plain YAML `key: value`.
+- Map the secret variable to the official one in the inventory: `ansible_become_pass="{{ ubuntu_pass }}"`. Load the file with **`vars_files`** in the playbook (or `-e @secrets.yml`).
+- The vault password: `--ask-vault-pass`, or for automation **`vault_password_file=.vault_pass`** in `ansible.cfg`. Protect the password file with permissions and **never put it in Git**.
+- Before removing `NOPASSWD` from sudoers, **set a password** (`sudo passwd ubuntu`) and edit with **`visudo`** — otherwise you lock yourself out of root.
+</KeyPoints>
+
+## Sudo that asks for a password
+
+On AWS images `sudo` doesn't ask for a password — `/etc/sudoers.d/90-cloud-init-users` contains:
+
+```text
+ubuntu ALL=(ALL) NOPASSWD:ALL
+```
+
+To see how Ansible supplies a password, `NOPASSWD` must go. The steps — **in this order**:
+
+1. **Set the user's password** (on AWS there is none):
+
+   ```bash
+   sudo passwd ubuntu
+   ```
+
+   Read the output carefully — if the passwords don't match (*"Sorry, passwords do not match"*), the password is **not set**.
+
+2. **Edit the file with `visudo`** — it checks the syntax before saving and won't save a broken file:
+
+   ```bash
+   sudo visudo -f /etc/sudoers.d/90-cloud-init-users
+   ```
+
+   ```text
+   ubuntu ALL=(ALL) ALL
+   ```
+
+   (Remove `NOPASSWD:` including the colon.)
+
+3. **Check:** `sudo echo test` now asks for a password.
+
+:::danger[A locked machine]
+Whoever removes `NOPASSWD` without a working password can no longer reach `sudo` at all. It happened on the course — `passwd` said *passwords do not match* and nobody noticed. The fix: delete the VM and create it again (same key and security group), change the IP in the inventory, and set it up again with the playbook. That's what Ansible is for, too.
+:::
+
+## How to supply the `become` password
+
+### `-K` at run time
+
+```bash
+ansible-playbook common.yml --tags install -K
+# BECOME password:
+```
+
+`-K` = `--ask-become-pass`. The password applies to **all** hosts. A wrong password gets through until a task with `become` comes — that one fails on the wrong password. In automation (a playbook triggered by an event, no human) `-K` can't be used.
+
+### `ansible_become_pass` in the inventory
+
+```ini
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu  ansible_become_pass=<PASSWORD>
+```
+
+Each host can have a different password and nobody has to type it. But the password is in **plain text** — anyone who sees the project sees it. The documentation explicitly advises against it. The solution: **Ansible Vault**.
+
+The same goes for any secrets — tokens, API keys, database passwords.
+
+## Ansible Vault
+
+`ansible-vault` encrypts files (or single values) with a password — a "wallet" for secrets:
+
+```bash
+ansible-vault create secrets.yml     # new encrypted file, opens an editor
+ansible-vault edit secrets.yml       # edit (decrypts into an editor, encrypts on close)
+ansible-vault view secrets.yml       # just show
+ansible-vault decrypt secrets.yml    # decrypt permanently (e.g. to edit in VS Code)
+ansible-vault encrypt secrets.yml    # encrypt an existing file
+ansible-vault rekey secrets.yml      # change the password
+```
+
+The content is plain YAML with variables:
+
+```yaml title="secrets.yml (before encryption)"
+ubuntu_pass: vagrant
+debian_pass: vagrant
+```
+
+After encryption:
+
+```text title="secrets.yml"
+$ANSIBLE_VAULT;1.1;AES256
+65323266636663623163643430383838313434303462613762613530333466383962643964323932
+...
+```
+
+On the course the vault password was `test` everywhere — so anyone could open the project from Git.
+
+You don't have to use `create`. Write the file in any editor and encrypt it with `encrypt`. To edit: `decrypt` → edit → `encrypt`.
+
+:::caution[A colon, not an equals sign]
+A variables file must be YAML `key: value`. Whoever wrote `ubuntu_pass=vagrant` (as in the inventory) got:
+
+```text
+Invalid variable file contents.
+Variable files must contain either a dictionary of variables, or a list of dictionaries.
+```
+:::
+
+### Mapping to `ansible_become_pass`
+
+Ansible doesn't know what `ubuntu_pass` is — it's your variable. Map it to the official one in the inventory:
+
+```ini title="hosts"
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu  ansible_become_pass="{{ ubuntu_pass }}"
+```
+
+If you run the playbook now, it fails with *"'ubuntu_pass' is undefined"* — Ansible doesn't know about `secrets.yml` yet.
+
+### Loading the secrets file
+
+**Extra vars from a file** — `-e` with an at sign before the path:
+
+```bash
+ansible-playbook common.yml --tags install -e @secrets.yml
+# ERROR: Attempting to decrypt but no vault secrets found
+ansible-playbook common.yml --tags install -e @secrets.yml --ask-vault-pass
+# Vault password:
+```
+
+The first attempt fails — the file is encrypted and Ansible doesn't know the password. `--ask-vault-pass` asks for it.
+
+**`vars_files` in the playbook** — better, nothing extra on the command line:
+
+```yaml
+- name: Common playbook
+  hosts:
+    - ubuntu
+  vars_files:
+    - secrets.yml
+  tasks:
+    ...
+```
+
+`vars_files` loads any variables file, encrypted or not. If it's encrypted, Ansible looks for the vault password.
+
+Careful: `-e` has the **highest precedence** of all variables — it overrides even a task variable ([chapter 6](/devops-notes/en/ansible/premenne-a-cykly/#where-a-variable-comes-from-and-which-wins)). Use it only when you really want to override everything.
+
+### The vault password without prompts
+
+In automation nobody should be asked for a password. The path to a password file goes into `ansible.cfg`:
+
+```ini title="ansible.cfg"
+[defaults]
+inventory=hosts
+vault_password_file=.vault_pass
+```
+
+```text title=".vault_pass"
+test
+```
+
+From now on all commands from this directory (`ansible-playbook`, `ansible-vault edit`…) take the password from the file and don't ask.
+
+Is that safe? Whoever reads `.vault_pass` decrypts everything. Solutions:
+
+- **permissions** — only the user who runs the playbooks may read the file (e.g. a "deployer" service account or root): `chmod 600`, possibly outside the project directory,
+- **a script instead of a file** — `vault_password_file` can be an executable script that fetches the password from a password manager or another service.
+
+The lecturer committed `.vault_pass` to the course repository only to keep the example complete. **In practice passwords don't belong in Git** — add `.vault_pass` to `.gitignore`.
+
+The whole procedure from the course document:
+
+1. set a `sudo` password and remove `NOPASSWD` with `visudo`,
+2. create an encrypted file with secret variables (`ansible-vault create secrets.yml` or `encrypt`),
+3. map the variable: `ansible_become_pass="{{ ubuntu_pass }}"`,
+4. create `.vault_pass` with the vault password,
+5. add `vault_password_file=.vault_pass` to `ansible.cfg`,
+6. load `secrets.yml` with `vars_files`,
+7. `ansible-playbook common.yml`.
+
+## Encrypting a single value
+
+You don't have to encrypt a whole file — you can encrypt one value and paste it straight into a playbook:
+
+```bash
+ansible-vault encrypt_string 'supersecret' --name 'db_pass'
+```
+
+```yaml
+vars:
+  db_pass: !vault |
+    $ANSIBLE_VAULT;1.1;AES256
+    33373262356162303733643339333033343932306637303262383930363564666537333535356339
+    ...
+```
+
+From `!vault` Ansible knows it must decrypt the value when it's used.
+
+### Vault IDs
+
+One project can have several passwords — e.g. different ones for development and production. You label a value (or file) with a **vault ID**:
+
+```bash
+ansible-vault encrypt_string --vault-id dev@prompt 'supersecret' --name 'db_pass'
+```
+
+The header then contains the ID: `$ANSIBLE_VAULT;1.2;AES256;dev`. At run time you supply a password for each ID (`--vault-id dev@prompt --vault-id prod@.prod_pass`). From the ID Ansible knows which password decrypts which value. The ID doesn't have to be an environment — it's any name. On the course this was only mentioned for information.
+
+## When `-K` and `--ask-vault-pass` are needed
+
+A question at the end of the day: what are these options for, when the playbook runs without them?
+
+- **`-K`** is needed only if `sudo` on the host **asks for a password**. With `NOPASSWD` Ansible needs no password and nothing fails. If your playbook with `become` runs without a password, `NOPASSWD` probably still applies (e.g. a different file in `/etc/sudoers.d/` was edited).
+- **`--ask-vault-pass`** is needed only if Ansible loads an encrypted file **and** has no `vault_password_file`.
+
+## Test yourself
+
+<Question q="Why set the user's password before removing `NOPASSWD`, and why edit with `visudo`?">
+Without a password there would be no way back to `sudo` — the machine would be locked for management. `visudo` checks the syntax before saving and won't save a broken file (an error in sudoers would break `sudo` completely).
+</Question>
+
+<Question q="Why isn't `-K` enough for full automation and for hosts with different passwords?">
+It needs a human at run time, and the typed password applies to all hosts at once.
+</Question>
+
+<Question q="What does `secrets.yml` look like before encryption, and what happens if you use `=` in it?">
+YAML `key: value`, e.g. `ubuntu_pass: vagrant`. With `ubuntu_pass=vagrant` Ansible reports *Variable files must contain either a dictionary of variables…*.
+</Question>
+
+<Question q="How does Ansible know that the `sudo` password for host `ubuntu` is in the `ubuntu_pass` variable?">
+From the inventory: `ansible_become_pass="{{ ubuntu_pass }}"`. It loads `ubuntu_pass` itself from `secrets.yml` via `vars_files` or `-e @secrets.yml`.
+</Question>
+
+<Question q="What does the error “Attempting to decrypt but no vault secrets found” mean?">
+Ansible has to load an encrypted file but has no vault password. Add `--ask-vault-pass` or `vault_password_file` to `ansible.cfg`.
+</Question>
+
+<Question q="How do you protect the `.vault_pass` file?">
+Permissions (`chmod 600`, owned only by the account that runs the playbooks), storing it outside the project, never in Git (`.gitignore`). Alternative: a script that gets the password from a password manager.
+</Question>
+
+<Question q="What is the difference between `ansible-vault encrypt` and `encrypt_string`?">
+`encrypt` encrypts a whole file. `encrypt_string` encrypts one value, which you paste into YAML as `variable: !vault | …`.
+</Question>
+
+## Exercises
+
+### 8.1 · Sudo with a password
+
+On Ubuntu, set a password for the `ubuntu` user and remove `NOPASSWD`. Check that `ansible-playbook common.yml --tags install` now fails and passes with `-K`.
+
+<p class="practises">Practises: `passwd`, `visudo`, `-K`.</p>
+
+<Solution>
+
+On Ubuntu:
+
+```bash
+sudo passwd ubuntu                                  # the same password twice!
+sudo visudo -f /etc/sudoers.d/90-cloud-init-users   # NOPASSWD:ALL → ALL
+sudo -k && sudo echo test                           # asks for the password
+```
+
+On Debian:
+
+```bash
+ansible-playbook common.yml --tags install          # Missing sudo password
+ansible-playbook common.yml --tags install -K       # BECOME password: …
+```
+
+`sudo -k` forgets the cached authentication, so `sudo` really asks.
+
+</Solution>
+
+### 8.2 · The password in the vault
+
+Store the password in an encrypted `secrets.yml`, map it to `ansible_become_pass`, put the vault password in `.vault_pass` and `ansible.cfg`, and load `secrets.yml` in the playbook. The playbook must run without extra options.
+
+<p class="practises">Practises: `ansible-vault`, mapping in the inventory, `vault_password_file`, `vars_files`.</p>
+
+<Solution>
+
+```bash
+ansible-vault create secrets.yml        # vault password: test
+# ubuntu_pass: <UBUNTU_PASSWORD>
+echo test > .vault_pass && chmod 600 .vault_pass
+echo .vault_pass >> .gitignore
+```
+
+```ini title="hosts"
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu  ansible_become_pass="{{ ubuntu_pass }}"
+```
+
+```ini title="ansible.cfg"
+[defaults]
+inventory=hosts
+vault_password_file=.vault_pass
+```
+
+```yaml title="common.yml (start)"
+- name: Common playbook
+  hosts:
+    - ubuntu
+  vars_files:
+    - secrets.yml
+  tasks:
+    ...
+```
+
+```bash
+ansible-playbook common.yml
+ansible-vault view secrets.yml          # no prompt — the password comes from .vault_pass
+```
+
+</Solution>
+
+### 8.3 · A single encrypted value
+
+Encrypt the string `wordpress123` as the variable `db_pass` and print it in a playbook with the `debug` module.
+
+<p class="practises">Practises: `encrypt_string`, `!vault`.</p>
+
+<Solution>
+
+```bash
+ansible-vault encrypt_string 'wordpress123' --name 'db_pass'
+```
+
+Paste the output into the play's `vars`:
+
+```yaml
+  vars:
+    db_pass: !vault |
+      $ANSIBLE_VAULT;1.1;AES256
+      ...
+  tasks:
+    - name: Show db password
+      ansible.builtin.debug:
+        msg: "{{ db_pass }}"
+```
+
+The vault password comes from `vault_password_file`. ansible-core 2.22 replaces vault values in the output with `$REDACTED$` — for the check it's enough that the task ran without a decryption error.
+
+</Solution>

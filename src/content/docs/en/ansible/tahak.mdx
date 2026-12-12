@@ -56,6 +56,31 @@ ansible ubuntu -m apt -a "name=cmatrix update_cache=yes" -b
 ansible ubuntu -m package -a "name=cmatrix state=absent" -b
 ```
 
+```bash title="Playbooks" wrap
+ansible-playbook common.yml
+ansible-playbook common.yml -v               # -vv, -vvv when debugging
+ansible-playbook common.yml --tags "bg,template"
+ansible-playbook common.yml --skip-tags install
+ansible-playbook common.yml --list-tags
+ansible-playbook common.yml --limit ubuntu
+ansible-playbook common.yml -K               # sudo password
+ansible-playbook common.yml -e special_pkg=htop   # highest precedence
+ansible-playbook main.yml                    # import_playbook
+```
+
+```bash title="Ansible Vault" wrap
+ansible-vault create secrets.yml
+ansible-vault edit secrets.yml
+ansible-vault view secrets.yml
+ansible-vault decrypt secrets.yml
+ansible-vault encrypt secrets.yml
+ansible-vault encrypt_string 'secret' --name 'db_pass'
+ansible-playbook common.yml -e @secrets.yml --ask-vault-pass
+
+sudo passwd ubuntu                           # password FIRST
+sudo visudo -f /etc/sudoers.d/90-cloud-init-users
+```
+
 </div>
 
 ## Files
@@ -94,6 +119,58 @@ inventory=hosts
 3. ~/.ansible.cfg            (hidden, with a dot)
 4. /etc/ansible/ansible.cfg  (global)
 no config: inventory /etc/ansible/hosts
+```
+
+```yaml title="common.yml" wrap
+---
+- name: Common playbook
+  hosts:
+    - ubuntu
+  vars_files:
+    - secrets.yml            # encrypted, password from .vault_pass
+  vars:
+    apt_packages: [htop, vim, git]
+    pic_dir: "{{ ansible_facts.user_dir }}/Pictures"
+    planets: [galaxy, vulcan, ameros]
+  tasks:
+    - name: Install base packages
+      become: yes
+      ansible.builtin.apt:
+        name: "{{ apt_packages }}"
+        state: present
+        update_cache: yes
+        cache_valid_time: 3600
+      tags: install
+
+    - name: Create Pictures directory
+      ansible.builtin.file:
+        path: "{{ pic_dir }}"
+        state: directory
+      tags: bg
+
+    - name: Create files for planets
+      ansible.builtin.template:
+        src: planet.txt.j2   # This is file for: {{ planet }}
+        dest: "/tmp/{{ planet }}.txt"
+      loop: "{{ planets }}"
+      loop_control:
+        loop_var: planet
+      tags: template
+      notify: Done
+
+  handlers:
+    - name: Done
+      ansible.builtin.debug:
+        msg: "planets changed"
+```
+
+```ini title="ansible.cfg + hosts (Vault)" wrap
+[defaults]
+inventory=hosts
+vault_password_file=.vault_pass
+
+# hosts:
+ubuntu ansible_host=<IP_UBUNTU> ansible_user=ubuntu ansible_become_pass="{{ ubuntu_pass }}"
 ```
 
 ```text title="~/.ssh/config (VS Code Remote-SSH)" wrap
@@ -140,6 +217,10 @@ Host ansible-debian
 | `file` | directory, delete, permissions | `path`, `state` (`directory`, `absent`, `touch`) |
 | `apt` | Debian/Ubuntu packages | `name`, `state`, `update_cache` |
 | `package` | packages in general | `name`, `state` |
+| `get_url` | download a file | `url`, `dest`, `checksum`, `force` |
+| `template` | Jinja2 template → file | `src` (`.j2`), `dest` — no `state` |
+| `debug` | print a variable | `msg`, `var` |
+| `apt_repository` | APT repository (deprecated) | `repo: ppa:…` → `deb822_repository` |
 
 | Result | Meaning |
 | --- | --- |
@@ -148,7 +229,14 @@ Host ansible-debian
 | `FAILED` | the task failed |
 | `UNREACHABLE` | couldn't connect (SSH, key, fingerprint, machine down) |
 
-Variable precedence: **host > group > `all`**.
+Variable precedence: in the inventory **host > group > `all`**. Overall (a selection): inventory < play `vars` < task `vars` < **`-e`**.
+
+| Where | How |
+| --- | --- |
+| a variable's value in YAML | `"{{ variable }}"` — always quoted |
+| in a `.j2` template | `{{ variable }}` — no quotes |
+| a loop item | `item`, `item.attribute`, with `loop_var` your own name |
+| facts | `ansible_facts.user_dir`, `ansible_facts['hostname']`, `ansible_facts.processor[2]` |
 
 ## Pitfalls
 
@@ -165,3 +253,16 @@ Variable precedence: **host > group > `all`**.
 - `package` doesn't solve different package names (`apache2` vs. `httpd`) or `apt-get update`.
 - `file state=absent` on a directory deletes it with its contents.
 - There's no rollback — remember the original state.
+- A task without `name` → only the module name in the output.
+- `hosts` missing → the play runs nowhere.
+- Dashes/indentation in YAML: a list = `- `, attributes without a dash, a space after `:` and `-`.
+- `{{ x }}` unquoted at the start of a value → *missing quotes around a template block*.
+- `file state=present` doesn't exist → `touch` (empty file) or `directory`.
+- `template` with `state` → error. `loop_controls` → *conflicting action statements*.
+- `ansible_user_dir` → deprecated, `ansible_facts.user_dir`. With `gather_facts: no` there are no facts.
+- `package` has no `update_cache` → a task with `apt`.
+- `become` for the whole play → facts and files as root too (`/root`).
+- A variables file: `key: value`, not `=`.
+- *no vault secrets found* → `--ask-vault-pass` or `vault_password_file`.
+- `NOPASSWD` removed without a working password → `sudo` locked. `passwd` first, edit with `visudo`.
+- `.vault_pass` never into Git.

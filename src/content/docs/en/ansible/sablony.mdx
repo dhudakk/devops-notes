@@ -1,0 +1,324 @@
+---
+title: Files and Templates
+description: Downloading files with get_url into the user's directory, Jinja2 templates and the template module — variables, facts, and loops in a template, files for a list of planets — and an attempt to install PHP from a third-party repository with apt_repository and deb822_repository.
+kind: chapter
+day: 2
+sidebar:
+  order: 7
+  label: 07 · Files and Templates
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- **`get_url`** downloads a file from a URL to the host: `url`, `dest` (a directory or full path), optionally `checksum`.
+- Create files in the home directory **without `become`** and take the path from the facts: `"{{ ansible_facts.user_dir }}/Pictures"`. Otherwise root will own them.
+- A **template** (`*.j2`) is a text file with Jinja2 `{{ … }}` expressions. The **`template`** module (`src`, `dest`) renders it with play, inventory, fact, and loop variables and saves it on the host.
+- In a template, expressions are **not quoted** — the whole file is text and the quotes would end up in the result. `template` has no `state`.
+- A third-party APT repository: `apt_repository` (PPA) is **deprecated** in favour of `deb822_repository`. On the course, installing PHP 8.6 from the PPA on Ubuntu 26.04 didn't work.
+</KeyPoints>
+
+## A background — `file` and `get_url`
+
+The assignment: download an image into the `Pictures` directory of the user Ansible connects as.
+
+First the directory. The course showed why **without `become`**: if the task ran as root, the directory would be owned by `root`. And if the whole play had `become`, facts would also be gathered as root and `ansible_facts.user_dir` would be `/root`.
+
+```yaml
+vars:
+  pic_dir: "{{ ansible_facts.user_dir }}/Pictures"
+  bg_url: https://cdn.wallpapersafari.com/55/73/ghY4rc.jpg
+  bg_dest_file: bg.jpg
+tasks:
+  - name: Create Pictures directory
+    ansible.builtin.file:
+      path: "{{ pic_dir }}"
+      state: directory
+    tags:
+      - bg
+
+  - name: Download bg image
+    ansible.builtin.get_url:
+      url: "{{ bg_url }}"
+      dest: "{{ pic_dir }}/{{ bg_dest_file }}"
+    tags:
+      - bg
+```
+
+`get_url` — the most important parameters:
+
+| Parameter | Meaning |
+| --- | --- |
+| `url` | from where |
+| `dest` | where to — an absolute path. If it's a directory, the file name comes from the URL (or the server) |
+| `checksum` | verifies the downloaded file, e.g. `sha256:…` or `sha256:https://…/sha256sum.txt` |
+| `mode`, `owner`, `group` | permissions and owner |
+| `force` | download again even if the file exists (off by default) |
+
+Without `force`, a file that already exists isn't downloaded again — the second run is `ok`.
+
+## Jinja2 templates
+
+Ansible uses the **Jinja2** templating system. A template is an ordinary text file (`.txt`, a config file, anything) with `{{ … }}` expressions. The lecturer gives templates the **`.j2`** extension so it's clear they are templates.
+
+From the slides:
+
+```yaml title="playbook.yml"
+- hosts: all
+  vars:
+    variable: 'Hello world'
+    inline_var: 'hello again'
+  tasks:
+    - name: Ansible Template Example
+      ansible.builtin.template:
+        src: hello_world.j2
+        dest: /tmp/hello_world.txt
+```
+
+```jinja title="hello_world.j2"
+{{ variable }}
+This line won't be changed
+Variable given as inline - {{ inline_var }}
+```
+
+```text title="/tmp/hello_world.txt"
+Hello world
+This line won't be changed
+Variable given as inline - hello again
+```
+
+The `template` module:
+
+- `src` — the template on the **control node** (relative to the playbook, or in a `templates/` subdirectory),
+- `dest` — the resulting file on the **host**,
+- all variables are available in the template: from the play, inventory, facts, and the current loop item,
+- **has no `state`** (*"'state' cannot be specified on a template"*). A template always creates something. To delete, use `file` with `state: absent`,
+- compares the content — when the result didn't change, it reports `ok`.
+
+:::caution[No quotes in a template]
+In a YAML playbook you put `"{{ … }}"` in quotes. **Not in a template** — the whole file is text, the expression is replaced by the value, and quotes would end up in the result.
+:::
+
+### A file with facts
+
+The assignment: a file `cpu.txt` with the content `CPU of machine <HOSTNAME>: <CPU_STRING>`.
+
+```jinja title="cpu.txt.j2"
+CPU of machine {{ ansible_facts.hostname }}: {{ ansible_facts.processor[2] }}
+```
+
+```yaml
+vars:
+  cpu_file: cpu.txt
+tasks:
+  - name: Create {{ cpu_file }}
+    ansible.builtin.template:
+      src: cpu.txt.j2
+      dest: "/tmp/{{ cpu_file }}"
+    tags:
+      - template
+```
+
+`ansible_facts.processor` is a **list** — on Ubuntu e.g. `["0", "GenuineIntel", "Intel(R) Xeon(R) …", "1", "GenuineIntel", …]`. Index `[2]` picks the processor name. Which CPU detail you pick doesn't matter — the point is practising access to nested structures and arrays. You'll find the whole list with `ansible ubuntu -m setup -a "filter=ansible_processor*"`.
+
+### Files for a list — planets
+
+The assignment: in `/tmp`, create a file `<planet>.txt` for each planet in the `planets` variable, with the content `This is file for: <planet>`.
+
+```jinja title="planet.txt.j2"
+This is file for: {{ planet }}
+```
+
+```yaml
+vars:
+  planets:
+    - galaxy
+    - vulcan
+    - ameros
+tasks:
+  - name: Create files for planets
+    ansible.builtin.template:
+      src: planet.txt.j2
+      dest: "/tmp/{{ planet }}.txt"
+    loop: "{{ planets }}"
+    loop_control:
+      loop_var: planet
+    tags:
+      - template
+```
+
+```bash
+ansible-playbook common.yml --tags template
+ansible ubuntu -a "cat /tmp/galaxy.txt"     # This is file for: galaxy
+```
+
+Without `loop_control` the template would use `{{ item }}`. A template plus a list is a typical pattern for config files — e.g. a web server virtual host for each domain in a list.
+
+## PHP from a third-party repository
+
+The last task of the day "from a customer": install **PHP 8.6** (a *release candidate* at the time of the course) following a guide for installing PHP on Ubuntu from the **`ondrej/php` PPA**. The lecturer gave it without further hints — finding the modules was up to us. The steps from the guide:
+
+1. add the APT repository `ppa:ondrej/php`,
+2. `apt update`,
+3. install `php8.6` and extensions (`php8.6-common`, `-cli`, `-mysql`, `-xml`, `-curl`, `-mbstring`…).
+
+The advice: don't cram everything into one `shell`, look for modules. For repositories there's the `apt_repository` module:
+
+```yaml
+- name: Add php repo
+  become: yes
+  ansible.builtin.apt_repository:
+    repo: ppa:ondrej/php
+  tags:
+    - install
+
+- name: Install base packages
+  become: yes
+  ansible.builtin.apt:
+    name: "{{ apt_packages }}"     # + php8.6, php8.6-common, …
+    state: present
+    update_cache: yes              # no cache_valid_time — the new repo must be read now
+  tags:
+    - install
+```
+
+On the course this **didn't work even for the lecturer**:
+
+- `apt_repository` failed with *"unable to get required signing key"*,
+- a repository added by hand didn't help either — at the time the PPA had no packages for Ubuntu 26.04 (only for 24.04 and 22.04),
+- `apt_repository` is **deprecated** — Ansible says it will be removed in ansible-core 2.25 and replaced by **`deb822_repository`**. That one doesn't know the `ppa:` shorthand. The repository is given via `uris`, `suites`, `components`, and the key via `signed_by`.
+
+The lecturer's conclusion: it's an operating-system problem, not an Ansible one. What matters is knowing there's a module for repositories and that a repository is added in a task **before** installing packages from it. The shell is the last resort.
+
+For completeness — the same repository with `deb822_repository` would look roughly like this (not tried on the course; the PPA had no packages for 26.04):
+
+```yaml
+- name: Add php repo (deb822)
+  become: yes
+  ansible.builtin.deb822_repository:
+    name: ondrej-php
+    types: deb
+    uris: https://ppa.launchpadcontent.net/ondrej/php/ubuntu
+    suites: "{{ ansible_facts.distribution_release }}"
+    components: main
+    signed_by: https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x<KEY_FINGERPRINT>
+```
+
+## Test yourself
+
+<Question q="Why create the `Pictures` directory without `become`?">
+With `become` the task would run as root and root would own the directory — the user couldn't write into it. Create files in the home directory as the user who owns them.
+</Question>
+
+<Question q="What does `get_url` do when `dest` is a directory?">
+It takes the file name from the server or the end of the URL and saves the file into that directory.
+</Question>
+
+<Question q="Which variables can you use in a `.j2` template?">
+All that the task has: play variables, inventory variables, facts (`ansible_facts`), extra vars, and the current loop item (`item` or `loop_var`).
+</Question>
+
+<Question q="Why is an expression not quoted in a template, while it is in a playbook?">
+In a playbook the expression is a YAML value — without quotes YAML misreads it. A template is plain text, the expression is replaced by the value. Quotes would stay in the result.
+</Question>
+
+<Question q="How do you delete a file created by `template`?">
+With the `file` module and `state: absent` — `template` has no `state`.
+</Question>
+
+<Question q="Which module replaces `apt_repository` and how is it different?">
+`deb822_repository`. It writes the repository in deb822 format (`.sources`), given via `uris`, `suites`, `components`, and `signed_by`. It doesn't know the `ppa:` shorthand.
+</Question>
+
+## Exercises
+
+### 7.1 · A background
+
+Download the image from `https://cdn.wallpapersafari.com/55/73/ghY4rc.jpg` to `~/Pictures/bg.jpg` of the user on Ubuntu. Keep the URL, directory, and file name in variables and tag the tasks `bg`.
+
+<p class="practises">Practises: `file`, `get_url`, `ansible_facts.user_dir`, `tags`.</p>
+
+<Solution>
+
+```yaml
+  vars:
+    pic_dir: "{{ ansible_facts.user_dir }}/Pictures"
+    bg_url: https://cdn.wallpapersafari.com/55/73/ghY4rc.jpg
+    bg_dest_file: bg.jpg
+  tasks:
+    - name: Create Pictures directory
+      ansible.builtin.file:
+        path: "{{ pic_dir }}"
+        state: directory
+      tags: bg
+
+    - name: Download bg image
+      ansible.builtin.get_url:
+        url: "{{ bg_url }}"
+        dest: "{{ pic_dir }}/{{ bg_dest_file }}"
+      tags: bg
+```
+
+```bash
+ansible-playbook common.yml --tags bg
+ansible ubuntu -a "ls -l Pictures"     # bg.jpg, owner ubuntu
+```
+
+</Solution>
+
+### 7.2 · `cpu.txt`
+
+Use a template to create `/tmp/cpu.txt` with the text `CPU of machine <hostname>: <processor name>`.
+
+<p class="practises">Practises: `template`, facts, list index.</p>
+
+<Solution>
+
+```jinja title="cpu.txt.j2"
+CPU of machine {{ ansible_facts.hostname }}: {{ ansible_facts.processor[2] }}
+```
+
+```yaml
+    - name: Create cpu.txt
+      ansible.builtin.template:
+        src: cpu.txt.j2
+        dest: /tmp/cpu.txt
+      tags: template
+```
+
+Find your index with `ansible ubuntu -m setup -a "filter=ansible_processor"`. On a machine with several cores the list repeats in threes (number, vendor, model).
+
+</Solution>
+
+### 7.3 · Planets
+
+For the planets `galaxy`, `vulcan`, and `ameros` in the `planets` variable, create files `galaxy.txt`… in `/tmp` with the text `This is file for: galaxy`. Name the loop variable `planet`.
+
+<p class="practises">Practises: `template` in a loop, `loop_control`.</p>
+
+<Solution>
+
+```jinja title="planet.txt.j2"
+This is file for: {{ planet }}
+```
+
+```yaml
+  vars:
+    planets:
+      - galaxy
+      - vulcan
+      - ameros
+  tasks:
+    - name: Create files for planets
+      ansible.builtin.template:
+        src: planet.txt.j2
+        dest: "/tmp/{{ planet }}.txt"
+      loop: "{{ planets }}"
+      loop_control:
+        loop_var: planet
+      tags: template
+```
+
+</Solution>

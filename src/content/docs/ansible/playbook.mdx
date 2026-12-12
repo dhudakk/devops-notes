@@ -1,0 +1,505 @@
+---
+title: Prvý playbook
+description: Playbook ako zoznam úloh v YAML — play, hosts, tasks, názvy úloh, plné mená modulov, ansible-playbook a jeho výstup, become pre play aj úlohu, tagy, viac plays v súbore, import_playbook a handlery.
+kind: chapter
+day: 2
+sidebar:
+  order: 5
+  label: 05 · Prvý playbook
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **Playbook** je YAML súbor so zoznamom **úloh** (*tasks*), ktoré sa vykonajú v poradí na zvolených hostoch — „to-do list pre Ansible“. Úloha = jedno volanie modulu, presne ako príklady v dokumentácii.
+- Každý play musí mať **`hosts`** (host, skupina alebo zoznam z inventára) a **`tasks`**. Každej úlohe daj **`name`** — vo výstupe hneď vidíš, čo sa práve robí.
+- Spúšťa sa cez **`ansible-playbook common.yml`**. Fungujú rovnaké prepínače ako pri `ansible` (`-i`, `-b`, `-K`, `-v`…). Na konci je **PLAY RECAP** — pri druhom behu by nemalo byť nič `changed`.
+- **`become: yes`** v playbooku namiesto `-b` na príkazovom riadku. Lepšie pri konkrétnej úlohe než pre celý play — práva len tam, kde treba.
+- **Tagy** (`tags:`) a `--tags install,template` spustia iba označené úlohy. **`import_playbook`** spojí viac playbookov do jedného `main.yml`. **Handler** sa spustí na konci playu, iba ak ho úloha s výsledkom `changed` notifikovala.
+</KeyPoints>
+
+## Z ad-hoc príkazov playbook
+
+Ad-hoc príkaz vykoná jednu úlohu. **Playbook** je zoznam úloh, ktoré sa vykonajú za sebou a dostanú stroj (alebo skupinu strojov) do požadovaného stavu. Zo slajdov: *„to-do list for Ansible — contains the steps which the user wants to execute on a particular machine; building blocks for all the use cases“*.
+
+Lektor si projekt rozdelil do podpriečinkov podľa tém — každý deň skopíroval predchádzajúci priečinok a pokračoval v kópii:
+
+```text
+dtansible/
+├── 001-ad-hoc/      ← ansible.cfg, hosts z 1. dňa
+├── 002-playbook/    ← + common.yml, šablóny
+└── 003-vault/       ← + secrets.yml, .vault_pass
+```
+
+`ansible.cfg` a `hosts` sa kopírujú s ním, takže v každom priečinku platí rovnaký inventár.
+
+## Štruktúra playbooku
+
+```yaml title="playbook.yml"
+---
+- name: Testing playbook
+  hosts:
+    - ubuntu
+  vars:
+    app_version: "2.0"
+  tasks:
+    - name: Install vim and htop
+      become: yes
+      ansible.builtin.apt:
+        name:
+          - vim
+          - htop
+        state: present
+        update_cache: yes
+```
+
+| Kľúč | Význam |
+| --- | --- |
+| `---` | začiatok YAML dokumentu (nepovinné, zvykne sa písať) |
+| `- name:` | názov **playu** — pomlčka znamená, že súbor je zoznam playov |
+| `hosts` | **povinné** — kde sa play vykoná: host, skupina (`all`, `webservers`) alebo zoznam |
+| `vars` | premenné playu ([kapitola 6](/devops-notes/ansible/premenne-a-cykly/)) |
+| `tasks` | zoznam úloh. Každá úloha je položka zoznamu (`- name: …`) s jedným modulom |
+| `become` | spusti ako root (play alebo úloha) |
+
+`hosts` môžeš zapísať ako reťazec alebo zoznam. Lektor uprednostňuje zoznam, je prehľadnejší:
+
+```yaml
+hosts: ubuntu
+hosts: all
+hosts:
+  - ubuntu
+  - webservers
+```
+
+Bez `hosts` sa play nikde nespustí. Aj keď chceš všetky stroje z inventára, napíš `hosts: all`.
+
+### Úloha = príklad z dokumentácie
+
+Úloha je presne to, čo nájdeš v dokumentácii modulu v časti *Examples*. Skopíruješ ju pod `tasks:` a **zarovnáš** — `tasks` je zoznam, preto každá úloha začína pomlčkou a jej kľúče sú odsadené o úroveň hlbšie:
+
+```yaml
+tasks:
+  - name: Unconditionally reboot the machine with all defaults
+    ansible.builtin.reboot:
+
+  - name: Reboot a slow machine that might have lots of updates to apply
+    ansible.builtin.reboot:
+      reboot_timeout: 3600
+```
+
+Poradie kľúčov v rámci úlohy (alebo playu) je jedno — `name` môže byť aj pod modulom. Zaužívané je mať `name` navrchu a hneď pod ním dôležité veci ako `become`.
+
+### Plné meno modulu
+
+`ansible.builtin.apt` a `apt` je ten istý modul. Plné meno (*FQCN — fully qualified collection name*) obsahuje kolekciu. Krátke meno funguje, kým v projekte nemáš iný modul `apt` (Ansible je open source, vlastný modul s rovnakým menom si môže napísať ktokoľvek). V dokumentácii aj v cudzích playbookoch uvidíš oba zápisy.
+
+### Názvy úloh
+
+Úloha bez `name` funguje, ale vo výstupe uvidíš iba meno modulu. Pri piatich úlohách so `shell` za sebou nevieš, čo ktorá robí:
+
+```text
+TASK [shell] ****************************************************
+TASK [shell] ****************************************************
+```
+
+S názvom:
+
+```yaml
+- name: List directory
+  ansible.builtin.shell: ls -la
+```
+
+```text
+TASK [List directory] *******************************************
+```
+
+Názov slúži aj ako **dokumentácia** — playbook otvorí manažér, kolega aj ty o pol roka. Komentáre (`#`) sú tiež možné, ale názov úlohy je vidieť aj počas behu.
+
+## Spustenie
+
+```bash
+ansible-playbook playbook.yml
+```
+
+Inventár sa načíta z `ansible.cfg` v aktuálnom priečinku ([kapitola 3](/devops-notes/ansible/inventar/#konfigurácia--ansiblecfg)). Prepínače z ad-hoc príkazov fungujú rovnako:
+
+```bash
+ansible-playbook -i hosts playbook.yml      # iný inventár
+ansible-playbook playbook.yml -b -K         # ako root, opýtaj sa na heslo
+ansible-playbook playbook.yml -v            # podrobnejší výstup (-vv, -vvv…)
+ansible-playbook playbook.yml --limit ubuntu
+```
+
+Výstup:
+
+```text
+PLAY [Testing playbook] *****************************************
+
+TASK [Gathering Facts] ******************************************
+ok: [ubuntu]
+
+TASK [Install vim and htop] *************************************
+changed: [ubuntu]
+
+PLAY RECAP ******************************************************
+ubuntu  : ok=2  changed=1  unreachable=0  failed=0  skipped=0  rescued=0  ignored=0
+```
+
+- **Gathering Facts** — úloha, ktorú si nedefinoval. Ansible na začiatku spustí modul `setup` a fakty o hoste sprístupní ako premenné ([kapitola 6](/devops-notes/ansible/premenne-a-cykly/#fakty-v-playbooku)).
+- **PLAY RECAP** — súhrn za každý host: koľko úloh prebehlo, koľko zmenilo stav, koľko zlyhalo.
+- `-v` až `-vvvv` ukáže návratové hodnoty, SSH spojenia a pod. Potrebuješ to hlavne pri ladení.
+
+Keď úloha na hoste zlyhá, ďalšie úlohy sa na ňom už nevykonajú. Na ostatných hostoch play pokračuje.
+
+**Best practice:** druhé spustenie toho istého playbooku na nakonfigurovanom stroji nemá mať nič `changed` — stroj už je v cieľovom stave.
+
+## Become v playbooku
+
+Bez práv roota `apt` zlyhá (*Permission denied*, *Could not open lock file*). Riešenie `-b` na príkazovom riadku funguje, ale lektorova zásada: **nespoliehaj sa na to, že používateľ zadá správne prepínače**. Vždy niekto zabudne. Preto sa `become` píše do playbooku:
+
+```yaml
+- name: Common playbook
+  hosts: ubuntu
+  become: yes            # celý play ako root
+  tasks:
+    ...
+```
+
+Lepšie je dať `become` iba úlohám, ktoré ho potrebujú — inštalácia ako root, ale napríklad súbory v domovskom priečinku pod bežným používateľom:
+
+```yaml
+tasks:
+  - name: Install vim
+    become: yes          # hneď pod name, nech je to vidieť
+    ansible.builtin.apt:
+      name: vim
+      state: present
+
+  - name: Create Pictures directory
+    ansible.builtin.file:          # bez become — vlastníkom bude bežný používateľ
+      path: "{{ pic_dir }}"
+      state: directory
+```
+
+Špecifickejšie nastavenie vyhráva: `become: no` pri úlohe platí, aj keď má play `become: yes`.
+
+## Tagy
+
+Úlohám môžeš dať **tagy** a pri spustení vybrať iba niektoré:
+
+```yaml
+- name: Install vim
+  become: yes
+  ansible.builtin.apt:
+    name: vim
+  tags:
+    - install
+    - debian_family
+
+- name: Install vim with yum
+  become: yes
+  ansible.builtin.yum:
+    name: vim
+  tags: redhat_install
+```
+
+```bash
+ansible-playbook common.yml --tags install
+ansible-playbook common.yml --tags "bg,template"     # viac tagov cez čiarku
+ansible-playbook common.yml --skip-tags install
+ansible-playbook common.yml --list-tags               # aké tagy playbook má
+```
+
+Zo slajdov:
+
+```yaml
+tasks:
+  - yum:
+      name:
+        - httpd
+        - memcached
+      state: present
+    tags:
+      - packages
+  - template:
+      src: templates/src.j2
+      dest: /etc/foo.conf
+    tags:
+      - configuration
+```
+
+```bash
+ansible-playbook playbook.yml --tags "configuration,packages"
+```
+
+Na kurze sa tagy ukázali aj ako provizórne riešenie pre rôzne distribúcie (úlohy s `apt` s tagom `debian_family`, s `yum` s tagom `redhat_install`). Bez tagov by na Ubuntu padla úloha s `yum` a na RHEL úloha s `apt`. Čistejšie riešenia — samostatné playbooky alebo **podmienky** (`when`) — prídu neskôr.
+
+### Obmedzenie hostov
+
+Zo slajdu *Hosts to execute* — dve cesty, ako spustiť playbook iba na časti hostov:
+
+```yaml
+hosts:
+  - raspberries
+  - other_group
+```
+
+```bash
+ansible-playbook playbook.yml --limit raspberries
+```
+
+Buď si urobíš samostatný playbook s užším `hosts` (explicitnejšie), alebo zúžiš výber prepínačom `--limit`.
+
+## Viac playov a `import_playbook`
+
+Playbook je **zoznam playov** — preto začína pomlčkou. V jednom súbore môže byť viac playov, každý s inými hostami (zo slajdov):
+
+```yaml
+---
+- hosts: webservers
+  remote_user: root
+  tasks:
+    ...
+
+- hosts: databases
+  remote_user: root
+  tasks:
+    ...
+```
+
+Zvyklosť je **jeden play na súbor**. Viac playbookov spojíš cez `import_playbook` do jedného hlavného:
+
+```yaml title="main.yml"
+---
+- import_playbook: common.yml
+- import_playbook: dbservers.yml
+```
+
+`ansible-playbook main.yml` spustí najprv `common.yml`, potom `dbservers.yml`. Každý má vlastné `hosts`.
+
+## Handlery
+
+**Handler** je obyčajná úloha v sekcii `handlers` (na úrovni `tasks`), ktorá sa spustí, iba keď ju **notifikuje** iná úloha s výsledkom **changed**:
+
+```yaml
+- name: Handlers demo
+  hosts: ubuntu
+  tasks:
+    - name: Write the apache config file
+      become: yes
+      ansible.builtin.template:
+        src: httpd.j2
+        dest: /etc/httpd.conf
+      notify:
+        - restart apache
+
+  handlers:
+    - name: restart apache
+      become: yes
+      ansible.builtin.service:
+        name: httpd
+        state: restarted
+```
+
+Dôležité:
+
+- handler sa nespustí hneď po úlohe, ale **až na konci playu**, keď dobehnú všetky úlohy,
+- spustí sa **iba raz**, aj keď ho notifikovalo viac úloh,
+- ak úloha nič nezmenila (`ok`), handler sa nespustí.
+
+Typické použitie: zmeníš konfigurák a služba sa reštartuje, iba ak sa konfigurák naozaj zmenil. Na kurze sa handler zvažoval aj pre `apt update` po pridaní repozitára — tam nepomôže, lebo aktualizovanú cache treba **hneď** pre ďalšiu úlohu, nie na konci.
+
+## Pasce v YAML
+
+Najčastejší problém dňa bol YAML: pomlčka navyše alebo chýbajúca, zlé odsadenie.
+
+- **Zoznam** (`tasks`, `hosts`, `name` s viacerými balíkmi) → položky s pomlčkou `- `.
+- **Atribúty objektu** (parametre modulu) → `kľúč: hodnota` bez pomlčky.
+- Po dvojbodke a po pomlčke musí byť **medzera** (`- name: x`, nie `-name: x`).
+- Odsadzuj medzerami, nie tabulátormi.
+
+```yaml
+tasks:
+  name: zle             # chýba pomlčka → tasks nie je zoznam
+  apt:
+    name: vim
+```
+
+Editor s rozšírením pre YAML a Ansible (VS Code) chyby v odsadení podčiarkne.
+
+## Otestuj sa
+
+<Question q="Čo musí mať každý play v playbooku a čo sa stane, keď chýba `hosts`?">
+`hosts` a `tasks`. Bez `hosts` play nevie, kde sa má vykonať — nespustí sa nikde.
+</Question>
+
+<Question q="Prečo dávať každej úlohe `name`?">
+Vo výstupe `ansible-playbook` vidíš, čo sa práve robí (inak iba meno modulu, napr. `shell`). Názov zároveň dokumentuje playbook pre ostatných.
+</Question>
+
+<Question q="Čo je úloha „Gathering Facts“, ktorú si v playbooku nemáš?">
+Na začiatku playu Ansible spustí modul `setup` a zozbierané fakty o hoste sprístupní ako premenné.
+</Question>
+
+<Question q="Prečo písať `become: yes` do playbooku namiesto spoliehania sa na `-b`? A prečo radšej pri úlohe?">
+Používateľ môže `-b` zabudnúť — playbook má fungovať bez špeciálnych prepínačov. Pri úlohe preto, aby mali práva roota iba úlohy, ktoré ich potrebujú. Napr. súbory v domovskom priečinku by inak patrili rootovi.
+</Question>
+
+<Question q="Ako spustíš iba úlohy s tagmi `bg` a `template`?">
+`ansible-playbook common.yml --tags "bg,template"`.
+</Question>
+
+<Question q="Kedy sa spustí handler?">
+Až na konci playu (po všetkých úlohách) a iba ak ho notifikovala úloha s výsledkom `changed`. Aj pri viacerých notifikáciách sa spustí raz.
+</Question>
+
+<Question q="Ako spojíš playbooky `common.yml` a `dbservers.yml` do jedného?">
+Súbor `main.yml` so zoznamom `- import_playbook: common.yml` a `- import_playbook: dbservers.yml`. Spustíš `ansible-playbook main.yml`.
+</Question>
+
+<Question q="Čo má ukázať druhé spustenie toho istého playbooku?">
+Žiadne `changed` — všetko `ok`, lebo stroj už je v cieľovom stave (idempotencia).
+</Question>
+
+## Cvičenia
+
+### 5.1 · Playbook `common.yml`
+
+Vytvor playbook `common.yml` pre Ubuntu, ktorý nainštaluje `htop`, `vim`, `kazam`, `filezilla` a `bluefish`. Spusti ho dvakrát a porovnaj PLAY RECAP.
+
+<p class="practises">Precvičíš: štruktúra playbooku, `apt`, `become`, `ansible-playbook`.</p>
+
+<Solution>
+
+```yaml title="common.yml"
+---
+- name: Common playbook
+  hosts:
+    - ubuntu
+  tasks:
+    - name: Install base packages
+      become: yes
+      ansible.builtin.apt:
+        name:
+          - htop
+          - vim
+          - kazam
+          - filezilla
+          - bluefish
+        state: present
+        update_cache: yes
+        cache_valid_time: 3600
+      tags:
+        - install
+```
+
+```bash
+ansible-playbook common.yml     # changed=1
+ansible-playbook common.yml     # changed=0
+```
+
+Bez `update_cache` na čerstvom stroji `apt` niektoré balíky nenájde (`No package matching 'filezilla' is available`). Prečo zoznam v `name` a nie päť úloh, je v [kapitole 6](/devops-notes/ansible/premenne-a-cykly/#inštalácia-viacerých-balíkov).
+
+</Solution>
+
+### 5.2 · Tagy
+
+Pridaj do `common.yml` úlohu, ktorá vytvorí priečinok `/tmp/test` (bez `become`), s tagom `files`. Spusti iba ju, potom iba inštaláciu.
+
+<p class="practises">Precvičíš: `tags`, `--tags`, `--list-tags`.</p>
+
+<Solution>
+
+```yaml
+    - name: Create test directory
+      ansible.builtin.file:
+        path: /tmp/test
+        state: directory
+      tags:
+        - files
+```
+
+```bash
+ansible-playbook common.yml --list-tags
+ansible-playbook common.yml --tags files
+ansible-playbook common.yml --tags install
+```
+
+Pri `--tags files` sa vykoná *Gathering Facts* a úloha s tagom `files`. Inštalácia sa preskočí.
+
+</Solution>
+
+### 5.3 · Hlavný playbook
+
+Vytvor druhý playbook `debian.yml`, ktorý na hoste `debian` nainštaluje `git`, a `main.yml`, ktorý spustí oba.
+
+<p class="practises">Precvičíš: `import_playbook`, viac playbookov s rôznymi hostami.</p>
+
+<Solution>
+
+```yaml title="debian.yml"
+---
+- name: Debian playbook
+  hosts:
+    - debian
+  tasks:
+    - name: Install git
+      become: yes
+      ansible.builtin.apt:
+        name: git
+        state: present
+        update_cache: yes
+```
+
+```yaml title="main.yml"
+---
+- import_playbook: common.yml
+- import_playbook: debian.yml
+```
+
+```bash
+ansible-playbook main.yml
+```
+
+Vo výstupe uvidíš dva bloky `PLAY […]`, každý na svojich hostoch, a jeden spoločný PLAY RECAP.
+
+</Solution>
+
+### 5.4 · Handler
+
+Napíš play, kde úloha skopíruje súbor `motd.txt` do `/tmp/motd` a notifikuje handler, ktorý vypíše „súbor sa zmenil“ (modul `debug`). Spusti dvakrát a potom zmeň obsah `motd.txt`.
+
+<p class="practises">Precvičíš: `notify`, `handlers`, `changed` vs. `ok`.</p>
+
+<Solution>
+
+```yaml title="handler.yml"
+---
+- name: Handler demo
+  hosts:
+    - ubuntu
+  tasks:
+    - name: Copy motd
+      ansible.builtin.copy:
+        src: motd.txt
+        dest: /tmp/motd
+      notify: File changed
+
+    - name: Another task
+      ansible.builtin.debug:
+        msg: "Táto úloha beží pred handlerom"
+
+  handlers:
+    - name: File changed
+      ansible.builtin.debug:
+        msg: "súbor sa zmenil"
+```
+
+1. beh: `copy` → changed, na konci `RUNNING HANDLER [File changed]`.
+2. beh: `copy` → ok, handler sa nespustí.
+3. beh po zmene `motd.txt`: znova changed a handler.
+
+</Solution>

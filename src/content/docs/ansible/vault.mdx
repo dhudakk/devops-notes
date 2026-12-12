@@ -1,0 +1,355 @@
+---
+title: Heslá a Ansible Vault
+description: Sudo s heslom (visudo, NOPASSWD), heslo pre become cez -K a ansible_become_pass, šifrovanie súborov cez ansible-vault (create, edit, view, encrypt, decrypt), mapovanie tajnej premennej v inventári, -e @súbor, --ask-vault-pass, vault_password_file v ansible.cfg, vars_files, encrypt_string a vault ID.
+kind: chapter
+day: 2
+sidebar:
+  order: 8
+  label: 08 · Ansible Vault
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Heslo pre `sudo` dostane Ansible tromi spôsobmi: **`-K`** (`--ask-become-pass`, jedno pre všetky hosty), **`ansible_become_pass`** v inventári (čistý text — zle) alebo **premenná zo zašifrovaného súboru**.
+- **Ansible Vault** šifruje súbory (AES256) heslom: `ansible-vault create | edit | view | encrypt | decrypt secrets.yml`. V súbore je obyčajný YAML `kľúč: hodnota`.
+- V inventári namapuj tajnú premennú na oficiálnu: `ansible_become_pass="{{ ubuntu_pass }}"`. Súbor načítaj cez **`vars_files`** v playbooku (alebo `-e @secrets.yml`).
+- Heslo k vaultu: `--ask-vault-pass`, alebo pre automatizáciu **`vault_password_file=.vault_pass`** v `ansible.cfg`. Súbor s heslom chráň právami a **nedávaj do Gitu**.
+- Pred odstránením `NOPASSWD` zo sudoers si **nastav heslo** (`sudo passwd ubuntu`) a edituj cez **`visudo`** — inak si zavrieš cestu k rootovi.
+</KeyPoints>
+
+## Sudo, ktoré chce heslo
+
+Na AWS obrazoch `sudo` heslo nepýta — v `/etc/sudoers.d/90-cloud-init-users` je:
+
+```text
+ubuntu ALL=(ALL) NOPASSWD:ALL
+```
+
+Aby sme videli, ako Ansible heslo dodáva, treba `NOPASSWD` odstrániť. Postup — **v tomto poradí**:
+
+1. **Nastav používateľovi heslo** (na AWS žiadne nemá):
+
+   ```bash
+   sudo passwd ubuntu
+   ```
+
+   Pozorne si prečítaj výstup — ak sa heslá nezhodujú (*„Sorry, passwords do not match“*), heslo sa **nenastaví**.
+
+2. **Uprav súbor cez `visudo`** — pred uložením skontroluje syntax a chybný súbor neuloží:
+
+   ```bash
+   sudo visudo -f /etc/sudoers.d/90-cloud-init-users
+   ```
+
+   ```text
+   ubuntu ALL=(ALL) ALL
+   ```
+
+   (Odstráň `NOPASSWD:` aj s dvojbodkou.)
+
+3. **Over:** `sudo echo test` už pýta heslo.
+
+:::danger[Zamknutý stroj]
+Kto odstráni `NOPASSWD` bez funkčného hesla, nedostane sa už k `sudo` vôbec. Na kurze sa to stalo — `passwd` hlásil *passwords do not match* a nikto si to nevšimol. Riešenie: virtuálku zmazať a vytvoriť znova (rovnaký kľúč a security group), v inventári zmeniť IP a playbookom ju znova nastaviť. Aj na to je Ansible.
+:::
+
+## Ako dodať heslo pre `become`
+
+### `-K` pri spustení
+
+```bash
+ansible-playbook common.yml --tags install -K
+# BECOME password:
+```
+
+`-K` = `--ask-become-pass`. Heslo platí pre **všetky** hosty. Zlé heslo prejde, kým nepríde úloha s `become` — tá zlyhá na nesprávnom hesle. Pri automatizácii (playbook spustený udalosťou, bez človeka) sa `-K` nedá použiť.
+
+### `ansible_become_pass` v inventári
+
+```ini
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu  ansible_become_pass=<HESLO>
+```
+
+Každý host môže mať iné heslo a nikto ho nemusí zadávať. Lenže heslo je v **čistom texte** — vidí ho každý, kto vidí projekt. Dokumentácia to výslovne neodporúča. Riešenie: **Ansible Vault**.
+
+To isté platí pre akékoľvek tajomstvá — tokeny, API kľúče, heslá do databáz.
+
+## Ansible Vault
+
+`ansible-vault` šifruje súbory (alebo jednotlivé hodnoty) heslom — „peňaženka“ na tajomstvá:
+
+```bash
+ansible-vault create secrets.yml     # nový šifrovaný súbor, otvorí editor
+ansible-vault edit secrets.yml       # uprav (dešifruje do editora, po zatvorení zašifruje)
+ansible-vault view secrets.yml       # iba zobraz
+ansible-vault decrypt secrets.yml    # trvalo dešifruj (napr. na úpravu vo VS Code)
+ansible-vault encrypt secrets.yml    # zašifruj existujúci súbor
+ansible-vault rekey secrets.yml      # zmeň heslo
+```
+
+Obsah je obyčajný YAML s premennými:
+
+```yaml title="secrets.yml (pred zašifrovaním)"
+ubuntu_pass: vagrant
+debian_pass: vagrant
+```
+
+Po zašifrovaní:
+
+```text title="secrets.yml"
+$ANSIBLE_VAULT;1.1;AES256
+65323266636663623163643430383838313434303462613762613530333466383962643964323932
+...
+```
+
+Na kurze bolo heslo k vaultu všade `test` — aby si projekt z Gitu vedel otvoriť každý.
+
+Nemusíš používať `create`. Napíš súbor v ľubovoľnom editore a zašifruj ho cez `encrypt`. Na úpravu `decrypt` → uprav → `encrypt`.
+
+:::caution[Dvojbodka, nie rovná sa]
+V súbore s premennými musí byť YAML `kľúč: hodnota`. Kto napísal `ubuntu_pass=vagrant` (ako v inventári), dostal:
+
+```text
+Invalid variable file contents.
+Variable files must contain either a dictionary of variables, or a list of dictionaries.
+```
+:::
+
+### Mapovanie na `ansible_become_pass`
+
+Ansible nevie, čo je `ubuntu_pass` — je to tvoja premenná. Namapuj ju na oficiálnu v inventári:
+
+```ini title="hosts"
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu  ansible_become_pass="{{ ubuntu_pass }}"
+```
+
+Keď teraz spustíš playbook, skončí chybou *„'ubuntu_pass' is undefined“* — Ansible o súbore `secrets.yml` ešte nevie.
+
+### Načítanie súboru s tajomstvami
+
+**Extra premenné zo súboru** — `-e` so zavináčom pred cestou:
+
+```bash
+ansible-playbook common.yml --tags install -e @secrets.yml
+# ERROR: Attempting to decrypt but no vault secrets found
+ansible-playbook common.yml --tags install -e @secrets.yml --ask-vault-pass
+# Vault password:
+```
+
+Prvý pokus zlyhá — súbor je šifrovaný a Ansible nepozná heslo. `--ask-vault-pass` sa naň opýta.
+
+**`vars_files` v playbooku** — lepšie, netreba nič pridávať na príkazový riadok:
+
+```yaml
+- name: Common playbook
+  hosts:
+    - ubuntu
+  vars_files:
+    - secrets.yml
+  tasks:
+    ...
+```
+
+`vars_files` načíta akýkoľvek súbor s premennými, šifrovaný aj nešifrovaný. Ak je šifrovaný, Ansible hľadá heslo k vaultu.
+
+Pozor: `-e` má **najvyššiu prioritu** zo všetkých premenných — prepíše aj premennú úlohy ([kapitola 6](/devops-notes/ansible/premenne-a-cykly/#odkiaľ-premenná-a-ktorá-vyhrá)). Používaj ho iba, keď naozaj chceš prepísať všetko.
+
+### Heslo k vaultu bez otázok
+
+Pri automatizácii sa nikto nemá na heslo pýtať. Cesta k súboru s heslom sa dá do `ansible.cfg`:
+
+```ini title="ansible.cfg"
+[defaults]
+inventory=hosts
+vault_password_file=.vault_pass
+```
+
+```text title=".vault_pass"
+test
+```
+
+Odteraz všetky príkazy z tohto priečinka (`ansible-playbook`, `ansible-vault edit`…) heslo vezmú zo súboru a nepýtajú sa.
+
+Je to bezpečné? Kto prečíta `.vault_pass`, rozšifruje všetko. Riešenia:
+
+- **práva** — súbor môže čítať iba používateľ, ktorý playbooky spúšťa (napr. servisný účet „deployer“ alebo root): `chmod 600`, prípadne mimo priečinka projektu,
+- **skript namiesto súboru** — `vault_password_file` môže byť spustiteľný skript, ktorý heslo vypýta od správcu hesiel alebo inej služby.
+
+Lektor `.vault_pass` commitol do repozitára kurzu len pre úplnosť príkladu. **V praxi heslá do Gitu nepatria** — pridaj `.vault_pass` do `.gitignore`.
+
+Celý postup z dokumentu kurzu:
+
+1. nastaviť heslo pre `sudo` a odstrániť `NOPASSWD` cez `visudo`,
+2. vytvoriť šifrovaný súbor s tajnými premennými (`ansible-vault create secrets.yml` alebo `encrypt`),
+3. namapovať premennú na `ansible_become_pass="{{ ubuntu_pass }}"`,
+4. vytvoriť `.vault_pass` s heslom k vaultu,
+5. pridať `vault_password_file=.vault_pass` do `ansible.cfg`,
+6. načítať `secrets.yml` cez `vars_files`,
+7. `ansible-playbook common.yml`.
+
+## Šifrovanie jednej hodnoty
+
+Netreba šifrovať celý súbor — zašifrovať sa dá aj jedna hodnota a vložiť priamo do playbooku:
+
+```bash
+ansible-vault encrypt_string 'supersecret' --name 'db_pass'
+```
+
+```yaml
+vars:
+  db_pass: !vault |
+    $ANSIBLE_VAULT;1.1;AES256
+    33373262356162303733643339333033343932306637303262383930363564666537333535356339
+    ...
+```
+
+Podľa `!vault` Ansible vie, že hodnotu má pri použití rozšifrovať.
+
+### Vault ID
+
+Jeden projekt môže mať viac hesiel — napr. iné pre vývoj a produkciu. Hodnotu (alebo súbor) označíš **vault ID**:
+
+```bash
+ansible-vault encrypt_string --vault-id dev@prompt 'supersecret' --name 'db_pass'
+```
+
+Hlavička potom obsahuje ID: `$ANSIBLE_VAULT;1.2;AES256;dev`. Pri spustení dodáš heslo ku každému ID (`--vault-id dev@prompt --vault-id prod@.prod_pass`). Ansible podľa ID vie, ktorým heslom ktorú hodnotu rozšifrovať. ID nemusí byť prostredie, je to ľubovoľné meno. Na kurze sa to spomenulo len informatívne.
+
+## Kedy treba `-K` a `--ask-vault-pass`
+
+Otázka z konca dňa: načo sú tieto prepínače, keď playbook beží aj bez nich?
+
+- **`-K`** je potrebné, iba ak `sudo` na hoste **pýta heslo**. S `NOPASSWD` Ansible heslo nepotrebuje a nič nezlyhá. Ak ti playbook s `become` beží bez hesla, `NOPASSWD` asi stále platí (napr. bol upravený iný súbor v `/etc/sudoers.d/`).
+- **`--ask-vault-pass`** je potrebné, iba ak Ansible načítava šifrovaný súbor **a** nemá `vault_password_file`.
+
+## Otestuj sa
+
+<Question q="Prečo pred odstránením `NOPASSWD` nastaviť používateľovi heslo a prečo editovať cez `visudo`?">
+Bez hesla by sa k `sudo` už nedalo dostať — stroj by bol pre správu zamknutý. `visudo` pred uložením skontroluje syntax a chybný súbor neuloží (chyba v sudoers by `sudo` úplne rozbila).
+</Question>
+
+<Question q="Prečo `-K` nestačí pri plnej automatizácii a pri hostoch s rôznymi heslami?">
+Vyžaduje človeka pri spustení a zadané heslo platí pre všetky hosty naraz.
+</Question>
+
+<Question q="Ako vyzerá súbor `secrets.yml` pred zašifrovaním a čo sa stane, keď v ňom použiješ `=`?">
+YAML `kľúč: hodnota`, napr. `ubuntu_pass: vagrant`. S `ubuntu_pass=vagrant` Ansible hlási *Variable files must contain either a dictionary of variables…*.
+</Question>
+
+<Question q="Ako Ansible zistí, že heslo pre `sudo` na hoste `ubuntu` je v premennej `ubuntu_pass`?">
+Z inventára: `ansible_become_pass="{{ ubuntu_pass }}"`. Samotnú `ubuntu_pass` načíta zo `secrets.yml` cez `vars_files` alebo `-e @secrets.yml`.
+</Question>
+
+<Question q="Čo znamená chyba „Attempting to decrypt but no vault secrets found“?">
+Ansible má načítať šifrovaný súbor, ale nemá heslo k vaultu. Pridaj `--ask-vault-pass` alebo `vault_password_file` do `ansible.cfg`.
+</Question>
+
+<Question q="Ako ochrániš súbor `.vault_pass`?">
+Práva (`chmod 600`, vlastník iba účet, ktorý playbooky spúšťa), uloženie mimo projektu, nikdy nie v Gite (`.gitignore`). Alternatíva: skript, ktorý heslo získa zo správcu hesiel.
+</Question>
+
+<Question q="Aký je rozdiel medzi `ansible-vault encrypt` a `encrypt_string`?">
+`encrypt` šifruje celý súbor. `encrypt_string` jednu hodnotu, ktorú vložíš do YAML ako `premenna: !vault | …`.
+</Question>
+
+## Cvičenia
+
+### 8.1 · Sudo s heslom
+
+Na Ubuntu nastav používateľovi `ubuntu` heslo a odstráň `NOPASSWD`. Over, že `ansible-playbook common.yml --tags install` teraz zlyhá a s `-K` prejde.
+
+<p class="practises">Precvičíš: `passwd`, `visudo`, `-K`.</p>
+
+<Solution>
+
+Na Ubuntu:
+
+```bash
+sudo passwd ubuntu                                  # dvakrát rovnaké heslo!
+sudo visudo -f /etc/sudoers.d/90-cloud-init-users   # NOPASSWD:ALL → ALL
+sudo -k && sudo echo test                           # pýta heslo
+```
+
+Na Debiane:
+
+```bash
+ansible-playbook common.yml --tags install          # Missing sudo password
+ansible-playbook common.yml --tags install -K       # BECOME password: …
+```
+
+`sudo -k` zabudne uložené overenie, aby sa `sudo` naozaj spýtalo.
+
+</Solution>
+
+### 8.2 · Heslo vo vaulte
+
+Ulož heslo do šifrovaného `secrets.yml`, namapuj ho na `ansible_become_pass`, heslo k vaultu daj do `.vault_pass` a `ansible.cfg` a načítaj `secrets.yml` v playbooku. Playbook musí bežať bez ďalších prepínačov.
+
+<p class="practises">Precvičíš: `ansible-vault`, mapovanie v inventári, `vault_password_file`, `vars_files`.</p>
+
+<Solution>
+
+```bash
+ansible-vault create secrets.yml        # heslo k vaultu: test
+# ubuntu_pass: <HESLO_UBUNTU>
+echo test > .vault_pass && chmod 600 .vault_pass
+echo .vault_pass >> .gitignore
+```
+
+```ini title="hosts"
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu  ansible_become_pass="{{ ubuntu_pass }}"
+```
+
+```ini title="ansible.cfg"
+[defaults]
+inventory=hosts
+vault_password_file=.vault_pass
+```
+
+```yaml title="common.yml (začiatok)"
+- name: Common playbook
+  hosts:
+    - ubuntu
+  vars_files:
+    - secrets.yml
+  tasks:
+    ...
+```
+
+```bash
+ansible-playbook common.yml
+ansible-vault view secrets.yml          # nepýta heslo — vezme ho z .vault_pass
+```
+
+</Solution>
+
+### 8.3 · Jedna šifrovaná hodnota
+
+Zašifruj reťazec `wordpress123` ako premennú `db_pass` a vypíš ju v playbooku modulom `debug`.
+
+<p class="practises">Precvičíš: `encrypt_string`, `!vault`.</p>
+
+<Solution>
+
+```bash
+ansible-vault encrypt_string 'wordpress123' --name 'db_pass'
+```
+
+Výstup vlož do `vars` playu:
+
+```yaml
+  vars:
+    db_pass: !vault |
+      $ANSIBLE_VAULT;1.1;AES256
+      ...
+  tasks:
+    - name: Show db password
+      ansible.builtin.debug:
+        msg: "{{ db_pass }}"
+```
+
+Heslo k vaultu sa vezme z `vault_password_file`. ansible-core 2.22 hodnoty z vaultu vo výstupe nahradí `$REDACTED$` — na overenie stačí, že úloha prešla bez chyby dešifrovania.
+</Solution>

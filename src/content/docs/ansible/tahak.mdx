@@ -56,6 +56,31 @@ ansible ubuntu -m apt -a "name=cmatrix update_cache=yes" -b
 ansible ubuntu -m package -a "name=cmatrix state=absent" -b
 ```
 
+```bash title="Playbooky" wrap
+ansible-playbook common.yml
+ansible-playbook common.yml -v               # -vv, -vvv pri ladení
+ansible-playbook common.yml --tags "bg,template"
+ansible-playbook common.yml --skip-tags install
+ansible-playbook common.yml --list-tags
+ansible-playbook common.yml --limit ubuntu
+ansible-playbook common.yml -K               # heslo pre sudo
+ansible-playbook common.yml -e special_pkg=htop   # najvyššia priorita
+ansible-playbook main.yml                    # import_playbook
+```
+
+```bash title="Ansible Vault" wrap
+ansible-vault create secrets.yml
+ansible-vault edit secrets.yml
+ansible-vault view secrets.yml
+ansible-vault decrypt secrets.yml
+ansible-vault encrypt secrets.yml
+ansible-vault encrypt_string 'tajne' --name 'db_pass'
+ansible-playbook common.yml -e @secrets.yml --ask-vault-pass
+
+sudo passwd ubuntu                           # NAJPRV heslo
+sudo visudo -f /etc/sudoers.d/90-cloud-init-users
+```
+
 </div>
 
 ## Súbory
@@ -94,6 +119,58 @@ inventory=hosts
 3. ~/.ansible.cfg            (skrytý, s bodkou)
 4. /etc/ansible/ansible.cfg  (globálny)
 bez configu: inventár /etc/ansible/hosts
+```
+
+```yaml title="common.yml" wrap
+---
+- name: Common playbook
+  hosts:
+    - ubuntu
+  vars_files:
+    - secrets.yml            # šifrované, heslo z .vault_pass
+  vars:
+    apt_packages: [htop, vim, git]
+    pic_dir: "{{ ansible_facts.user_dir }}/Pictures"
+    planets: [galaxy, vulcan, ameros]
+  tasks:
+    - name: Install base packages
+      become: yes
+      ansible.builtin.apt:
+        name: "{{ apt_packages }}"
+        state: present
+        update_cache: yes
+        cache_valid_time: 3600
+      tags: install
+
+    - name: Create Pictures directory
+      ansible.builtin.file:
+        path: "{{ pic_dir }}"
+        state: directory
+      tags: bg
+
+    - name: Create files for planets
+      ansible.builtin.template:
+        src: planet.txt.j2   # This is file for: {{ planet }}
+        dest: "/tmp/{{ planet }}.txt"
+      loop: "{{ planets }}"
+      loop_control:
+        loop_var: planet
+      tags: template
+      notify: Done
+
+  handlers:
+    - name: Done
+      ansible.builtin.debug:
+        msg: "planéty zmenené"
+```
+
+```ini title="ansible.cfg + hosts (Vault)" wrap
+[defaults]
+inventory=hosts
+vault_password_file=.vault_pass
+
+# hosts:
+ubuntu ansible_host=<IP_UBUNTU> ansible_user=ubuntu ansible_become_pass="{{ ubuntu_pass }}"
 ```
 
 ```text title="~/.ssh/config (VS Code Remote-SSH)" wrap
@@ -140,6 +217,10 @@ Host ansible-debian
 | `file` | priečinok, mazanie, práva | `path`, `state` (`directory`, `absent`, `touch`) |
 | `apt` | balíky Debian/Ubuntu | `name`, `state`, `update_cache` |
 | `package` | balíky všeobecne | `name`, `state` |
+| `get_url` | stiahni súbor | `url`, `dest`, `checksum`, `force` |
+| `template` | Jinja2 šablóna → súbor | `src` (`.j2`), `dest` — bez `state` |
+| `debug` | výpis premennej | `msg`, `var` |
+| `apt_repository` | APT repozitár (zastaraný) | `repo: ppa:…` → `deb822_repository` |
 
 | Výsledok | Význam |
 | --- | --- |
@@ -148,7 +229,14 @@ Host ansible-debian
 | `FAILED` | úloha zlyhala |
 | `UNREACHABLE` | nepripojil sa (SSH, kľúč, odtlačok, stroj dole) |
 
-Priorita premenných: **host > skupina > `all`**.
+Priorita premenných: v inventári **host > skupina > `all`**. Celkovo (výber): inventár < `vars` playu < `vars` úlohy < **`-e`**.
+
+| Kde | Ako |
+| --- | --- |
+| hodnota premennej v YAML | `"{{ premenna }}"` — vždy v úvodzovkách |
+| v šablóne `.j2` | `{{ premenna }}` — bez úvodzoviek |
+| položka cyklu | `item`, `item.atribut`, s `loop_var` vlastné meno |
+| fakty | `ansible_facts.user_dir`, `ansible_facts['hostname']`, `ansible_facts.processor[2]` |
 
 ## Pasce
 
@@ -165,3 +253,16 @@ Priorita premenných: **host > skupina > `all`**.
 - `package` nevyrieši rôzne mená balíkov (`apache2` vs. `httpd`) ani `apt-get update`.
 - `file state=absent` na priečinok ho zmaže aj s obsahom.
 - Rollback neexistuje — pôvodný stav si zapamätaj.
+- Úloha bez `name` → vo výstupe iba meno modulu.
+- `hosts` chýba → play sa nikde nespustí.
+- Pomlčka/odsadenie v YAML: zoznam = `- `, atribúty bez pomlčky, medzera po `:` a `-`.
+- `{{ x }}` bez úvodzoviek na začiatku hodnoty → *missing quotes around a template block*.
+- `file state=present` neexistuje → `touch` (prázdny súbor) alebo `directory`.
+- `template` s `state` → chyba. `loop_controls` → *conflicting action statements*.
+- `ansible_user_dir` → zastarané, `ansible_facts.user_dir`. Pri `gather_facts: no` fakty nie sú.
+- `package` nemá `update_cache` → úloha s `apt`.
+- `become` pre celý play → aj fakty a súbory ako root (`/root`).
+- Súbor s premennými: `kľúč: hodnota`, nie `=`.
+- *no vault secrets found* → `--ask-vault-pass` alebo `vault_password_file`.
+- `NOPASSWD` preč bez funkčného hesla → zamknutý `sudo`. Najprv `passwd`, edituj cez `visudo`.
+- `.vault_pass` nikdy do Gitu.

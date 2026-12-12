@@ -1,0 +1,451 @@
+---
+title: Balíky, premenné a cykly
+description: Inštalácia viacerých balíkov a apt cache (update_cache, cache_valid_time), premenné playu a ich typy v YAML, úvodzovky okolo Jinja2 výrazov, cyklus loop a item, zoznam objektov, loop_control, fakty cez ansible_facts, gather_facts, premenné úlohy, inventára a -e a ktorá vyhrá.
+kind: chapter
+day: 2
+sidebar:
+  order: 6
+  label: 06 · Premenné a cykly
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Viac balíkov naraz: `name` modulu `apt` prijme **zoznam** — jedna úloha, jeden `apt-get install`. `update_cache: yes` s **`cache_valid_time: 3600`** obnoví cache, iba ak je staršia ako hodina.
+- Premenné playu sú v **`vars`** — reťazce, čísla, zoznamy aj objekty. Hodnota sa vkladá cez Jinja2 **`"{{ premenna }}"`** — výraz vždy daj do **úvodzoviek**.
+- **`loop:`** zopakuje úlohu pre každú položku zoznamu, aktuálna položka je **`item`** (pri objektoch `item.filename`). `loop_control: loop_var: planet` ju premenuje.
+- Fakty o hoste: **`ansible_facts.user_dir`**, `ansible_facts.hostname`, `ansible_facts.processor[2]`. Staršie `ansible_user_dir` je zastarané. `gather_facts: no` zber faktov vypne.
+- Priorita (výber): inventár < `vars` playu < `vars` úlohy < **`-e`** (vyhrá vždy).
+</KeyPoints>
+
+## Inštalácia viacerých balíkov
+
+Úloha z [5. kapitoly](/devops-notes/ansible/playbook/#cvičenia) — päť balíkov na Ubuntu. Prvý nápad: päť úloh, každá s `update_cache: yes`:
+
+```yaml
+- name: Install htop
+  become: yes
+  ansible.builtin.apt:
+    name: htop
+    state: present
+    update_cache: yes
+- name: Install vim
+  become: yes
+  ansible.builtin.apt:
+    name: vim
+    state: present
+    update_cache: yes
+# … kazam, filezilla, bluefish
+```
+
+Funguje, ale vykoná sa toto:
+
+```bash
+sudo apt-get update && sudo apt-get install htop
+sudo apt-get update && sudo apt-get install vim
+sudo apt-get update && sudo apt-get install kazam
+...
+```
+
+`apt-get update` päťkrát zbytočne. Riešenia z kurzu:
+
+1. **Samostatná úloha na cache** — `apt` iba s `update_cache: yes`, bez balíka, a potom inštalácie bez neho:
+
+   ```yaml
+   - name: Update apt cache
+     become: yes
+     ansible.builtin.apt:
+       update_cache: yes
+   ```
+
+2. **`update_cache` iba pri prvej úlohe.**
+
+3. **`cache_valid_time`** — cache sa obnoví, iba ak je staršia ako zadaný počet sekúnd. Platí pre systém, nie iba pre Ansible: ak niekto pred chvíľou ručne spustil `apt-get update`, Ansible ju neobnoví.
+
+   ```yaml
+   update_cache: yes
+   cache_valid_time: 3600     # 1 hodina
+   ```
+
+4. **Zoznam balíkov v jednej úlohe** — najlepšie riešenie: jeden `apt-get update` (ak treba) a jeden `apt-get install` so všetkými balíkmi:
+
+   ```yaml
+   - name: Install base packages
+     become: yes
+     ansible.builtin.apt:
+       name:
+         - htop
+         - vim
+         - kazam
+         - filezilla
+         - bluefish
+       state: present
+       update_cache: yes
+       cache_valid_time: 3600
+   ```
+
+Že `name` prijme zoznam, vyčítaš z dokumentácie: typ parametra je *list / elements=string*. Keď sa zoznam balíkov často mení, môže dávať zmysel mať ich v samostatných úlohách. Ak modul zoznam podporuje, väčšinou ho použi.
+
+`state: present` je predvolený, ale odporúča sa ho písať — z úlohy je hneď jasné, že ide o inštaláciu.
+
+:::note[`package` nemá `update_cache`]
+Všeobecný modul `package` má iba `name`, `state` a `use`. Cache preň musíš obnoviť úlohou s `apt` — aj preto lektor používa rovno konkrétny modul ([kapitola 4](/devops-notes/ansible/ad-hoc-prikazy/#inštalácia-balíka--apt-vs-package)). Na RHEL sú niektoré balíky (napr. `htop`) až v repozitári **EPEL** — balík `epel-release` treba nainštalovať skôr.
+:::
+
+### Booleovské hodnoty
+
+`yes`, `true`, `True` aj `1` znamenajú to isté. Dnes sa najčastejšie píše `yes`/`no` (staršie playbooky mávajú `true`/`false`). Drž sa v projekte jedného zápisu.
+
+## Premenné playu
+
+Premenné playu sú v sekcii `vars`. YAML zvládne akékoľvek štruktúry — reťazce, čísla, zoznamy, objekty a ich kombinácie:
+
+```yaml
+vars:
+  app_version: "2.0"
+  example_list:
+    - item 1
+    - 40
+    - object1:
+        param1: test
+  list1:
+    - item 1.1
+```
+
+Pozor na odsadenie: zoznam nemôže mať zároveň atribúty. Kľúč `list1` musí byť na úrovni ostatných premenných, nie pod položkou iného zoznamu.
+
+Zo slajdov — premenné môžu byť v inventári ([kapitola 3](/devops-notes/ansible/inventar/#premenné-v-inventári)) alebo v playbooku. Hodnotu vložíš cez **Jinja2**:
+
+```text
+My default port {{ default_port }}
+```
+
+### Úvodzovky
+
+Lektor odporúča **takmer vždy** dať výraz `{{ … }}` do úvodzoviek (jednoduchých aj dvojitých). Keď hodnota začína `{`, YAML ju bez úvodzoviek berie ako začiatok slovníka a playbook ani nenačíta:
+
+```yaml
+vars:
+  age_path: {{ vivek.name }}/demo/      # chyba: YAML parsing failed
+  age_path: "{{ vivek.name }}/demo/"    # správne
+```
+
+Ansible vtedy hlási *„This may be an issue with missing quotes around a template block“*. (Príklad zo slajdu *Variable issues*.)
+
+### Dynamický playbook
+
+Hodnoty, ktoré sa môžu meniť, daj do `vars` navrch playbooku. Kto playbook používa, nemusí čítať úlohy — všetko nastaví na jednom mieste:
+
+```yaml
+vars:
+  apt_packages:
+    - htop
+    - vim
+    - kazam
+    - filezilla
+    - bluefish
+  pic_dir: "{{ ansible_facts.user_dir }}/Pictures"
+  bg_url: https://cdn.wallpapersafari.com/55/73/ghY4rc.jpg
+  bg_dest_file: bg.jpg
+tasks:
+  - name: Install base packages
+    become: yes
+    ansible.builtin.apt:
+      name: "{{ apt_packages }}"
+      state: present
+      update_cache: yes
+      cache_valid_time: 3600
+```
+
+Nový balík = jeden riadok v `apt_packages`, spustíš playbook a hotovo.
+
+## Cyklus `loop`
+
+`loop` zopakuje úlohu pre každú položku zoznamu. Aktuálna položka je v premennej **`item`**:
+
+```yaml
+- name: Install {{ item }}
+  become: yes
+  ansible.builtin.apt:
+    name: "{{ item }}"
+    state: present
+  loop:
+    - htop
+    - vim
+    - kazam
+```
+
+Pri balíkoch je to horšie riešenie ako zoznam v `name` — vykoná sa tri samostatné inštalácie. Takto sa to písalo kedysi, keď `apt` zoznam nepodporoval.
+
+Cyklus nad premennou:
+
+```yaml
+vars:
+  zaluby:
+    - futbal
+    - manikura
+    - kriket
+tasks:
+  - name: Create txt files with hobbies
+    ansible.builtin.file:
+      path: "/tmp/{{ item }}.txt"
+      state: touch
+    loop: "{{ zaluby }}"
+    tags: files
+```
+
+```text
+TASK [Create txt files with hobbies] ****************************
+changed: [ubuntu] => (item=futbal)
+changed: [ubuntu] => (item=manikura)
+changed: [ubuntu] => (item=kriket)
+```
+
+(Prázdny súbor vytvorí `state: touch`. `state: present` modul `file` nepozná — *„value of state must be one of: absent, directory, file, hard, link, touch“*.)
+
+### Zoznam objektov
+
+Položky môžu byť objekty. K atribútom sa dostaneš cez bodku (`item.filename`) alebo hranaté zátvorky (`item['filename']`):
+
+```yaml
+vars:
+  zaluby:
+    - filename: futbal
+      dir: /tmp
+    - filename: manikura
+      dir: "{{ ansible_facts.user_dir }}"
+    - filename: kriket
+      dir: /tmp
+tasks:
+  - name: Create txt files with hobbies
+    ansible.builtin.file:
+      path: "{{ item.dir }}/{{ item.filename }}.txt"
+      state: touch
+    loop: "{{ zaluby }}"
+```
+
+Vo výstupe je `item` celý objekt: `(item={'filename': 'futbal', 'dir': '/tmp'})`.
+
+Zo slajdov (*Loops — Ansible 2.5+*):
+
+```yaml
+- name: add several users
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    state: present
+    groups: "{{ item.groups }}"
+  loop:
+    - { name: 'user1', groups: 'wheel' }
+    - { name: 'user2', groups: 'root' }
+```
+
+Staršie playbooky namiesto `loop` používajú `with_items`, `with_list`, `with_nested`…
+
+### `loop_control` — iné meno ako `item`
+
+```yaml
+- name: Create files for planets
+  ansible.builtin.template:
+    src: planet.txt.j2
+    dest: "/tmp/{{ planet }}.txt"
+  loop: "{{ planets }}"
+  loop_control:
+    loop_var: planet
+```
+
+S `loop_var` premenná `item` v úlohe ani v šablóne **neexistuje** (*'item' is undefined*). Hodí sa pri vnorených cykloch a pre čitateľnosť. Pozor na preklep: s `loop_controls:` Ansible hlási *„conflicting action statements: …, loop_controls“* — neznámy kľúč považuje za ďalší modul.
+
+## Fakty v playbooku
+
+Úloha *Gathering Facts* spustí `setup` a fakty sú k dispozícii v premennej **`ansible_facts`**. Kľúče sú **bez** predpony `ansible_`:
+
+| Zo `setup` | V playbooku a šablóne |
+| --- | --- |
+| `ansible_user_dir` | `{{ ansible_facts.user_dir }}` |
+| `ansible_hostname` | `{{ ansible_facts.hostname }}` |
+| `ansible_processor` (zoznam) | `{{ ansible_facts.processor[2] }}` — index od 0 |
+| `ansible_distribution` | `{{ ansible_facts['distribution'] }}` |
+
+Starší zápis `{{ ansible_user_dir }}` ešte funguje, ale Ansible hlási:
+
+```text
+[DEPRECATION WARNING]: INJECT_FACTS_AS_VARS default to `True` is deprecated,
+top-level facts will not be auto injected after the change.
+This feature will be removed from ansible-core version 2.24.
+Use `ansible_facts["fact_name"]` (no `ansible_` prefix) instead.
+```
+
+Lektora to na kurze prekvapilo — v novších verziách sa vracia k pôvodnému zápisu cez `ansible_facts`.
+
+Ako nájsť názov faktu: `ansible ubuntu -m setup` vypíše všetko. Hľadaj v termináli (Ctrl+F), alebo filtruj: `ansible ubuntu -m setup -a "filter=*processor*"`.
+
+### `gather_facts`
+
+Zber faktov chvíľu trvá. Ak ich play nepotrebuje, vypni ho:
+
+```yaml
+- name: Common playbook
+  hosts: ubuntu
+  gather_facts: no
+```
+
+Fakty potom nie sú k dispozícii — `ansible_facts.user_dir` skončí chybou *„object of type 'dict' has no attribute 'user_dir'“*. Predvolene je `gather_facts: yes`.
+
+## Odkiaľ premenná a ktorá vyhrá
+
+Premennú môžeš nastaviť na veľa miestach. Na kurze sa ukázali tieto (od najnižšej priority):
+
+1. **inventár** — `ubuntu ansible_host=… special_pkg=git` (patrí k najnižším),
+2. **`vars` playu**,
+3. **`vars` úlohy** — platí iba pre tú úlohu,
+4. **`-e` / `--extra-vars`** na príkazovom riadku — **vyhrá vždy**, prepíše aj premennú úlohy.
+
+```yaml
+- name: Show variable
+  ansible.builtin.debug:
+    msg: "{{ special_pkg }} {{ tv }}"
+  vars:
+    tv: from_task
+```
+
+```bash
+ansible-playbook common.yml -e special_pkg=fromE -e tv=E   # vypíše "fromE E"
+```
+
+Ak je `special_pkg` v inventári aj vo `vars` playu, použije sa hodnota z playbooku. Inventárová hodnota sa uplatní v playbookoch, ktoré si ju samy nenastavia. `-e` používaj zriedka — iba keď naozaj chceš prepísať všetko.
+
+Rovnaké pravidlo „špecifickejšie vyhráva“ platí aj pre kľúčové slová ako `become` ([kapitola 5](/devops-notes/ansible/playbook/#become-v-playbooku)). Úplné poradie má 22 úrovní — pozri [dokumentáciu ↗](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#variable-precedence-where-should-i-put-a-variable).
+
+## Otestuj sa
+
+<Question q="Prečo je lepšie dať balíky do zoznamu v `name` než ich inštalovať v piatich úlohách alebo cez `loop`?">
+Jedna úloha = jeden `apt-get install` so všetkými balíkmi (a najviac jeden `apt-get update`). Päť úloh alebo `loop` spustí päť samostatných inštalácií.
+</Question>
+
+<Question q="Čo robí `cache_valid_time: 3600`?">
+`apt-get update` sa vykoná, iba ak je cache staršia ako hodina — bez ohľadu na to, či ju naposledy obnovil Ansible alebo niekto ručne.
+</Question>
+
+<Question q="Prečo dávať výraz s premennou do úvodzoviek?">
+Hodnota začínajúca `{` je pre YAML začiatok slovníka — playbook sa ani nenačíta (*missing quotes around a template block*). Úvodzovky sú bezpečné vždy.
+</Question>
+
+<Question q="Ako sa v cykle dostaneš k atribútu `dir` aktuálnej položky?">
+`item.dir` (alebo `item['dir']`). S `loop_control: loop_var: x` cez `x.dir`.
+</Question>
+
+<Question q="Ako v novom zápise napíšeš domovský priečinok používateľa z faktov?">
+`ansible_facts.user_dir` (kľúč bez `ansible_`). `ansible_user_dir` je zastarané.
+</Question>
+
+<Question q="Čo sa stane s faktami pri `gather_facts: no`?">
+Nezozbierajú sa — `ansible_facts` je prázdne a výrazy ako `ansible_facts.user_dir` skončia chybou.
+</Question>
+
+<Question q="Premenná je v inventári, vo `vars` playu, vo `vars` úlohy a v `-e`. Ktorá hodnota sa použije?">
+Z `-e` — extra premenné majú najvyššiu prioritu. Bez nej z úlohy, potom z playu, inventár je najnižšie.
+</Question>
+
+## Cvičenia
+
+### 6.1 · Dynamický zoznam balíkov
+
+Prepíš inštaláciu z 5.1 tak, aby zoznam balíkov bol v premennej `apt_packages`, a pridaj `git` iba úpravou premennej.
+
+<p class="practises">Precvičíš: `vars`, Jinja2, úvodzovky, `cache_valid_time`.</p>
+
+<Solution>
+
+```yaml
+- name: Common playbook
+  hosts:
+    - ubuntu
+  vars:
+    apt_packages:
+      - htop
+      - vim
+      - kazam
+      - filezilla
+      - bluefish
+      - git
+  tasks:
+    - name: Install base packages
+      become: yes
+      ansible.builtin.apt:
+        name: "{{ apt_packages }}"
+        state: present
+        update_cache: yes
+        cache_valid_time: 3600
+      tags:
+        - install
+```
+
+</Solution>
+
+### 6.2 · Súbory zo zoznamu objektov
+
+V premennej `zaluby` maj tri objekty s `filename` a `dir` (dva v `/tmp`, jeden v domovskom priečinku z faktov). Vytvor prázdne súbory `<filename>.txt` v príslušnom priečinku.
+
+<p class="practises">Precvičíš: `loop`, `item.atribút`, `file state=touch`, `ansible_facts`.</p>
+
+<Solution>
+
+```yaml
+  vars:
+    zaluby:
+      - filename: futbal
+        dir: /tmp
+      - filename: manikura
+        dir: "{{ ansible_facts.user_dir }}"
+      - filename: kriket
+        dir: /tmp
+  tasks:
+    - name: Create txt files with hobbies
+      ansible.builtin.file:
+        path: "{{ item.dir }}/{{ item.filename }}.txt"
+        state: touch
+      loop: "{{ zaluby }}"
+      tags: files
+```
+
+```bash
+ansible-playbook common.yml --tags files
+ansible ubuntu -a "ls ~/manikura.txt /tmp/futbal.txt"
+```
+
+`state: touch` hlási vždy `changed` (aktualizuje čas súboru).
+
+</Solution>
+
+### 6.3 · Priorita premenných
+
+Do inventára pridaj k Ubuntu `special_pkg=git`, do `vars` playu `special_pkg: cmatrix` a úlohu `debug`, ktorá premennú vypíše. Spusti bez a s `-e special_pkg=htop`.
+
+<p class="practises">Precvičíš: inventár vs. play vs. `-e`, modul `debug`.</p>
+
+<Solution>
+
+```ini title="hosts"
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu  special_pkg=git
+```
+
+```yaml
+  vars:
+    special_pkg: cmatrix
+  tasks:
+    - name: Show special package
+      ansible.builtin.debug:
+        msg: "{{ special_pkg }}"
+      tags: vars
+```
+
+```bash
+ansible-playbook common.yml --tags vars                     # "cmatrix"
+ansible-playbook common.yml --tags vars -e special_pkg=htop # "htop"
+```
+
+Po zmazaní `special_pkg` z `vars` playu vypíše `git` z inventára.
+
+</Solution>

@@ -1,6 +1,6 @@
 ---
 title: Ansible
-description: Päťdňový kurz Ansible (lektor Matej). Automatizácia a správa konfigurácie bez agentov — riadiaci uzol a spravované hosty cez SSH, inventár, ansible.cfg, ad-hoc príkazy a moduly, ďalej playbooky, roly a nasadzovanie aplikácií.
+description: Päťdňový kurz Ansible (lektor Matej). Automatizácia a správa konfigurácie bez agentov — riadiaci uzol a spravované hosty cez SSH, inventár, ansible.cfg, ad-hoc príkazy a moduly, playbooky, premenné, cykly, šablóny a Ansible Vault, ďalej roly a nasadzovanie aplikácií.
 kind: overview
 sidebar:
   order: 0
@@ -24,3 +24,4 @@ import ChapterList from '../../../components/ChapterList.astro';
 ## Priebeh kurzu
 
 1. **Deň 1** — čo je Ansible: správa konfigurácie, Infrastructure as Code, prečo nie shell skripty, riadiaci uzol, inventár a hosty cez SSH, model bez agentov. Tri virtuálky v AWS (Debian, Ubuntu, RHEL), SSH a `ssh-agent`, inštalácia Ansiblu. Inventár a prvý `ping`, skupiny, `children` a `vars`, priorita premenných, `ansible.cfg` a poradie hľadania. Ad-hoc príkazy a moduly: `setup`, `-b`/`-K`, reboot štyrmi spôsobmi, `command` vs. `shell`, `hostname`, `copy`, `file`, `apt` vs. `package`.
+2. **Deň 2** — prvý playbook: play, `hosts`, `tasks`, názvy úloh, `ansible-playbook` a PLAY RECAP, `become` pre play aj úlohu, tagy, viac playov a `import_playbook`, handlery. Balíky v jednej úlohe, `update_cache` a `cache_valid_time`, premenné playu, úvodzovky, `loop` a `loop_control`, fakty cez `ansible_facts`, priorita premenných a `-e`. `get_url`, šablóny Jinja2 (`cpu.txt`, planéty), pokus o PHP 8.6 z PPA. Sudo s heslom, `-K`, Ansible Vault, `vault_password_file`, `vars_files`, `encrypt_string`.

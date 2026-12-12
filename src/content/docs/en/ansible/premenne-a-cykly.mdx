@@ -1,0 +1,451 @@
+---
+title: Packages, Variables, and Loops
+description: Installing several packages and the apt cache (update_cache, cache_valid_time), play variables and their YAML types, quotes around Jinja2 expressions, the loop keyword and item, a list of objects, loop_control, facts via ansible_facts, gather_facts, task, inventory, and -e variables, and which one wins.
+kind: chapter
+day: 2
+sidebar:
+  order: 6
+  label: 06 · Variables and Loops
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- Several packages at once: the `name` of the `apt` module accepts a **list** — one task, one `apt-get install`. `update_cache: yes` with **`cache_valid_time: 3600`** refreshes the cache only if it's older than an hour.
+- Play variables go in **`vars`** — strings, numbers, lists, and objects. A value is inserted with Jinja2 **`"{{ variable }}"`** — always put the expression in **quotes**.
+- **`loop:`** repeats a task for each list item; the current item is **`item`** (for objects `item.filename`). `loop_control: loop_var: planet` renames it.
+- Host facts: **`ansible_facts.user_dir`**, `ansible_facts.hostname`, `ansible_facts.processor[2]`. The older `ansible_user_dir` is deprecated. `gather_facts: no` turns fact gathering off.
+- Precedence (a selection): inventory < play `vars` < task `vars` < **`-e`** (always wins).
+</KeyPoints>
+
+## Installing several packages
+
+The task from [chapter 5](/devops-notes/en/ansible/playbook/#exercises) — five packages on Ubuntu. First idea: five tasks, each with `update_cache: yes`:
+
+```yaml
+- name: Install htop
+  become: yes
+  ansible.builtin.apt:
+    name: htop
+    state: present
+    update_cache: yes
+- name: Install vim
+  become: yes
+  ansible.builtin.apt:
+    name: vim
+    state: present
+    update_cache: yes
+# … kazam, filezilla, bluefish
+```
+
+It works, but this is what runs:
+
+```bash
+sudo apt-get update && sudo apt-get install htop
+sudo apt-get update && sudo apt-get install vim
+sudo apt-get update && sudo apt-get install kazam
+...
+```
+
+`apt-get update` five times for nothing. Solutions from the course:
+
+1. **A separate cache task** — `apt` with only `update_cache: yes`, no package, then the installs without it:
+
+   ```yaml
+   - name: Update apt cache
+     become: yes
+     ansible.builtin.apt:
+       update_cache: yes
+   ```
+
+2. **`update_cache` only on the first task.**
+
+3. **`cache_valid_time`** — the cache is refreshed only if it's older than the given number of seconds. It applies to the system, not only to Ansible: if someone ran `apt-get update` by hand a moment ago, Ansible won't refresh it.
+
+   ```yaml
+   update_cache: yes
+   cache_valid_time: 3600     # 1 hour
+   ```
+
+4. **A list of packages in one task** — the best solution: one `apt-get update` (if needed) and one `apt-get install` with all packages:
+
+   ```yaml
+   - name: Install base packages
+     become: yes
+     ansible.builtin.apt:
+       name:
+         - htop
+         - vim
+         - kazam
+         - filezilla
+         - bluefish
+       state: present
+       update_cache: yes
+       cache_valid_time: 3600
+   ```
+
+That `name` accepts a list you can read in the documentation: the parameter type is *list / elements=string*. When the package list changes often, separate tasks may make sense. If a module supports a list, usually use it.
+
+`state: present` is the default, but writing it is recommended — the task makes it obvious it's an installation.
+
+:::note[`package` has no `update_cache`]
+The generic `package` module only has `name`, `state`, and `use`. You have to refresh the cache with an `apt` task — another reason the lecturer uses the specific module directly ([chapter 4](/devops-notes/en/ansible/ad-hoc-prikazy/#installing-a-package--apt-vs-package)). On RHEL some packages (e.g. `htop`) are only in the **EPEL** repository — install the `epel-release` package first.
+:::
+
+### Boolean values
+
+`yes`, `true`, `True`, and `1` all mean the same. Today `yes`/`no` is most common (older playbooks use `true`/`false`). Stick to one style in a project.
+
+## Play variables
+
+Play variables go in the `vars` section. YAML handles any structure — strings, numbers, lists, objects, and combinations:
+
+```yaml
+vars:
+  app_version: "2.0"
+  example_list:
+    - item 1
+    - 40
+    - object1:
+        param1: test
+  list1:
+    - item 1.1
+```
+
+Watch the indentation: a list can't also have attributes. The `list1` key must be at the level of the other variables, not under an item of another list.
+
+From the slides — variables can live in the inventory ([chapter 3](/devops-notes/en/ansible/inventar/#variables-in-the-inventory)) or in the playbook. Insert the value with **Jinja2**:
+
+```text
+My default port {{ default_port }}
+```
+
+### Quotes
+
+The lecturer recommends putting a `{{ … }}` expression in quotes (single or double) **almost always**. When a value starts with `{`, YAML without quotes reads it as the start of a dictionary and the playbook doesn't even load:
+
+```yaml
+vars:
+  age_path: {{ vivek.name }}/demo/      # error: YAML parsing failed
+  age_path: "{{ vivek.name }}/demo/"    # correct
+```
+
+Ansible then reports *"This may be an issue with missing quotes around a template block"*. (The example is from the *Variable issues* slide.)
+
+### A dynamic playbook
+
+Put values that may change into `vars` at the top of the playbook. Whoever uses the playbook doesn't need to read the tasks — they set everything in one place:
+
+```yaml
+vars:
+  apt_packages:
+    - htop
+    - vim
+    - kazam
+    - filezilla
+    - bluefish
+  pic_dir: "{{ ansible_facts.user_dir }}/Pictures"
+  bg_url: https://cdn.wallpapersafari.com/55/73/ghY4rc.jpg
+  bg_dest_file: bg.jpg
+tasks:
+  - name: Install base packages
+    become: yes
+    ansible.builtin.apt:
+      name: "{{ apt_packages }}"
+      state: present
+      update_cache: yes
+      cache_valid_time: 3600
+```
+
+A new package = one line in `apt_packages`, run the playbook, done.
+
+## The `loop` keyword
+
+`loop` repeats a task for each item of a list. The current item is in the **`item`** variable:
+
+```yaml
+- name: Install {{ item }}
+  become: yes
+  ansible.builtin.apt:
+    name: "{{ item }}"
+    state: present
+  loop:
+    - htop
+    - vim
+    - kazam
+```
+
+For packages this is worse than a list in `name` — it runs three separate installs. This is how it used to be written, back when `apt` didn't accept a list.
+
+A loop over a variable:
+
+```yaml
+vars:
+  zaluby:
+    - futbal
+    - manikura
+    - kriket
+tasks:
+  - name: Create txt files with hobbies
+    ansible.builtin.file:
+      path: "/tmp/{{ item }}.txt"
+      state: touch
+    loop: "{{ zaluby }}"
+    tags: files
+```
+
+```text
+TASK [Create txt files with hobbies] ****************************
+changed: [ubuntu] => (item=futbal)
+changed: [ubuntu] => (item=manikura)
+changed: [ubuntu] => (item=kriket)
+```
+
+(`state: touch` creates an empty file. The `file` module has no `state: present` — *"value of state must be one of: absent, directory, file, hard, link, touch"*.)
+
+### A list of objects
+
+Items can be objects. Reach attributes with a dot (`item.filename`) or square brackets (`item['filename']`):
+
+```yaml
+vars:
+  zaluby:
+    - filename: futbal
+      dir: /tmp
+    - filename: manikura
+      dir: "{{ ansible_facts.user_dir }}"
+    - filename: kriket
+      dir: /tmp
+tasks:
+  - name: Create txt files with hobbies
+    ansible.builtin.file:
+      path: "{{ item.dir }}/{{ item.filename }}.txt"
+      state: touch
+    loop: "{{ zaluby }}"
+```
+
+In the output `item` is the whole object: `(item={'filename': 'futbal', 'dir': '/tmp'})`.
+
+From the slides (*Loops — Ansible 2.5+*):
+
+```yaml
+- name: add several users
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    state: present
+    groups: "{{ item.groups }}"
+  loop:
+    - { name: 'user1', groups: 'wheel' }
+    - { name: 'user2', groups: 'root' }
+```
+
+Older playbooks use `with_items`, `with_list`, `with_nested`… instead of `loop`.
+
+### `loop_control` — a name other than `item`
+
+```yaml
+- name: Create files for planets
+  ansible.builtin.template:
+    src: planet.txt.j2
+    dest: "/tmp/{{ planet }}.txt"
+  loop: "{{ planets }}"
+  loop_control:
+    loop_var: planet
+```
+
+With `loop_var`, the `item` variable **doesn't exist** in the task or the template (*'item' is undefined*). Useful in nested loops and for readability. Watch for typos: with `loop_controls:` Ansible reports *"conflicting action statements: …, loop_controls"* — it treats the unknown key as another module.
+
+## Facts in a playbook
+
+The *Gathering Facts* task runs `setup`, and the facts are available in the **`ansible_facts`** variable. The keys are **without** the `ansible_` prefix:
+
+| From `setup` | In a playbook and template |
+| --- | --- |
+| `ansible_user_dir` | `{{ ansible_facts.user_dir }}` |
+| `ansible_hostname` | `{{ ansible_facts.hostname }}` |
+| `ansible_processor` (a list) | `{{ ansible_facts.processor[2] }}` — index from 0 |
+| `ansible_distribution` | `{{ ansible_facts['distribution'] }}` |
+
+The older form `{{ ansible_user_dir }}` still works, but Ansible warns:
+
+```text
+[DEPRECATION WARNING]: INJECT_FACTS_AS_VARS default to `True` is deprecated,
+top-level facts will not be auto injected after the change.
+This feature will be removed from ansible-core version 2.24.
+Use `ansible_facts["fact_name"]` (no `ansible_` prefix) instead.
+```
+
+This surprised the lecturer on the course — newer versions are going back to the original `ansible_facts` form.
+
+How to find a fact's name: `ansible ubuntu -m setup` prints everything. Search in the terminal (Ctrl+F), or filter: `ansible ubuntu -m setup -a "filter=*processor*"`.
+
+### `gather_facts`
+
+Gathering facts takes a while. If the play doesn't need them, turn it off:
+
+```yaml
+- name: Common playbook
+  hosts: ubuntu
+  gather_facts: no
+```
+
+The facts are then unavailable — `ansible_facts.user_dir` ends with *"object of type 'dict' has no attribute 'user_dir'"*. The default is `gather_facts: yes`.
+
+## Where a variable comes from and which wins
+
+A variable can be set in many places. These came up on the course (lowest precedence first):
+
+1. **inventory** — `ubuntu ansible_host=… special_pkg=git` (among the lowest),
+2. **play `vars`**,
+3. **task `vars`** — apply only to that task,
+4. **`-e` / `--extra-vars`** on the command line — **always wins**, overriding even a task variable.
+
+```yaml
+- name: Show variable
+  ansible.builtin.debug:
+    msg: "{{ special_pkg }} {{ tv }}"
+  vars:
+    tv: from_task
+```
+
+```bash
+ansible-playbook common.yml -e special_pkg=fromE -e tv=E   # prints "fromE E"
+```
+
+If `special_pkg` is in both the inventory and play `vars`, the playbook value is used. The inventory value applies in playbooks that don't set it themselves. Use `-e` rarely — only when you really want to override everything.
+
+The same "more specific wins" rule applies to keywords like `become` ([chapter 5](/devops-notes/en/ansible/playbook/#become-in-a-playbook)). The full order has 22 levels — see the [documentation ↗](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#variable-precedence-where-should-i-put-a-variable).
+
+## Test yourself
+
+<Question q="Why is it better to put packages in a list in `name` than to install them in five tasks or with `loop`?">
+One task = one `apt-get install` with all packages (and at most one `apt-get update`). Five tasks or a `loop` run five separate installs.
+</Question>
+
+<Question q="What does `cache_valid_time: 3600` do?">
+`apt-get update` runs only if the cache is older than an hour — no matter whether Ansible or someone by hand last refreshed it.
+</Question>
+
+<Question q="Why put an expression with a variable in quotes?">
+A value starting with `{` is the start of a dictionary for YAML — the playbook doesn't even load (*missing quotes around a template block*). Quotes are always safe.
+</Question>
+
+<Question q="How do you reach the `dir` attribute of the current item in a loop?">
+`item.dir` (or `item['dir']`). With `loop_control: loop_var: x` via `x.dir`.
+</Question>
+
+<Question q="How do you write the user's home directory from the facts in the new style?">
+`ansible_facts.user_dir` (the key without `ansible_`). `ansible_user_dir` is deprecated.
+</Question>
+
+<Question q="What happens to the facts with `gather_facts: no`?">
+They aren't gathered — `ansible_facts` is empty and expressions like `ansible_facts.user_dir` fail.
+</Question>
+
+<Question q="A variable is in the inventory, in play `vars`, in task `vars`, and in `-e`. Which value is used?">
+The one from `-e` — extra vars have the highest precedence. Without it the task's, then the play's; the inventory is lowest.
+</Question>
+
+## Exercises
+
+### 6.1 · A dynamic package list
+
+Rewrite the installation from 5.1 so the package list is in an `apt_packages` variable, and add `git` just by editing the variable.
+
+<p class="practises">Practises: `vars`, Jinja2, quotes, `cache_valid_time`.</p>
+
+<Solution>
+
+```yaml
+- name: Common playbook
+  hosts:
+    - ubuntu
+  vars:
+    apt_packages:
+      - htop
+      - vim
+      - kazam
+      - filezilla
+      - bluefish
+      - git
+  tasks:
+    - name: Install base packages
+      become: yes
+      ansible.builtin.apt:
+        name: "{{ apt_packages }}"
+        state: present
+        update_cache: yes
+        cache_valid_time: 3600
+      tags:
+        - install
+```
+
+</Solution>
+
+### 6.2 · Files from a list of objects
+
+Have three objects with `filename` and `dir` in a `zaluby` variable (two in `/tmp`, one in the home directory from the facts). Create empty files `<filename>.txt` in the matching directory.
+
+<p class="practises">Practises: `loop`, `item.attribute`, `file state=touch`, `ansible_facts`.</p>
+
+<Solution>
+
+```yaml
+  vars:
+    zaluby:
+      - filename: futbal
+        dir: /tmp
+      - filename: manikura
+        dir: "{{ ansible_facts.user_dir }}"
+      - filename: kriket
+        dir: /tmp
+  tasks:
+    - name: Create txt files with hobbies
+      ansible.builtin.file:
+        path: "{{ item.dir }}/{{ item.filename }}.txt"
+        state: touch
+      loop: "{{ zaluby }}"
+      tags: files
+```
+
+```bash
+ansible-playbook common.yml --tags files
+ansible ubuntu -a "ls ~/manikura.txt /tmp/futbal.txt"
+```
+
+`state: touch` always reports `changed` (it updates the file's timestamp).
+
+</Solution>
+
+### 6.3 · Variable precedence
+
+Add `special_pkg=git` to Ubuntu in the inventory, `special_pkg: cmatrix` to play `vars`, and a `debug` task that prints the variable. Run it without and with `-e special_pkg=htop`.
+
+<p class="practises">Practises: inventory vs. play vs. `-e`, the `debug` module.</p>
+
+<Solution>
+
+```ini title="hosts"
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu  special_pkg=git
+```
+
+```yaml
+  vars:
+    special_pkg: cmatrix
+  tasks:
+    - name: Show special package
+      ansible.builtin.debug:
+        msg: "{{ special_pkg }}"
+      tags: vars
+```
+
+```bash
+ansible-playbook common.yml --tags vars                     # "cmatrix"
+ansible-playbook common.yml --tags vars -e special_pkg=htop # "htop"
+```
+
+After removing `special_pkg` from play `vars` it prints `git` from the inventory.
+
+</Solution>

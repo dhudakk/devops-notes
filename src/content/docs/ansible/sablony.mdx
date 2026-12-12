@@ -1,0 +1,324 @@
+---
+title: Súbory a šablóny
+description: Sťahovanie súborov cez get_url do priečinka používateľa, šablóny Jinja2 a modul template — premenné, fakty a cyklus v šablóne, súbory pre zoznam planét — a pokus o PHP z cudzieho repozitára cez apt_repository a deb822_repository.
+kind: chapter
+day: 2
+sidebar:
+  order: 7
+  label: 07 · Súbory a šablóny
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **`get_url`** stiahne súbor z URL na host: `url`, `dest` (priečinok alebo plná cesta), voliteľne `checksum`.
+- Súbory v domovskom priečinku vytváraj **bez `become`** a cestu ber z faktov: `"{{ ansible_facts.user_dir }}/Pictures"`. Inak budú patriť rootovi.
+- **Šablóna** (`*.j2`) je textový súbor s Jinja2 výrazmi `{{ … }}`. Modul **`template`** (`src`, `dest`) ju vyrenderuje s premennými playu, inventára, faktov aj cyklu a uloží na host.
+- V šablóne sa výrazy **nedávajú do úvodzoviek** — celý súbor je text a úvodzovky by sa objavili vo výsledku. `template` nemá `state`.
+- Cudzí APT repozitár: `apt_repository` (PPA) je **zastaraný** v prospech `deb822_repository`. Na kurze sa PHP 8.6 z PPA na Ubuntu 26.04 nainštalovať nepodarilo.
+</KeyPoints>
+
+## Pozadie — `file` a `get_url`
+
+Úloha zo zadania: stiahni obrázok do priečinka `Pictures` používateľa, pod ktorým sa Ansible pripája.
+
+Najprv priečinok. Na kurze sa ukázalo, prečo **bez `become`**: keby úloha bežala ako root, vznikol by priečinok s vlastníkom `root`. A keby mal `become` celý play, aj fakty by sa zbierali ako root a `ansible_facts.user_dir` by bol `/root`.
+
+```yaml
+vars:
+  pic_dir: "{{ ansible_facts.user_dir }}/Pictures"
+  bg_url: https://cdn.wallpapersafari.com/55/73/ghY4rc.jpg
+  bg_dest_file: bg.jpg
+tasks:
+  - name: Create Pictures directory
+    ansible.builtin.file:
+      path: "{{ pic_dir }}"
+      state: directory
+    tags:
+      - bg
+
+  - name: Download bg image
+    ansible.builtin.get_url:
+      url: "{{ bg_url }}"
+      dest: "{{ pic_dir }}/{{ bg_dest_file }}"
+    tags:
+      - bg
+```
+
+`get_url` — najdôležitejšie parametre:
+
+| Parameter | Význam |
+| --- | --- |
+| `url` | odkiaľ |
+| `dest` | kam — absolútna cesta. Ak je to priečinok, meno súboru sa vezme z URL (alebo zo servera) |
+| `checksum` | overenie stiahnutého súboru, napr. `sha256:…` alebo `sha256:https://…/sha256sum.txt` |
+| `mode`, `owner`, `group` | práva a vlastník |
+| `force` | stiahni znova, aj keď súbor existuje (predvolene nie) |
+
+Bez `force` sa súbor, ktorý už existuje, znova nesťahuje — druhý beh je `ok`.
+
+## Šablóny Jinja2
+
+Ansible používa šablónovací systém **Jinja2**. Šablóna je obyčajný textový súbor (`.txt`, konfigurák, čokoľvek) s výrazmi `{{ … }}`. Lektor dáva šablónam príponu **`.j2`**, aby bolo jasné, že ide o šablónu.
+
+Zo slajdov:
+
+```yaml title="playbook.yml"
+- hosts: all
+  vars:
+    variable: 'Hello world'
+    inline_var: 'hello again'
+  tasks:
+    - name: Ansible Template Example
+      ansible.builtin.template:
+        src: hello_world.j2
+        dest: /tmp/hello_world.txt
+```
+
+```jinja title="hello_world.j2"
+{{ variable }}
+This line won't be changed
+Variable given as inline - {{ inline_var }}
+```
+
+```text title="/tmp/hello_world.txt"
+Hello world
+This line won't be changed
+Variable given as inline - hello again
+```
+
+Modul `template`:
+
+- `src` — šablóna na **riadiacom uzle** (relatívne k playbooku, alebo v podpriečinku `templates/`),
+- `dest` — výsledný súbor na **hoste**,
+- v šablóne sú dostupné všetky premenné: z playu, inventára, faktov aj aktuálna položka cyklu,
+- **nemá `state`** (*„'state' cannot be specified on a template“*). Šablóna vždy niečo vytvára. Na zmazanie použi `file` s `state: absent`,
+- porovnáva obsah — keď sa výsledok nezmenil, hlási `ok`.
+
+:::caution[Úvodzovky v šablóne nie]
+V YAML playbooku dávaš `"{{ … }}"` do úvodzoviek. **V šablóne nie** — celý súbor je text, výraz sa nahradí hodnotou a úvodzovky by sa objavili vo výsledku.
+:::
+
+### Súbor s faktami
+
+Zadanie: súbor `cpu.txt` s obsahom `CPU of machine <HOSTNAME>: <CPU_STRING>`.
+
+```jinja title="cpu.txt.j2"
+CPU of machine {{ ansible_facts.hostname }}: {{ ansible_facts.processor[2] }}
+```
+
+```yaml
+vars:
+  cpu_file: cpu.txt
+tasks:
+  - name: Create {{ cpu_file }}
+    ansible.builtin.template:
+      src: cpu.txt.j2
+      dest: "/tmp/{{ cpu_file }}"
+    tags:
+      - template
+```
+
+`ansible_facts.processor` je **zoznam** — na Ubuntu napr. `["0", "GenuineIntel", "Intel(R) Xeon(R) …", "1", "GenuineIntel", …]`. Index `[2]` vyberie text s názvom procesora. Ktorý údaj o CPU vyberieš, nie je dôležité — ide o precvičenie prístupu do vnorených štruktúr a polí. Celý zoznam nájdeš cez `ansible ubuntu -m setup -a "filter=ansible_processor*"`.
+
+### Súbory pre zoznam — planéty
+
+Zadanie: v `/tmp` vytvor pre každú planétu z premennej `planets` súbor `<planéta>.txt` s obsahom `This is file for: <planéta>`.
+
+```jinja title="planet.txt.j2"
+This is file for: {{ planet }}
+```
+
+```yaml
+vars:
+  planets:
+    - galaxy
+    - vulcan
+    - ameros
+tasks:
+  - name: Create files for planets
+    ansible.builtin.template:
+      src: planet.txt.j2
+      dest: "/tmp/{{ planet }}.txt"
+    loop: "{{ planets }}"
+    loop_control:
+      loop_var: planet
+    tags:
+      - template
+```
+
+```bash
+ansible-playbook common.yml --tags template
+ansible ubuntu -a "cat /tmp/galaxy.txt"     # This is file for: galaxy
+```
+
+Bez `loop_control` by v šablóne bolo `{{ item }}`. Template + zoznam je typický vzor pre konfiguráky — napr. virtuálny host webového servera pre každú doménu zo zoznamu.
+
+## PHP z cudzieho repozitára
+
+Posledná úloha dňa „od zákazníka“: nainštaluj **PHP 8.6** (v čase kurzu *release candidate*) podľa návodu na inštaláciu PHP na Ubuntu cez **PPA `ondrej/php`**. Lektor ju zadal bez ďalších rád — nájsť moduly bolo na nás. Postup z návodu:
+
+1. pridať APT repozitár `ppa:ondrej/php`,
+2. `apt update`,
+3. nainštalovať `php8.6` a rozšírenia (`php8.6-common`, `-cli`, `-mysql`, `-xml`, `-curl`, `-mbstring`…).
+
+Rada: nepchať všetko do jedného `shell`, ale hľadať moduly. Na repozitáre je modul `apt_repository`:
+
+```yaml
+- name: Add php repo
+  become: yes
+  ansible.builtin.apt_repository:
+    repo: ppa:ondrej/php
+  tags:
+    - install
+
+- name: Install base packages
+  become: yes
+  ansible.builtin.apt:
+    name: "{{ apt_packages }}"     # + php8.6, php8.6-common, …
+    state: present
+    update_cache: yes              # bez cache_valid_time — nový repozitár treba načítať hneď
+  tags:
+    - install
+```
+
+Na kurze to **nefungovalo ani lektorovi**:
+
+- `apt_repository` skončil s *„unable to get required signing key“*,
+- ani ručne pridaný repozitár nepomohol — PPA v tom čase nemala balíky pre Ubuntu 26.04 (iba pre 24.04 a 22.04),
+- `apt_repository` je **zastaraný** — Ansible hlási, že bude odstránený v ansible-core 2.25 a nahradí ho **`deb822_repository`**. Ten zápis `ppa:` nepozná. Repozitár sa zadáva cez `uris`, `suites`, `components` a kľúč cez `signed_by`.
+
+Lektorov záver: je to problém operačného systému, nie Ansiblu. Podstatné je vedieť, že na repozitáre existuje modul a že repozitár sa pridáva v úlohe **pred** inštaláciou balíkov z neho. Shell je až posledná možnosť.
+
+Pre poriadok — rovnaký repozitár cez `deb822_repository` by vyzeral približne takto (neodskúšané na kurze; PPA nemala balíky pre 26.04):
+
+```yaml
+- name: Add php repo (deb822)
+  become: yes
+  ansible.builtin.deb822_repository:
+    name: ondrej-php
+    types: deb
+    uris: https://ppa.launchpadcontent.net/ondrej/php/ubuntu
+    suites: "{{ ansible_facts.distribution_release }}"
+    components: main
+    signed_by: https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x<ODTLAČOK_KĽÚČA>
+```
+
+## Otestuj sa
+
+<Question q="Prečo vytvárať priečinok `Pictures` bez `become`?">
+S `become` by úloha bežala ako root a priečinok by patril rootovi — používateľ by doň nemohol zapisovať. Súbory v domovskom priečinku vytváraj pod používateľom, ktorému patria.
+</Question>
+
+<Question q="Čo urobí `get_url`, keď `dest` je priečinok?">
+Meno súboru vezme zo servera alebo z konca URL a súbor uloží do toho priečinka.
+</Question>
+
+<Question q="Aké premenné môžeš použiť v šablóne `.j2`?">
+Všetky, ktoré má úloha k dispozícii: premenné playu, inventára, fakty (`ansible_facts`), extra premenné aj aktuálnu položku cyklu (`item` alebo `loop_var`).
+</Question>
+
+<Question q="Prečo sa v šablóne výraz nedáva do úvodzoviek, kým v playbooku áno?">
+V playbooku je výraz hodnota v YAML — bez úvodzoviek ho YAML zle prečíta. Šablóna je čistý text, výraz sa nahradí hodnotou. Úvodzovky by zostali vo výsledku.
+</Question>
+
+<Question q="Ako zmažeš súbor, ktorý vytvoril `template`?">
+Modulom `file` s `state: absent` — `template` `state` nemá.
+</Question>
+
+<Question q="Ktorý modul nahrádza `apt_repository` a čím sa líši?">
+`deb822_repository`. Repozitár zapisuje vo formáte deb822 (`.sources`), zadáva sa cez `uris`, `suites`, `components` a `signed_by`. Skratku `ppa:` nepozná.
+</Question>
+
+## Cvičenia
+
+### 7.1 · Pozadie
+
+Stiahni obrázok z `https://cdn.wallpapersafari.com/55/73/ghY4rc.jpg` do `~/Pictures/bg.jpg` používateľa na Ubuntu. URL, priečinok a meno súboru maj v premenných, úlohy otaguj `bg`.
+
+<p class="practises">Precvičíš: `file`, `get_url`, `ansible_facts.user_dir`, `tags`.</p>
+
+<Solution>
+
+```yaml
+  vars:
+    pic_dir: "{{ ansible_facts.user_dir }}/Pictures"
+    bg_url: https://cdn.wallpapersafari.com/55/73/ghY4rc.jpg
+    bg_dest_file: bg.jpg
+  tasks:
+    - name: Create Pictures directory
+      ansible.builtin.file:
+        path: "{{ pic_dir }}"
+        state: directory
+      tags: bg
+
+    - name: Download bg image
+      ansible.builtin.get_url:
+        url: "{{ bg_url }}"
+        dest: "{{ pic_dir }}/{{ bg_dest_file }}"
+      tags: bg
+```
+
+```bash
+ansible-playbook common.yml --tags bg
+ansible ubuntu -a "ls -l Pictures"     # bg.jpg, vlastník ubuntu
+```
+
+</Solution>
+
+### 7.2 · `cpu.txt`
+
+Vytvor šablónou `/tmp/cpu.txt` s textom `CPU of machine <hostname>: <názov procesora>`.
+
+<p class="practises">Precvičíš: `template`, fakty, index v zozname.</p>
+
+<Solution>
+
+```jinja title="cpu.txt.j2"
+CPU of machine {{ ansible_facts.hostname }}: {{ ansible_facts.processor[2] }}
+```
+
+```yaml
+    - name: Create cpu.txt
+      ansible.builtin.template:
+        src: cpu.txt.j2
+        dest: /tmp/cpu.txt
+      tags: template
+```
+
+Index pre teba zisti z `ansible ubuntu -m setup -a "filter=ansible_processor"`. Na stroji s viacerými jadrami sa zoznam opakuje po trojiciach (číslo, výrobca, model).
+
+</Solution>
+
+### 7.3 · Planéty
+
+Pre planéty `galaxy`, `vulcan` a `ameros` z premennej `planets` vytvor v `/tmp` súbory `galaxy.txt`… s textom `This is file for: galaxy`. Premennú cyklu nazvi `planet`.
+
+<p class="practises">Precvičíš: `template` v cykle, `loop_control`.</p>
+
+<Solution>
+
+```jinja title="planet.txt.j2"
+This is file for: {{ planet }}
+```
+
+```yaml
+  vars:
+    planets:
+      - galaxy
+      - vulcan
+      - ameros
+  tasks:
+    - name: Create files for planets
+      ansible.builtin.template:
+        src: planet.txt.j2
+        dest: "/tmp/{{ planet }}.txt"
+      loop: "{{ planets }}"
+      loop_control:
+        loop_var: planet
+      tags: template
+```
+
+</Solution>
