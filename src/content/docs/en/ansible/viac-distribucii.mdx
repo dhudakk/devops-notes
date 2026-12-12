@@ -1,0 +1,395 @@
+---
+title: One Role for Several Distributions
+description: The lamp role for Ubuntu, Debian, and RHEL — the distribution and os_family facts, when conditions (and, or, not, in), no else, ansible_connection local for the control node, PHP 8.5 on Debian from the Sury repository, the PHP version in defaults, RHEL with EPEL, Remi, and dnf, --limit and excluding hosts.
+kind: chapter
+day: 4
+sidebar:
+  order: 13
+  label: 13 · Several Distributions
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- Find the distribution in the facts: **`ansible_facts.distribution`** (`Ubuntu`, `Debian`, `RedHat`, `CentOS`…) and **`ansible_facts.os_family`** (`Debian` for both Ubuntu and Debian, `RedHat` for RHEL, CentOS, Rocky…). The strings are **case-sensitive**.
+- **`when:`** is a Python-like expression, **without `{{ }}`**: `==`, `!=`, `and`, `or`, `not`, `in`. A list under `when` = all must hold. It works on a task and on a whole **block**. **There is no `else`** — write the other branch as the opposite condition.
+- The control node manages itself via **`ansible_connection: local`** — no SSH, as the user who ran the playbook.
+- Debian 13 has no PHP 8.5 → the **Sury** repository (key as a `.deb` via `apt deb:`, repository via `deb822_repository`, `register`, and a conditional cache refresh). RHEL → **EPEL + Remi** via `dnf`, packages `httpd`, `php-mysqlnd`, `mariadb-server`.
+- Run on only some hosts: **`--limit debian`**; exclude: **`--limit 'all:!debian'`**. An exception, not the normal way — the playbook should work without options.
+</KeyPoints>
+
+## The assignment
+
+The `lamp` role from [chapter 12](/devops-notes/en/ansible/lamp/) should also work on **Debian** and **RHEL** — the same packages (under different names), the same deployment of `index.html` and `index.php`, PHP **8.5**. Ubuntu support stays — the playbook runs on all hosts at once.
+
+The first idea — a separate role or playbook per system — is possible. On the course, though, we built **one role** that adapts to the host it's running on.
+
+## Distribution facts
+
+```bash
+ansible ubuntu -m setup -a "filter=ansible_distribution*"
+ansible ubuntu -m setup -a "filter=ansible_os_family"
+```
+
+| Host | `distribution` | `os_family` | `distribution_major_version` | `distribution_release` |
+| --- | --- | --- | --- | --- |
+| Ubuntu 26.04 | `Ubuntu` | `Debian` | `26` | `resolute` |
+| Debian 13 | `Debian` | `Debian` | `13` | `trixie` |
+| RHEL 10 | `RedHat` | `RedHat` | `10` | (a codename, not needed for `dnf`) |
+| CentOS Stream 10 | `CentOS` | `RedHat` | `10` | (not needed for `dnf`) |
+
+**`os_family`** groups related distributions. An `apt` task that applies to the whole Debian family gets `when: ansible_facts.os_family == 'Debian'` and runs on both Ubuntu and Debian. Watch the capitals: `'debian'` doesn't match.
+
+## `when` conditions
+
+```yaml
+- name: Sudo block
+  become: yes
+  tags:
+    - lamp
+  when: ansible_facts.os_family == 'Debian'
+  block:
+    - name: Install LAMP
+      ansible.builtin.apt:
+        name:
+          - apache2
+          - php8.5
+          - php8.5-mysql
+          - mariadb-server
+          - mariadb-client
+        state: present
+        update_cache: yes
+        cache_valid_time: 3600
+      notify:
+        - start apache2
+        - start mariadb
+```
+
+On RHEL the whole block is skipped (`skipping`).
+
+- `when` is a **Jinja2 expression without `{{ }}` and without quotes around the variable**. The lecturer's way of putting it: without the braces you work with the variable's value directly (a number stays a number). `{{ }}` always turns it into text, as in a template.
+- The older `ansible_os_family` works but gives a *DEPRECATION WARNING* — write `ansible_facts.os_family` ([chapter 6](/devops-notes/en/ansible/premenne-a-cykly/#facts-in-a-playbook)).
+
+Combining conditions — like in Python:
+
+```yaml
+when: ansible_facts.distribution == 'Ubuntu' or ansible_facts.distribution == 'Debian'
+when: ansible_facts.os_family == 'Debian' and not web_server_disabled
+when: ansible_facts.distribution in ['Ubuntu', 'Debian']
+when: "'ubuntu' in inventory_hostname"         # substring of the host name
+when: inventory_hostname in groups['webs']     # the host is in the webs group
+when:                                          # a list = all must hold (and)
+  - ansible_facts.os_family == 'Debian'
+  - web_server is defined and web_server == 1
+```
+
+An expression that starts with a quote (`'ubuntu' in …`) must be quoted as a whole, otherwise YAML can't read it.
+
+**Ansible has no `else`.** Write the other branch as a task (or block) with the opposite condition: `when: ansible_facts.os_family == 'RedHat'` next to `when: ansible_facts.os_family == 'Debian'`, or `when: not (…)`.
+
+You can use any variable in a condition — facts, inventory variables, playbook variables. They're all "on one heap" and [precedence](/devops-notes/en/ansible/struktura-projektu/#variable-precedence) applies. For example `web_server=1` on a host in the inventory and `when: web_server == 1` in a task.
+
+### Old `with_*` loops
+
+Older playbooks use `with_items`, `with_list`, `with_nested`, `with_dict`… Today it's always **`loop`** (with filters, e.g. `loop: "{{ items | flatten(levels=1) }}"` instead of `with_items`). The documentation has a conversion table — [Migrating from with_X to loop ↗](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_loops.html#migrating-from-with-x-to-loop).
+
+## Debian — the control node manages itself
+
+Debian is the control node; the playbook runs right on it. No need to SSH into itself:
+
+```yaml title="host_vars/debian.yml"
+ansible_connection: local
+```
+
+With `local`, tasks run directly on this machine as the user who ran `ansible-playbook` (`admin` on AWS). `become: yes` uses that user's `sudo`. Nothing else (`ansible_host`, `ansible_user`, key) is needed.
+
+```ini title="hosts"
+debian
+ubuntu
+redhat
+```
+
+```yaml title="lamp_install.yml"
+- name: Install LAMP
+  hosts:
+    - ubuntu
+    - debian
+    - redhat
+  vars_files:
+    - vars/secrets.yml
+  roles:
+    - lamp
+```
+
+(You could run the same role from Ubuntu too — Ansible only needs to be where you run the playbook from.)
+
+## PHP 8.5 on Debian — the Sury repository
+
+Debian 13 ships PHP 8.4. PHP 8.5 is in the **Sury** repository (Ondřej Surý — the same author as the Ubuntu PPA from [chapter 7](/devops-notes/en/ansible/sablony/#php-from-a-third-party-repository)). The guide in shell:
+
+```bash
+sudo apt-get install -y lsb-release ca-certificates curl
+sudo curl -sSLo /tmp/debsuryorg-archive-keyring.deb https://packages.sury.org/debsuryorg-archive-keyring.deb
+sudo dpkg -i /tmp/debsuryorg-archive-keyring.deb
+sudo sh -c 'echo "deb [signed-by=/usr/share/keyrings/debsuryorg-archive-keyring.gpg] https://packages.sury.org/php/ $(lsb_release -sc) main" > /etc/apt/sources.list.d/php.list'
+sudo apt-get update
+sudo apt-get install php8.5 php8.5-cli php8.5-fpm
+```
+
+In Ansible — a separate block only for the Debian **distribution** (Ubuntu doesn't want Sury's Debian repository):
+
+```yaml title="roles/lamp/tasks/debian_family.yml (part)"
+- name: Install debian php prerequisites
+  become: yes
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - lsb-release
+    state: present
+    update_cache: yes
+    cache_valid_time: 3600
+
+- name: Debian php preparation block
+  become: yes
+  when: ansible_facts.distribution == 'Debian'
+  block:
+    - name: Download sury keyring package
+      ansible.builtin.get_url:
+        url: https://packages.sury.org/debsuryorg-archive-keyring.deb
+        dest: /tmp/debsuryorg-archive-keyring.deb
+
+    - name: Install sury keyring
+      ansible.builtin.apt:
+        deb: /tmp/debsuryorg-archive-keyring.deb
+
+    - name: Add php repo
+      ansible.builtin.deb822_repository:
+        name: php
+        types: deb
+        uris: https://packages.sury.org/php/
+        suites: "{{ ansible_facts.distribution_release }}"
+        components: main
+        signed_by: /usr/share/keyrings/debsuryorg-archive-keyring.gpg
+      register: php_repo_out
+
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: yes
+      when: php_repo_out.changed
+```
+
+What became what:
+
+| Shell | Ansible |
+| --- | --- |
+| `curl … -o /tmp/…deb` | `get_url` |
+| `dpkg -i …deb` | `apt` with the **`deb:`** parameter — the path to the `.deb` on the host. If it contains `://`, `apt` downloads it itself (then `get_url` isn't needed) |
+| `echo "deb [signed-by=…] … $(lsb_release -sc) main" > …php.list` | `deb822_repository`. `$(lsb_release -sc)` = the `distribution_release` fact. `name: php` sets the file name in `/etc/apt/sources.list.d/` |
+| `apt-get update` | `apt update_cache` only when the repository `changed` ([chapter 10](/devops-notes/en/ansible/docker/#the-when-condition)) |
+
+- The component is **`main`** (for Docker it was `stable`) — think of it as a Git branch name; each repository has its own.
+- `architectures` isn't needed; APT uses the machine's architecture by default (the Docker guide required it).
+- The key (`.gpg` in `/usr/share/keyrings/`) is installed by the `debsuryorg-archive-keyring` package, so `signed_by` finds it.
+- The prerequisites don't hurt on Ubuntu (they're there). Debian's key and repository could break APT on Ubuntu — hence the block with `distribution == 'Debian'`.
+
+### The PHP version as a variable
+
+The role's user should be able to pick the PHP version → `defaults`:
+
+```yaml title="roles/lamp/defaults/main.yml"
+php_version: "8.5"
+```
+
+```yaml
+    - name: Install LAMP
+      ansible.builtin.apt:
+        name:
+          - apache2
+          - "php{{ php_version }}"
+          - "php{{ php_version }}-mysql"
+          - "php{{ php_version }}-cli"
+          - "php{{ php_version }}-fpm"
+          - mariadb-server
+          - mariadb-client
+```
+
+Only the **version** goes into the variable, not the whole package name — the user can't accidentally install something completely different. A stricter variant: hard-code `php8.` in the role and have only `php_minor_version: "5"` in `defaults`.
+
+## RHEL — EPEL, Remi, and dnf
+
+RHEL has no `apt` but **`dnf`**, and the packages are named differently: **`httpd`** (not `apache2`), **`php-mysqlnd`** (not `php-mysql`), MariaDB `mariadb` and `mariadb-server`. PHP 8.5 is in the **Remi** repository, which needs **EPEL** and, on RHEL, **CodeReady Builder (CRB)** too.
+
+```yaml title="roles/lamp/tasks/redhat_family.yml"
+- name: RedHat block
+  become: yes
+  block:
+    - name: "Ensure codeready-builder-for-rhel-{{ ansible_facts.distribution_major_version }} is enabled"
+      community.general.dnf_config_manager:
+        name: "codeready-builder-for-rhel-{{ ansible_facts.distribution_major_version }}-{{ ansible_facts.architecture }}-rpms"
+        state: enabled
+
+    - name: Add repos
+      ansible.builtin.dnf:
+        name:
+          - https://dl.fedoraproject.org/pub/epel/epel-release-latest-10.noarch.rpm
+          - https://rpms.remirepo.net/enterprise/remi-release-10.rpm
+        state: present
+        disable_gpg_check: yes
+
+    - name: Install LAMP
+      ansible.builtin.dnf:
+        name:
+          - httpd
+          - php
+          - php-fpm
+          - php-cli
+          - php-common
+          - php-mysqlnd
+          - mariadb
+          - mariadb-server
+        state: present
+        update_cache: yes
+      notify:
+        - start httpd
+        - start mariadb
+```
+
+- **`dnf`** also accepts a URL to an `.rpm` file in `name` — that's how the `epel-release` and `remi-release` packages, which add the repositories, are installed.
+- **`disable_gpg_check: yes`** — these two packages can't be verified otherwise (the repositories' keys aren't on the system yet). Not needed when installing from the repositories themselves.
+- **CRB** is enabled via `dnf config-manager` → the **`community.general.dnf_config_manager`** module. The repository name contains the major version and the architecture (`codeready-builder-for-rhel-10-x86_64-rpms`) — both are in the facts, so no `shell` call is needed. On CentOS Stream CRB is often already enabled (students got that message), and the step can be skipped.
+- The module is in the **`community.general`** collection, not in `ansible-core`. With only `ansible-core`, install it: `ansible-galaxy collection install community.general` (the community `ansible` package includes it).
+- The lecturer enabled the Remi PHP 8.5 stream with `enablerepo: php:remi-8.5`. But `enablerepo` takes **repository IDs** and applies only to that one install. A module stream is given to `dnf` as `name: '@php:remi-8.5'` (with `@`, as a student suggested). RHEL 10 no longer uses modules (*modularity*) — follow the current Remi guide for EL10.
+- **Order matters** for installing packages: the repositories and CRB must be enabled first, otherwise `dnf` won't find the packages. On a machine where they've already been set up it may work by accident — the lecturer's advice: test on a clean install too.
+
+The whole RHEL solution didn't run all the way through live on the course (for the lecturer it failed on `community.general.dnf_config_manager`); the students finished it on their own.
+
+### A handler for `httpd`
+
+The Apache service is called `httpd` on RHEL; MariaDB is the same (`mariadb`). The simplest fix is another handler:
+
+```yaml title="roles/lamp/handlers/main.yml"
+- name: start httpd
+  become: yes
+  ansible.builtin.service:
+    name: httpd
+    state: started
+```
+
+A nicer solution — one variable with the service name per family — is in [chapter 14](/devops-notes/en/ansible/include-a-chyby/#variables-per-distribution).
+
+## Running on some of the hosts
+
+```bash
+ansible-playbook lamp_install.yml                        # all hosts from the playbook
+ansible-playbook lamp_install.yml --limit debian          # only debian
+ansible-playbook lamp_install.yml --limit 'debian,ubuntu' # several hosts/groups
+ansible-playbook lamp_install.yml --limit 'all:!debian'   # all except debian
+```
+
+`--limit` (and excluding with `!`) is for exceptional situations when you know what you're doing. A normal run should have no options — don't write documentation like "if you want this, run it with these options".
+
+## Test yourself
+
+<Question q="What's the difference between `ansible_facts.distribution` and `ansible_facts.os_family` on Ubuntu?">
+`distribution` is `Ubuntu`, `os_family` is `Debian` — Ubuntu belongs to the Debian family. For a condition covering all systems with `apt`, `os_family` is enough.
+</Question>
+
+<Question q="Why isn't `{{ }}` written in `when`?">
+`when` already is a Jinja2 expression. `{{ }}` would turn the variable into text, and Ansible reports it as an error/warning. Write `when: ansible_facts.os_family == 'Debian'`.
+</Question>
+
+<Question q="How do you write “otherwise” (else) in Ansible?">
+There is no `else`. Write another task or block with the opposite condition (`!=`, `not`, a different value).
+</Question>
+
+<Question q="What does a list under `when` mean?">
+All conditions must hold at once (logical AND).
+</Question>
+
+<Question q="How does Ansible manage the control node (Debian) it's running on?">
+With `ansible_connection: local` — tasks run directly, without SSH, as the user who ran the playbook.
+</Question>
+
+<Question q="How do you replace `dpkg -i package.deb` in Ansible?">
+With the `apt` module and its `deb:` parameter (a path on the host or a URL).
+</Question>
+
+<Question q="What are the Apache and PHP–MySQL packages called on RHEL, and which module installs them?">
+`httpd` and `php-mysqlnd`, with the `dnf` module (or `package`).
+</Question>
+
+<Question q="How do you run a playbook on all hosts except `debian`?">
+`ansible-playbook lamp_install.yml --limit 'all:!debian'`.
+</Question>
+
+## Exercises
+
+### 13.1 · Debian
+
+Extend the `lamp` role to Debian: add the `debian` host with `ansible_connection: local`, the Sury repository, and conditions so the playbook passes on both Ubuntu and Debian and `php --version` shows 8.5.
+
+<p class="practises">Practises: `os_family` vs. `distribution`, `when` on a block, `apt deb`, `deb822_repository`, `register`.</p>
+
+<Solution>
+
+The solution is in [PHP 8.5 on Debian](#php-85-on-debian--the-sury-repository) and the *Sudo block* with `when: ansible_facts.os_family == 'Debian'`. Check:
+
+```bash
+ansible-playbook lamp_install.yml --limit 'debian,ubuntu'
+ansible debian,ubuntu -a "php --version"
+curl http://<IP_DEBIAN>/index.php        # the phpinfo() table
+ansible-playbook lamp_install.yml --limit debian   # second run: Update apt cache = skipping
+```
+
+</Solution>
+
+### 13.2 · Conditions
+
+Write `debug` tasks that print: (a) "Debian family" only on Ubuntu and Debian, (b) "only Ubuntu or RHEL", (c) "web server" only on hosts in the `webs` group, (d) "another system" on everything that's not in the Debian family.
+
+<p class="practises">Practises: `when`, `or`, `in`, `groups`, `not`.</p>
+
+<Solution>
+
+```yaml
+- ansible.builtin.debug:
+    msg: "Debian family"
+  when: ansible_facts.os_family == 'Debian'
+
+- ansible.builtin.debug:
+    msg: "only Ubuntu or RHEL"
+  when: ansible_facts.distribution in ['Ubuntu', 'RedHat']
+
+- ansible.builtin.debug:
+    msg: "web server"
+  when: inventory_hostname in groups['webs']
+
+- ansible.builtin.debug:
+    msg: "another system"
+  when: ansible_facts.os_family != 'Debian'
+```
+
+The `webs` group must exist in the inventory, otherwise `groups['webs']` fails.
+
+</Solution>
+
+### 13.3 · RHEL
+
+Add a block for `os_family == 'RedHat'` to the role: CRB, EPEL, and Remi, installing `httpd`, PHP, and MariaDB, a `start httpd` handler. Check the `index.php` page on RHEL.
+
+<p class="practises">Practises: `dnf`, `community.general.dnf_config_manager`, `disable_gpg_check`, handlers.</p>
+
+<Solution>
+
+The solution is in [RHEL — EPEL, Remi, and dnf](#rhel--epel-remi-and-dnf). On a control node with `ansible-core`, first:
+
+```bash
+ansible-galaxy collection install community.general
+```
+
+If PHP 8.5 doesn't get installed (`dnf` takes the version from AppStream), check `php --version` and enable the Remi stream/repository according to the current guide for your RHEL version.
+
+</Solution>

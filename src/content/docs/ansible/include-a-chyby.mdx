@@ -1,0 +1,356 @@
+---
+title: Členenie úloh a chyby
+description: Rozdelenie roly do súborov cez include_tasks, premenné podľa distribúcie cez include_vars a set_fact, import vs. include (statické a dynamické), failed_when a changed_when, block s rescue a always a interaktívny debugger úloh.
+kind: chapter
+day: 4
+sidebar:
+  order: 14
+  label: 14 · Include a chyby
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Úlohy roly rozdeľ do súborov podľa rodiny OS a v `main.yml` ich načítaj: **`include_tasks: debian_family.yml`** s `when`, alebo rovno `include_tasks: "{{ ansible_facts.os_family }}-family.yml"`.
+- Premenné podľa distribúcie: **`include_vars: "{{ ansible_facts.os_family }}-vars.yml"`** (súbor s `http_service_name: httpd`), alebo **`set_fact`**, alebo `group_vars`/`host_vars`. Handler potom použije `name: "{{ http_service_name }}"`.
+- **`import_*` je statický** (načíta sa pri štarte playbooku, `when` sa skopíruje na každú úlohu), **`include_*` je dynamický** (načíta sa, až keď naň príde rad, a nemusí vôbec).
+- **`failed_when`** a **`changed_when`** prepíšu, kedy je úloha zlyhaná a kedy `changed` — napr. pri `command`, aby druhý beh hlásil iba `ok`.
+- **`block` + `rescue` + `always`** = try/catch/finally. **`debugger: on_failed`** (alebo `always`…) otvorí interaktívny debugger úlohy.
+</KeyPoints>
+
+## Rozdelenie roly do súborov
+
+S Ubuntu, Debianom a RHEL je `tasks/main.yml` dlhý a plný `when`. Rola sa dá rozdeliť — `tasks/main.yml` iba načíta ďalšie súbory úloh:
+
+```text
+roles/lamp/tasks/
+├── main.yml
+├── debian_family.yml     # úlohy pre Ubuntu a Debian (vrátane Sury pre Debian)
+└── redhat_family.yml     # úlohy pre RHEL
+```
+
+```yaml title="roles/lamp/tasks/main.yml"
+---
+- name: Debian family tasks
+  ansible.builtin.include_tasks: debian_family.yml
+  when: ansible_facts.os_family == 'Debian'
+
+- name: RedHat family tasks
+  ansible.builtin.include_tasks: redhat_family.yml
+  when: ansible_facts.os_family == 'RedHat'
+
+- name: Deploy application
+  become: yes
+  block:
+    - name: Deploy index.html
+      ansible.builtin.copy:
+        src: index.html
+        dest: /var/www/html/index.html
+    - name: Deploy index.php
+      ansible.builtin.copy:
+        src: index.php
+        dest: /var/www/html/index.php
+```
+
+- `include_tasks` je obyčajná úloha. Súbor hľadá v `tasks/` roly.
+- Podmienka je raz v `main.yml`, súbory rodín ju už nepotrebujú (Debian blok s repozitárom Sury si nechá `distribution == 'Debian'`).
+- **Nasadenie aplikácie je spoločné** — patrí mimo blokov rodín. Na kurze ostalo omylom v bloku pre Debian a na RHEL by sa nevykonalo (všimol si to študent).
+- Zo slajdov — rovnaký vzor:
+
+  ```yaml
+  - include_tasks: setup-Ubuntu.yml
+    when: ansible_facts.distribution == 'Ubuntu'
+  - include_tasks: setup-Debian.yml
+    when: ansible_facts.distribution == 'Debian'
+  - include_tasks: setup-RedHat.yml
+    when: ansible_facts.distribution == 'RedHat'
+  ```
+
+Kratšie, ak sa súbory volajú presne ako hodnota faktu:
+
+```yaml
+- ansible.builtin.include_tasks: "{{ ansible_facts.os_family }}-family.yml"
+```
+
+Bez `when`, ale na systéme, pre ktorý súbor neexistuje (napr. `Suse-family.yml`), úloha zlyhá. Dá sa to ošetriť (napr. hľadaním prvého existujúceho súboru), na kurze iba zaznelo, že sa to dá.
+
+## Premenné podľa distribúcie
+
+Služba Apache sa volá `apache2` (rodina Debianu) alebo `httpd` (RHEL). Namiesto dvoch handlerov stačí jeden s premennou:
+
+```yaml title="roles/lamp/handlers/main.yml"
+- name: start apache2
+  become: yes
+  ansible.builtin.service:
+    name: "{{ http_service_name }}"
+    state: started
+```
+
+Premennú pre aktuálny host nastavíš niekoľkými spôsobmi.
+
+**`include_vars`** — súbor s premennými podľa rodiny (najčistejšie riešenie podľa lektora):
+
+```yaml title="roles/lamp/vars/RedHat-vars.yml"
+http_service_name: httpd
+```
+
+```yaml title="roles/lamp/vars/Debian-vars.yml"
+http_service_name: apache2
+```
+
+```yaml title="roles/lamp/tasks/main.yml (začiatok)"
+- ansible.builtin.include_vars: "{{ ansible_facts.os_family }}-vars.yml"
+```
+
+`include_vars` hľadá súbor v `vars/` roly (lektor ich mal v `tasks/` — tam ich nájde tiež).
+
+**`set_fact`** — úloha, ktorá premennú vytvorí počas behu (napr. v súbore načítanom cez `include_tasks`):
+
+```yaml title="roles/lamp/tasks/RedHat-vars.yml"
+- name: Set http service name
+  ansible.builtin.set_fact:
+    http_service_name: httpd
+```
+
+**`group_vars` / `host_vars`** — `http_service_name: httpd` do `host_vars/redhat.yml` alebo do `group_vars` skupiny RHEL strojov. Funguje, ale premenné sa nastavia **staticky** pri štarte a pri každom novom hoste ich musíš písať.
+
+`include_vars`, `include_tasks` a `set_fact` sú **dynamické** — vykonajú sa počas behu, **pre každý host zvlášť**. Keď playbook beží naraz na Ubuntu, Debiane a RHEL, každý dostane svoju hodnotu. A môžeš ich podmieniť čímkoľvek, aj výsledkom predchádzajúcej úlohy.
+
+## Import vs. include
+
+Zo slajdu *Import vs. Include*:
+
+| | `import_*` | `include_*` |
+| --- | --- | --- |
+| kedy sa načíta | **staticky** — pri štarte playbooku | **dynamicky** — až keď na úlohu príde rad |
+| moduly | `import_playbook`, `import_tasks`, `import_role` | `include_tasks`, `include_role`, `include_vars` |
+| `when` | skopíruje sa na **každú** importovanú úlohu (tie sa potom jednotlivo preskočia) | vyhodnotí sa raz — ak neplatí, súbor sa **vôbec nenačíta** |
+| chýbajúci súbor | chyba hneď pri štarte, aj keď `when` neplatí | chyba iba ak sa naozaj má načítať |
+| premenné v mene súboru | iba známe pri štarte | áno, aj fakty a `register` |
+
+```yaml
+- ansible.builtin.import_tasks: nope.yml   # neexistuje → playbook ani neštartne
+  when: false
+- ansible.builtin.include_tasks: nope.yml  # → skipping
+  when: false
+```
+
+Zo slajdu *Including playbooks* — best practice je jeden hlavný playbook:
+
+```yaml title="site.yml"
+---
+- name: Make all stuff
+  hosts: all
+  vars_files:
+    - passwds.yml
+
+- import_playbook: administrative.yml
+- import_playbook: development.yml
+- import_playbook: management.yml
+```
+
+## `failed_when` a `changed_when`
+
+Ansible má tri základné výsledky úlohy (zo slajdu *Changing return status*): **OK** — nebolo treba nič meniť, **CHANGED** — zmena prebehla, **FAILED** — úloha zlyhala. Podľa čoho sa rozhoduje, môžeš prepísať:
+
+```yaml
+- name: Check that the file does not exist
+  ansible.builtin.command: ls /tmp/test.txt
+  register: result
+  failed_when: result.rc == 0        # zlyhá, ak súbor EXISTUJE
+  changed_when: false                # ls nič nemení
+
+- name: Get architecture
+  ansible.builtin.command: dpkg --print-architecture
+  register: arch_output
+  changed_when: false
+```
+
+Kedy sa to hodí:
+
+- očakávaš, že príkaz skončí nenulovým kódom, a pre teba je to úspech (napr. overenie, že niečo neexistuje),
+- **`command`/`shell` hlásia vždy `changed`** ([kapitola 4](/devops-notes/ansible/ad-hoc-prikazy/#command-vs-shell)). Ak vieš zistiť, či sa naozaj niečo zmenilo, povedz to cez `changed_when`. Cieľ: druhý beh playbooku má byť celý `ok`. Vždy zváž, či to za tú prácu navyše stojí.
+
+## `block`, `rescue`, `always`
+
+Keď úloha zlyhá, vykonávanie na danom hoste sa zastaví. Blok s **`rescue`** chybu zachytí — ako `try`/`catch`/`finally` v programovacích jazykoch. Zo slajdu *Error handling*:
+
+```yaml
+tasks:
+  - name: Attempt and graceful roll back demo
+    block:
+      - ansible.builtin.debug:
+          msg: 'I execute normally'
+      - ansible.builtin.command: /bin/false
+      - ansible.builtin.debug:
+          msg: 'I never execute, due to the above task failing'
+    rescue:
+      - ansible.builtin.debug:
+          msg: 'I caught an error'
+      - ansible.builtin.command: /bin/false
+      - ansible.builtin.debug:
+          msg: 'I also never execute :-('
+    always:
+      - ansible.builtin.debug:
+          msg: "This always executes"
+```
+
+1. Prvá úloha bloku prebehne. `/bin/false` vráti nenulový kód → **zlyhá**, tretia úloha bloku sa preskočí.
+2. Pokračuje sa v **`rescue`**: vypíše *I caught an error*. Druhé `/bin/false` znova zlyhá — v `rescue` už nič chybu nechytá, ďalšia úloha `rescue` sa nevykoná.
+3. **`always`** sa vykoná vždy — keď blok prejde, aj keď zlyhá, aj keď zlyhá `rescue`. Host sa potom označí ako zlyhaný (chyba v `rescue`).
+
+Keď v bloku nič nezlyhá, `rescue` sa celé preskočí a vykoná sa iba `always`.
+
+Príklad použitia z prednášky: pripojenie k databáze, `select`, ktorý zlyhá, a v `always` vždy zatvoríš spojenie, aby otvorené spojenia nevyčerpali limit servera. Ak chceš ošetriť aj chybu v `rescue`, vnoríš ďalší `block`/`rescue`.
+
+## Debugger
+
+Okrem modulu `debug` (aj s `verbosity: 2` — výpis iba pri `-vv`, zo slajdu *Debug by verbosity*) má Ansible **interaktívny debugger**. Zapína sa kľúčovým slovom `debugger` na úlohe alebo playi:
+
+| Hodnota | Debugger sa otvorí |
+| --- | --- |
+| `always` | po každom vykonaní úlohy |
+| `never` | nikdy |
+| `on_failed` | keď úloha zlyhá |
+| `on_unreachable` | keď host nie je dostupný |
+| `on_skipped` | keď sa úloha preskočí |
+
+```yaml
+- name: List files
+  ansible.builtin.command: ls -la
+  debugger: always              # na úrovni úlohy, nie medzi parametre modulu!
+```
+
+(Lektor ho najprv vložil pod `apt` medzi parametre modulu a dostal chybu o neznámom parametri.)
+
+V debuggeri:
+
+| Príkaz | Čo urobí |
+| --- | --- |
+| `p task` | vypíše úlohu |
+| `p task.args` | argumenty modulu (`_raw_params` pri `command`) |
+| `p task_vars` | všetky premenné dostupné pre úlohu |
+| `p result._result` | výsledok úlohy |
+| `task.args['_raw_params'] = 'echo test'` | zmení argument |
+| `u` (`update_task`) | znova vytvorí úlohu s upravenými premennými |
+| `r` (`redo`) | spustí úlohu znova |
+| `c` (`continue`) | pokračuje ďalej |
+| `q` (`quit`) | ukončí debugger aj playbook |
+| `h` (`help`) | nápoveda |
+
+Lektor takto v úlohe `ls -la` zmenil príkaz na `echo test`, dal `u` a `r` a úloha sa vykonala s novým príkazom. Pri `apt` by sa dali skúšať iné balíky, iný používateľ a pod. [Dokumentácia debuggera ↗](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_debugger.html).
+
+## Otestuj sa
+
+<Question q="Ako v `tasks/main.yml` roly spustíš úlohy zo súboru `redhat_family.yml` iba na RHEL?">
+`- include_tasks: redhat_family.yml` s `when: ansible_facts.os_family == 'RedHat'`.
+</Question>
+
+<Question q="Prečo nasadenie `index.html` nepatrí do bloku pre rodinu Debianu?">
+Je spoločné pre všetky systémy — v bloku Debianu by sa na RHEL nevykonalo.
+</Question>
+
+<Question q="Ako dosiahneš, aby handler štartoval `apache2` na Ubuntu a `httpd` na RHEL?">
+Handler s `name: "{{ http_service_name }}"` a premenná nastavená podľa rodiny: `include_vars: "{{ ansible_facts.os_family }}-vars.yml"`, `set_fact`, alebo `group_vars`/`host_vars`.
+</Question>
+
+<Question q="Aký je rozdiel medzi `import_tasks` a `include_tasks`?">
+`import_tasks` je statický — načíta sa pri štarte, `when` sa aplikuje na každú úlohu a chýbajúci súbor je chyba hneď. `include_tasks` je dynamický — načíta sa až počas behu, pri neplatnom `when` vôbec, a meno súboru môže obsahovať fakty a premenné z behu.
+</Question>
+
+<Question q="Na čo je `changed_when: false` pri úlohe s `command`?">
+`command` inak hlási vždy `changed`. Pre príkazy, ktoré nič nemenia (`ls`, `dpkg --print-architecture`), to oprav, aby druhý beh bol celý `ok`.
+</Question>
+
+<Question q="V bloku zlyhá druhá úloha. Čo sa vykoná?">
+Tretia úloha bloku nie. Vykonajú sa úlohy v `rescue` a potom vždy `always`.
+</Question>
+
+<Question q="Kam patrí `debugger: on_failed`?">
+Na úroveň úlohy (alebo playu), vedľa `name`, nie medzi parametre modulu.
+</Question>
+
+## Cvičenia
+
+### 14.1 · Rozdelenie roly
+
+Rozdeľ `roles/lamp/tasks/main.yml` na `debian_family.yml` a `redhat_family.yml`, nasadenie aplikácie nechaj v `main.yml` pre všetkých. Over, že playbook prejde na všetkých hostoch rovnako ako predtým.
+
+<p class="practises">Precvičíš: `include_tasks`, `when`.</p>
+
+<Solution>
+
+`main.yml` je v časti [Rozdelenie roly do súborov](#rozdelenie-roly-do-súborov). Do `debian_family.yml` presuň prerekvizity, blok Sury (s `when: ansible_facts.distribution == 'Debian'`) a inštaláciu LAMP cez `apt`, do `redhat_family.yml` blok s `dnf`. Bez podmienok na `os_family` — tie sú v `main.yml`.
+
+```bash
+ansible-playbook lamp_install.yml
+```
+
+Vo výstupe uvidíš `included: …/debian_family.yml for ubuntu, debian` a `included: …/redhat_family.yml for redhat`.
+
+</Solution>
+
+### 14.2 · Jedna premenná pre službu
+
+Nahraď handlery `start apache2` a `start httpd` jedným, ktorý použije `http_service_name` z `vars/Debian-vars.yml` a `vars/RedHat-vars.yml`.
+
+<p class="practises">Precvičíš: `include_vars`, premenná v handleri.</p>
+
+<Solution>
+
+```yaml title="roles/lamp/vars/Debian-vars.yml"
+http_service_name: apache2
+```
+
+```yaml title="roles/lamp/vars/RedHat-vars.yml"
+http_service_name: httpd
+```
+
+```yaml title="roles/lamp/tasks/main.yml (prvá úloha)"
+- name: Load OS specific variables
+  ansible.builtin.include_vars: "{{ ansible_facts.os_family }}-vars.yml"
+```
+
+```yaml title="roles/lamp/handlers/main.yml"
+- name: start web server
+  become: yes
+  ansible.builtin.service:
+    name: "{{ http_service_name }}"
+    state: started
+```
+
+V `notify` oboch rodín potom `start web server`.
+
+</Solution>
+
+### 14.3 · Rescue
+
+Napíš blok, ktorý skúsi spustiť `systemctl is-active apache2`. Ak zlyhá (služba nebeží), v `rescue` službu naštartuje. V `always` vypíše „kontrola dokončená“.
+
+<p class="practises">Precvičíš: `block`, `rescue`, `always`, `changed_when`.</p>
+
+<Solution>
+
+```yaml
+- name: Make sure apache runs
+  become: yes
+  block:
+    - name: Check apache
+      ansible.builtin.command: systemctl is-active apache2
+      changed_when: false
+  rescue:
+    - name: Start apache
+      ansible.builtin.service:
+        name: apache2
+        state: started
+  always:
+    - name: Report
+      ansible.builtin.debug:
+        msg: "kontrola dokončená"
+```
+
+V praxi by stačila úloha `service` so `state: started` (je idempotentná). Cvičenie ukazuje, ako sa chyba zachytí a ošetrí.
+
+</Solution>

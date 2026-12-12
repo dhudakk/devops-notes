@@ -1,0 +1,356 @@
+---
+title: Splitting Tasks and Handling Errors
+description: Splitting a role into files with include_tasks, variables per distribution via include_vars and set_fact, import vs. include (static and dynamic), failed_when and changed_when, block with rescue and always, and the interactive task debugger.
+kind: chapter
+day: 4
+sidebar:
+  order: 14
+  label: 14 · Include and Errors
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- Split a role's tasks into files per OS family and load them in `main.yml`: **`include_tasks: debian_family.yml`** with `when`, or directly `include_tasks: "{{ ansible_facts.os_family }}-family.yml"`.
+- Variables per distribution: **`include_vars: "{{ ansible_facts.os_family }}-vars.yml"`** (a file with `http_service_name: httpd`), or **`set_fact`**, or `group_vars`/`host_vars`. The handler then uses `name: "{{ http_service_name }}"`.
+- **`import_*` is static** (loaded when the playbook starts, `when` is copied to each task), **`include_*` is dynamic** (loaded only when its turn comes, and maybe not at all).
+- **`failed_when`** and **`changed_when`** override when a task counts as failed and when as `changed` — e.g. for `command`, so a second run reports only `ok`.
+- **`block` + `rescue` + `always`** = try/catch/finally. **`debugger: on_failed`** (or `always`…) opens an interactive task debugger.
+</KeyPoints>
+
+## Splitting a role into files
+
+With Ubuntu, Debian, and RHEL, `tasks/main.yml` gets long and full of `when`. A role can be split — `tasks/main.yml` just loads other task files:
+
+```text
+roles/lamp/tasks/
+├── main.yml
+├── debian_family.yml     # tasks for Ubuntu and Debian (incl. Sury for Debian)
+└── redhat_family.yml     # tasks for RHEL
+```
+
+```yaml title="roles/lamp/tasks/main.yml"
+---
+- name: Debian family tasks
+  ansible.builtin.include_tasks: debian_family.yml
+  when: ansible_facts.os_family == 'Debian'
+
+- name: RedHat family tasks
+  ansible.builtin.include_tasks: redhat_family.yml
+  when: ansible_facts.os_family == 'RedHat'
+
+- name: Deploy application
+  become: yes
+  block:
+    - name: Deploy index.html
+      ansible.builtin.copy:
+        src: index.html
+        dest: /var/www/html/index.html
+    - name: Deploy index.php
+      ansible.builtin.copy:
+        src: index.php
+        dest: /var/www/html/index.php
+```
+
+- `include_tasks` is an ordinary task. It looks for the file in the role's `tasks/`.
+- The condition is in `main.yml` once; the family files no longer need it (the Debian block with the Sury repository keeps `distribution == 'Debian'`).
+- **Deploying the application is shared** — it belongs outside the family blocks. On the course it was accidentally left in the Debian block and wouldn't have run on RHEL (a student noticed).
+- From the slides — the same pattern:
+
+  ```yaml
+  - include_tasks: setup-Ubuntu.yml
+    when: ansible_facts.distribution == 'Ubuntu'
+  - include_tasks: setup-Debian.yml
+    when: ansible_facts.distribution == 'Debian'
+  - include_tasks: setup-RedHat.yml
+    when: ansible_facts.distribution == 'RedHat'
+  ```
+
+Shorter, if the files are named exactly like the fact's value:
+
+```yaml
+- ansible.builtin.include_tasks: "{{ ansible_facts.os_family }}-family.yml"
+```
+
+No `when`, but on a system without a matching file (e.g. `Suse-family.yml`) the task fails. That can be handled (e.g. by picking the first file that exists); on the course it was only mentioned that it can be done.
+
+## Variables per distribution
+
+The Apache service is called `apache2` (Debian family) or `httpd` (RHEL). Instead of two handlers, one with a variable is enough:
+
+```yaml title="roles/lamp/handlers/main.yml"
+- name: start apache2
+  become: yes
+  ansible.builtin.service:
+    name: "{{ http_service_name }}"
+    state: started
+```
+
+There are several ways to set the variable for the current host.
+
+**`include_vars`** — a variables file per family (the cleanest solution according to the lecturer):
+
+```yaml title="roles/lamp/vars/RedHat-vars.yml"
+http_service_name: httpd
+```
+
+```yaml title="roles/lamp/vars/Debian-vars.yml"
+http_service_name: apache2
+```
+
+```yaml title="roles/lamp/tasks/main.yml (start)"
+- ansible.builtin.include_vars: "{{ ansible_facts.os_family }}-vars.yml"
+```
+
+`include_vars` looks for the file in the role's `vars/` (the lecturer kept them in `tasks/` — it finds them there too).
+
+**`set_fact`** — a task that creates the variable during the run (e.g. in a file loaded via `include_tasks`):
+
+```yaml title="roles/lamp/tasks/RedHat-vars.yml"
+- name: Set http service name
+  ansible.builtin.set_fact:
+    http_service_name: httpd
+```
+
+**`group_vars` / `host_vars`** — `http_service_name: httpd` in `host_vars/redhat.yml` or in the `group_vars` of a group of RHEL machines. It works, but the variables are set **statically** at start-up, and you have to write them for every new host.
+
+`include_vars`, `include_tasks`, and `set_fact` are **dynamic** — they run during the play, **for each host separately**. When the playbook runs on Ubuntu, Debian, and RHEL at once, each gets its own value. And you can make them conditional on anything, even on a previous task's result.
+
+## Import vs. include
+
+From the *Import vs. Include* slide:
+
+| | `import_*` | `include_*` |
+| --- | --- | --- |
+| when it's loaded | **statically** — when the playbook starts | **dynamically** — only when the task's turn comes |
+| modules | `import_playbook`, `import_tasks`, `import_role` | `include_tasks`, `include_role`, `include_vars` |
+| `when` | copied to **each** imported task (which are then skipped one by one) | evaluated once — if false, the file **isn't loaded at all** |
+| missing file | an error right at start-up, even if `when` is false | an error only if it really has to be loaded |
+| variables in the file name | only those known at start-up | yes, incl. facts and `register` |
+
+```yaml
+- ansible.builtin.import_tasks: nope.yml   # doesn't exist → the playbook doesn't even start
+  when: false
+- ansible.builtin.include_tasks: nope.yml  # → skipping
+  when: false
+```
+
+From the *Including playbooks* slide — best practice is one main playbook:
+
+```yaml title="site.yml"
+---
+- name: Make all stuff
+  hosts: all
+  vars_files:
+    - passwds.yml
+
+- import_playbook: administrative.yml
+- import_playbook: development.yml
+- import_playbook: management.yml
+```
+
+## `failed_when` and `changed_when`
+
+Ansible has three basic task results (from the *Changing return status* slide): **OK** — no change needed, **CHANGED** — a change was applied, **FAILED** — the task failed. You can override what decides them:
+
+```yaml
+- name: Check that the file does not exist
+  ansible.builtin.command: ls /tmp/test.txt
+  register: result
+  failed_when: result.rc == 0        # fails if the file EXISTS
+  changed_when: false                # ls changes nothing
+
+- name: Get architecture
+  ansible.builtin.command: dpkg --print-architecture
+  register: arch_output
+  changed_when: false
+```
+
+When it's useful:
+
+- you expect a command to exit with a non-zero code, and for you that's success (e.g. checking that something doesn't exist),
+- **`command`/`shell` always report `changed`** ([chapter 4](/devops-notes/en/ansible/ad-hoc-prikazy/#command-vs-shell)). If you can tell whether something really changed, say so with `changed_when`. The goal: a second playbook run is all `ok`. Always weigh whether it's worth the extra work.
+
+## `block`, `rescue`, `always`
+
+When a task fails, execution on that host stops. A block with **`rescue`** catches the error — like `try`/`catch`/`finally` in programming languages. From the *Error handling* slide:
+
+```yaml
+tasks:
+  - name: Attempt and graceful roll back demo
+    block:
+      - ansible.builtin.debug:
+          msg: 'I execute normally'
+      - ansible.builtin.command: /bin/false
+      - ansible.builtin.debug:
+          msg: 'I never execute, due to the above task failing'
+    rescue:
+      - ansible.builtin.debug:
+          msg: 'I caught an error'
+      - ansible.builtin.command: /bin/false
+      - ansible.builtin.debug:
+          msg: 'I also never execute :-('
+    always:
+      - ansible.builtin.debug:
+          msg: "This always executes"
+```
+
+1. The block's first task runs. `/bin/false` returns a non-zero code → it **fails**, and the block's third task is skipped.
+2. Execution continues in **`rescue`**: it prints *I caught an error*. The second `/bin/false` fails again — nothing catches errors in `rescue`, so the next `rescue` task doesn't run.
+3. **`always`** always runs — when the block succeeds, when it fails, and when `rescue` fails. The host is then marked as failed (the error in `rescue`).
+
+When nothing in the block fails, `rescue` is skipped entirely and only `always` runs.
+
+The lecture's example: connecting to a database, a `select` that fails, and in `always` you always close the connection, so open connections don't exhaust the server's limit. To handle an error in `rescue` too, nest another `block`/`rescue`.
+
+## The debugger
+
+Besides the `debug` module (also with `verbosity: 2` — printed only with `-vv`, from the *Debug by verbosity* slide), Ansible has an **interactive debugger**. It's turned on with the `debugger` keyword on a task or play:
+
+| Value | The debugger opens |
+| --- | --- |
+| `always` | after every run of the task |
+| `never` | never |
+| `on_failed` | when the task fails |
+| `on_unreachable` | when the host is unreachable |
+| `on_skipped` | when the task is skipped |
+
+```yaml
+- name: List files
+  ansible.builtin.command: ls -la
+  debugger: always              # at the task level, not among the module parameters!
+```
+
+(The lecturer first put it under `apt` among the module parameters and got an unknown-parameter error.)
+
+In the debugger:
+
+| Command | What it does |
+| --- | --- |
+| `p task` | prints the task |
+| `p task.args` | the module arguments (`_raw_params` for `command`) |
+| `p task_vars` | all variables available to the task |
+| `p result._result` | the task result |
+| `task.args['_raw_params'] = 'echo test'` | changes an argument |
+| `u` (`update_task`) | recreates the task with the updated variables |
+| `r` (`redo`) | runs the task again |
+| `c` (`continue`) | continues |
+| `q` (`quit`) | quits the debugger and the playbook |
+| `h` (`help`) | help |
+
+This way the lecturer changed the command in an `ls -la` task to `echo test`, ran `u` and `r`, and the task ran with the new command. With `apt` you could try different packages, a different user, and so on. [Debugger documentation ↗](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_debugger.html).
+
+## Test yourself
+
+<Question q="How do you run the tasks from `redhat_family.yml` only on RHEL from a role's `tasks/main.yml`?">
+`- include_tasks: redhat_family.yml` with `when: ansible_facts.os_family == 'RedHat'`.
+</Question>
+
+<Question q="Why doesn't deploying `index.html` belong in the Debian family block?">
+It's shared by all systems — in the Debian block it wouldn't run on RHEL.
+</Question>
+
+<Question q="How do you make a handler start `apache2` on Ubuntu and `httpd` on RHEL?">
+A handler with `name: "{{ http_service_name }}"` and the variable set per family: `include_vars: "{{ ansible_facts.os_family }}-vars.yml"`, `set_fact`, or `group_vars`/`host_vars`.
+</Question>
+
+<Question q="What's the difference between `import_tasks` and `include_tasks`?">
+`import_tasks` is static — loaded at start-up, `when` applies to each task, and a missing file is an error right away. `include_tasks` is dynamic — loaded only during the run, not at all when `when` is false, and the file name can contain facts and runtime variables.
+</Question>
+
+<Question q="What is `changed_when: false` for on a `command` task?">
+Otherwise `command` always reports `changed`. For commands that change nothing (`ls`, `dpkg --print-architecture`), fix that so a second run is all `ok`.
+</Question>
+
+<Question q="The second task in a block fails. What runs?">
+Not the block's third task. The tasks in `rescue` run, then `always` always.
+</Question>
+
+<Question q="Where does `debugger: on_failed` go?">
+At the task (or play) level, next to `name`, not among the module parameters.
+</Question>
+
+## Exercises
+
+### 14.1 · Splitting the role
+
+Split `roles/lamp/tasks/main.yml` into `debian_family.yml` and `redhat_family.yml`; keep the application deployment in `main.yml` for everyone. Check that the playbook runs on all hosts as before.
+
+<p class="practises">Practises: `include_tasks`, `when`.</p>
+
+<Solution>
+
+`main.yml` is in [Splitting a role into files](#splitting-a-role-into-files). Move the prerequisites, the Sury block (with `when: ansible_facts.distribution == 'Debian'`), and the `apt` LAMP install into `debian_family.yml`, and the `dnf` block into `redhat_family.yml`. No `os_family` conditions there — those are in `main.yml`.
+
+```bash
+ansible-playbook lamp_install.yml
+```
+
+The output shows `included: …/debian_family.yml for ubuntu, debian` and `included: …/redhat_family.yml for redhat`.
+
+</Solution>
+
+### 14.2 · One variable for the service
+
+Replace the `start apache2` and `start httpd` handlers with one that uses `http_service_name` from `vars/Debian-vars.yml` and `vars/RedHat-vars.yml`.
+
+<p class="practises">Practises: `include_vars`, a variable in a handler.</p>
+
+<Solution>
+
+```yaml title="roles/lamp/vars/Debian-vars.yml"
+http_service_name: apache2
+```
+
+```yaml title="roles/lamp/vars/RedHat-vars.yml"
+http_service_name: httpd
+```
+
+```yaml title="roles/lamp/tasks/main.yml (first task)"
+- name: Load OS specific variables
+  ansible.builtin.include_vars: "{{ ansible_facts.os_family }}-vars.yml"
+```
+
+```yaml title="roles/lamp/handlers/main.yml"
+- name: start web server
+  become: yes
+  ansible.builtin.service:
+    name: "{{ http_service_name }}"
+    state: started
+```
+
+Then use `start web server` in the `notify` of both families.
+
+</Solution>
+
+### 14.3 · Rescue
+
+Write a block that tries to run `systemctl is-active apache2`. If it fails (the service isn't running), `rescue` starts the service. `always` prints "check finished".
+
+<p class="practises">Practises: `block`, `rescue`, `always`, `changed_when`.</p>
+
+<Solution>
+
+```yaml
+- name: Make sure apache runs
+  become: yes
+  block:
+    - name: Check apache
+      ansible.builtin.command: systemctl is-active apache2
+      changed_when: false
+  rescue:
+    - name: Start apache
+      ansible.builtin.service:
+        name: apache2
+        state: started
+  always:
+    - name: Report
+      ansible.builtin.debug:
+        msg: "check finished"
+```
+
+In practice a `service` task with `state: started` would be enough (it's idempotent). The exercise shows how an error is caught and handled.
+
+</Solution>

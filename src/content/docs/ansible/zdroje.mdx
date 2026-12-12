@@ -19,6 +19,8 @@ Pri písaní poznámok neboli k dispozícii stroje v AWS. Odskúšané je lokál
 
 **Deň 3:** lokálne proti `localhost` — `ansible-galaxy init` (aj `--init-path`) a vygenerovaná štruktúra, roly v playbooku pred úlohami playu, závislosti v `meta`, `defaults` prepísané `vars` playu a `vars` roly neprepísané, hľadanie v `templates/` a `files/` roly, `group_vars/all.yml`, `group_vars/<skupina>.yml` a `host_vars/<host>.yml` (aj poradie host > skupina > all, play nad nimi, `-e` navrchu), `register` + `debug var`, `when: x.changed` a `skipping`, `block` s `become`/`tags`/`when`/`vars` a chyba pri `loop` na bloku, varovanie pri premennej s menom `loop_var`. Parametre `deb822_repository` (vrátane `install_python_debian` a požiadavky `python3-debian`), `user` (`append` predvolene `false`), `service` cez `ansible-doc`. Nespustené: inštalácia Dockeru, `deb822_repository`, `group`/`user`, LAMP a webový server — výstupy sú zo záznamu, úlohy roly dev a lamp sú prepísané zo snímok obrazovky.
 
+**Deň 4:** lokálne — podmienky `when` (`or`, `in`, zoznam, `groups`, podreťazec v `inventory_hostname`), `include_tasks` a `include_vars` s menom podľa `ansible_facts.os_family` (súbor nájde vo `vars/` aj v `tasks/` roly), `import_tasks` vs. `include_tasks` s chýbajúcim súborom a `when: false`, `failed_when`/`changed_when`, `block`/`rescue`/`always` (výstup ako na slajde), `--limit 'all:!debian'`. Parametre `dnf` (`enablerepo`, `disable_gpg_check`, modulové prúdy s `@`), `apt deb`, `lineinfile` cez `ansible-doc`. Nespustené: repozitár Sury a PHP 8.5 na Debiane, celý RHEL blok (EPEL, Remi, CRB, `community.general.dnf_config_manager`), interaktívny debugger — výstupy a kód sú zo záznamu a zo snímok.
+
 **Nespustené (deň 1):** vytváranie inštancií v AWS, SSH medzi strojmi a `ssh-agent`, inštalácia Ansiblu na Debian, `reboot`, `hostname`, `apt`/`package`, `-b`/`-K` a `sudo` — tie by menili systém počítača, na ktorom poznámky vznikali. Výstupy týchto príkazov sú prepísané zo záznamu.
 :::
 
@@ -30,7 +32,8 @@ Pri písaní poznámok neboli k dispozícii stroje v AWS. Odskúšané je lokál
 | slajdy *Ansible — IT Automation* (PDF, 65 strán) | teória, konfigurácia, inventár, ad-hoc príkazy; ďalej playbooky, roly, premenné, cykly, bloky, ladenie |
 | záznam 2. dňa (7 h 4 min; obed 03:00–04:15) | prepis zvuku (Soniox), snímky obrazovky na kontrolu playbookov |
 | záznam 3. dňa (6 h 50 min; obed 02:53–04:09; 01:37–02:43 a 05:01–05:36 samostatná práca bez komentára) | prepis zvuku (Soniox), snímky obrazovky (rola dev, rola lamp) |
-| zdieľaný dokument kurzu (*Tasks*) | príprava strojov v AWS, inštalácia riadiaceho uzla, zadania *Ad-hoc commands*, *Creating your first playbook*, *Storing passwords*, *Creating playbooks with roles*, *Best practices*, *Installing LAMP*; ďalej zadania na ďalšie dni |
+| záznam 4. dňa (7 h 2 min; obed 03:00–05:12; samostatná práca bez komentára 00:25–00:37, 00:38–01:15, 02:25–03:00) | prepis zvuku (Soniox), snímky obrazovky (bloky Debian a RedHat) |
+| zdieľaný dokument kurzu (*Tasks*) | príprava strojov v AWS, inštalácia riadiaceho uzla, zadania *Ad-hoc commands*, *Creating your first playbook*, *Storing passwords*, *Creating playbooks with roles*, *Best practices*, *Installing LAMP* (Debian, RedHat), *Database config*; ďalej zadania na ďalšie dni |
 | [docs.ansible.com ↗](https://docs.ansible.com/) | dokumentácia modulov, na ktorú sa lektor odvolával |
 
 ## Z čoho je ktorá kapitola
@@ -49,6 +52,8 @@ Pri písaní poznámok neboli k dispozícii stroje v AWS. Odskúšané je lokál
 | [10 · Docker, register a when](/devops-notes/ansible/docker/) | deň 3 — záznam 01:22–01:26 (zadanie dev), 02:43–02:53 a 04:09–04:42 (spoločné riešenie: `file`, `get_url`, `deb822_repository`, fakty, `register`, `debug`, `when`, `python3-debian`, `group`, `user`); zadanie body 5–7; rola zo snímok 04:24 a 04:39 |
 | [11 · Štruktúra projektu](/devops-notes/ansible/struktura-projektu/) | deň 3 — záznam 04:44–05:00 (best practices, dynamický inventár, *Sample setup*, refaktoring, `group_vars`, `host_vars`), 05:38–05:48 (priorita premenných); slajd *Best Practices* s odkazmi; zadanie *Best practices* |
 | [12 · LAMP](/devops-notes/ansible/lamp/) | deň 3 — záznam 05:52–05:58 (zadanie, handlery, `notify`), 06:35–06:50 (spoločné riešenie, `service`, `block`, kedy handler beží, overenie v prehliadači); slajdy *Blocks*, *Handlers*; zadanie *Installing LAMP*; rola zo snímky 06:44 |
+| [13 · Viac distribúcií](/devops-notes/ansible/viac-distribucii/) | deň 4 — záznam 00:05–00:25 (zadanie, `distribution`, `os_family`, `when`, staré `with_*`, `ansible_connection: local`), 01:44–02:22 (spoločné riešenie pre Debian: Sury, `apt deb`, `deb822_repository`, `register`, `when` s `or`/`and`/`not`, žiadne `else`, premenné z inventára, `--limit`, `php_version`), 02:22–02:25 (zadanie RHEL), 05:13–05:35 (spoločné riešenie RHEL: CRB, EPEL, Remi, `dnf`, handler `httpd`); slajdy *Conditions*, *Loops*; zadanie *Installing LAMP*; kód zo snímok 02:05, 02:19, 05:30, 06:05 |
+| [14 · Include a chyby](/devops-notes/ansible/include-a-chyby/) | deň 4 — záznam 00:18–00:19 a 02:25–02:27 (`include_tasks` podľa distribúcie), 05:35–05:48 (`set_fact`, `include_vars`, `group_vars`, statické vs. dynamické), 06:01–06:07 (rozdelenie roly), 06:07–06:28 (import vs. include, `failed_when`/`changed_when`, `rescue`/`always`, debugger); slajdy *Including tasks*, *Including playbooks*, *Import vs. Include*, *Changing return status*, *Blocks*, *Error handling*, *Debugging*, *Debug by verbosity* |
 
 ## Opravy
 
@@ -77,3 +82,10 @@ Pri písaní poznámok neboli k dispozícii stroje v AWS. Odskúšané je lokál
 - **„Python 3 nie je nainštalovaný“** — chyba `deb822_repository` hovorila o knižnici `python3-debian` (*Python 3 debian is not installed*), nie o Pythone. Python 3.14 na Ubuntu bol, čo lektor po chvíli tiež zistil. Riešenie je balík `python3-debian` (alebo `install_python_debian: yes`).
 - **Používateľ do skupiny docker** — pri module `user` sa doplnkové skupiny zadávajú cez `groups` (množné číslo) s `append: yes`. `group` nastavuje primárnu skupinu.
 - **Slajd *Blocks*** — `apt` so `state: installed`. Modul `apt` takú hodnotu nemá (`present`, `latest`, `absent`…).
+
+**Deň 4**
+
+- **`enablerepo: php:remi-8.5`** — `enablerepo` modulu `dnf` berie ID repozitárov a platí iba pre danú inštaláciu. `php:remi-8.5` je modulový prúd, ten sa zadáva cez `name: '@php:remi-8.5'` (návrh študenta so zavináčom bol správny). RHEL 10 moduly už nepoužíva.
+- **`community.general.dnf_config_manager`** — chyba „couldn't resolve module“ u lektora: modul je v kolekcii `community.general`, ktorú `ansible-core` nemá. Pomôže `ansible-galaxy collection install community.general` alebo komunitný balík `ansible`.
+- **Kľúč Sury „cez apt name“** — lektor spomenul, že `apt` vie balík z URL. Robí to parameter `deb:` (nie `name`), ktorý `.deb` z URL aj stiahne.
+- **Nasadenie v bloku Debianu** — v spoločnom riešení ostali úlohy *Deploy index.html/php* v bloku pre rodinu Debianu, takže by sa na RHEL nevykonali. Študent si to všimol a lektor ich presunul mimo blok.

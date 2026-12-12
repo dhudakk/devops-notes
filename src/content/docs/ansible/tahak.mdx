@@ -232,6 +232,71 @@ bez configu: inventár /etc/ansible/hosts
     state: started
 ```
 
+```yaml title="Viac distribúcií" wrap
+# tasks/main.yml
+- ansible.builtin.include_vars: "{{ ansible_facts.os_family }}-vars.yml"
+- ansible.builtin.include_tasks: debian_family.yml
+  when: ansible_facts.os_family == 'Debian'
+- ansible.builtin.include_tasks: redhat_family.yml
+  when: ansible_facts.os_family == 'RedHat'
+
+# podmienky (bez {{ }})
+#   when: ansible_facts.distribution in ['Ubuntu', 'Debian']
+#   when: "'ubuntu' in inventory_hostname"
+#   when:                      # zoznam = and
+#     - inventory_hostname in groups['webs']
+#     - not skip_web
+
+# Sury na Debiane
+- ansible.builtin.apt:
+    deb: https://packages.sury.org/debsuryorg-archive-keyring.deb
+- ansible.builtin.deb822_repository:
+    name: php
+    types: deb
+    uris: https://packages.sury.org/php/
+    suites: "{{ ansible_facts.distribution_release }}"
+    components: main
+    signed_by: /usr/share/keyrings/debsuryorg-archive-keyring.gpg
+
+# RHEL
+- ansible.builtin.dnf:
+    name:
+      - https://dl.fedoraproject.org/pub/epel/epel-release-latest-10.noarch.rpm
+      - https://rpms.remirepo.net/enterprise/remi-release-10.rpm
+    disable_gpg_check: yes
+- ansible.builtin.dnf:
+    name: [httpd, php, php-mysqlnd, mariadb-server]
+```
+
+```yaml title="Chyby a ladenie" wrap
+- ansible.builtin.command: ls /tmp/x
+  register: r
+  failed_when: r.rc == 0
+  changed_when: false
+
+- name: Try
+  block:
+    - ansible.builtin.command: /bin/false
+  rescue:
+    - ansible.builtin.debug: msg="caught"
+  always:
+    - ansible.builtin.debug: msg="always"
+
+- ansible.builtin.command: ls -la
+  debugger: on_failed      # always, never, on_skipped, on_unreachable
+# p task.args | p task_vars | u | r | c | q
+
+- ansible.builtin.debug:
+    var: result
+    verbosity: 2           # iba s -vv
+```
+
+```bash title="Limit" wrap
+ansible-playbook lamp_install.yml --limit debian
+ansible-playbook lamp_install.yml --limit 'all:!debian'
+ansible-galaxy collection install community.general
+```
+
 ```ini title="ansible.cfg + hosts (Vault)" wrap
 [defaults]
 inventory=hosts
@@ -293,6 +358,11 @@ Host ansible-debian
 | `group` | skupina | `name`, `state` |
 | `user` | používateľ | `name`, `groups` + `append: yes` |
 | `service` | služba | `name`, `state` (`started`, `restarted`, `stopped`, `reloaded`), `enabled` |
+| `dnf` | balíky RHEL (aj URL `.rpm`) | `name`, `state`, `disable_gpg_check`, `update_cache` |
+| `community.general.dnf_config_manager` | zapnúť repozitár (CRB) | `name`, `state: enabled` |
+| `include_tasks` / `import_tasks` | súbor úloh (dynamicky / staticky) | meno súboru |
+| `include_vars` | súbor premenných | meno súboru |
+| `set_fact` | nová premenná počas behu | `meno: hodnota` |
 
 | Výsledok | Význam |
 | --- | --- |
@@ -345,3 +415,11 @@ Priorita premenných (výber, od najnižšej): `defaults` roly < inventár < `gr
 - `deb822_repository` → `python3-debian` na hoste. `ansible_facts.architecture` je `x86_64`, APT chce `amd64`.
 - Handler beží iba po `changed`, na konci a raz. Služba „vždy beží“ → úloha `service state=started`.
 - `loop` pri `block` nefunguje.
+- `'debian'` ≠ `'Debian'` — fakty rozlišujú veľkosť písmen. `else` neexistuje.
+- Riadiaci uzol → `ansible_connection: local`.
+- Ubuntu nesmie dostať repozitár Sury pre Debian → `distribution == 'Debian'`, nie `os_family`.
+- `enablerepo` v `dnf` = ID repozitárov iba pre túto inštaláciu, modulový prúd = `name: '@php:remi-8.5'`.
+- `community.general.*` nie je v `ansible-core` → `ansible-galaxy collection install community.general`.
+- Spoločné úlohy (nasadenie) nedávaj do bloku jednej rodiny.
+- `import_tasks` chýbajúceho súboru padne aj s `when: false`.
+- `debugger:` na úroveň úlohy, nie pod modul.

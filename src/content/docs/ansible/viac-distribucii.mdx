@@ -1,0 +1,395 @@
+---
+title: Jedna rola pre viac distribúcií
+description: Rola lamp pre Ubuntu, Debian a RHEL — fakty distribution a os_family, podmienky when (and, or, not, in), žiadne else, ansible_connection local pre riadiaci uzol, PHP 8.5 na Debiane z repozitára Sury, verzia PHP v defaults, RHEL s EPEL, Remi a dnf, --limit a vylúčenie hostov.
+kind: chapter
+day: 4
+sidebar:
+  order: 13
+  label: 13 · Viac distribúcií
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Distribúciu zistíš z faktov: **`ansible_facts.distribution`** (`Ubuntu`, `Debian`, `RedHat`, `CentOS`…) a **`ansible_facts.os_family`** (`Debian` pre Ubuntu aj Debian, `RedHat` pre RHEL, CentOS, Rocky…). Reťazce rozlišujú **veľké a malé písmená**.
+- **`when:`** je výraz ako v Pythone, **bez `{{ }}`**: `==`, `!=`, `and`, `or`, `not`, `in`. Zoznam podmienok pod `when` = všetky musia platiť. Platí pre úlohu aj celý **blok**. **`else` neexistuje** — druhú vetvu napíšeš ako opačnú podmienku.
+- Riadiaci uzol spravuje sám seba cez **`ansible_connection: local`** — bez SSH, pod používateľom, ktorý playbook spustil.
+- Debian 13 nemá PHP 8.5 → repozitár **Sury** (kľúč ako `.deb` cez `apt deb:`, repozitár cez `deb822_repository`, `register` a podmienená obnova cache). RHEL → **EPEL + Remi** cez `dnf`, balíky `httpd`, `php-mysqlnd`, `mariadb-server`.
+- Spustenie iba na časti hostov: **`--limit debian`**, vylúčenie: **`--limit 'all:!debian'`**. Výnimka, nie bežný spôsob — playbook má fungovať bez prepínačov.
+</KeyPoints>
+
+## Zadanie
+
+Rola `lamp` z [kapitoly 12](/devops-notes/ansible/lamp/) má fungovať aj na **Debiane** a **RHEL** — rovnaké balíky (pod inými menami), rovnaké nasadenie `index.html` a `index.php`, PHP **8.5**. Podpora Ubuntu ostáva — playbook beží naraz na všetkých hostoch.
+
+Prvý nápad — samostatná rola alebo playbook pre každý systém — je možný. Na kurze sme ale robili **jednu rolu**, ktorá sa prispôsobí podľa toho, na akom hoste práve beží.
+
+## Fakty o distribúcii
+
+```bash
+ansible ubuntu -m setup -a "filter=ansible_distribution*"
+ansible ubuntu -m setup -a "filter=ansible_os_family"
+```
+
+| Host | `distribution` | `os_family` | `distribution_major_version` | `distribution_release` |
+| --- | --- | --- | --- | --- |
+| Ubuntu 26.04 | `Ubuntu` | `Debian` | `26` | `resolute` |
+| Debian 13 | `Debian` | `Debian` | `13` | `trixie` |
+| RHEL 10 | `RedHat` | `RedHat` | `10` | (kódové meno, pre `dnf` netreba) |
+| CentOS Stream 10 | `CentOS` | `RedHat` | `10` | (pre `dnf` netreba) |
+
+**`os_family`** zoskupuje príbuzné distribúcie. Úloha s `apt`, ktorá platí pre celú rodinu Debianu, dostane `when: ansible_facts.os_family == 'Debian'` a pôjde na Ubuntu aj Debiane. Pozor na veľké písmená: `'debian'` sa nezhoduje.
+
+## Podmienky `when`
+
+```yaml
+- name: Sudo block
+  become: yes
+  tags:
+    - lamp
+  when: ansible_facts.os_family == 'Debian'
+  block:
+    - name: Install LAMP
+      ansible.builtin.apt:
+        name:
+          - apache2
+          - php8.5
+          - php8.5-mysql
+          - mariadb-server
+          - mariadb-client
+        state: present
+        update_cache: yes
+        cache_valid_time: 3600
+      notify:
+        - start apache2
+        - start mariadb
+```
+
+Na RHEL sa celý blok preskočí (`skipping`).
+
+- `when` je **Jinja2 výraz bez `{{ }}` a bez úvodzoviek okolo premennej**. Lektorova pomôcka: bez zátvoriek pracuješ priamo s hodnotou premennej (číslo ostane číslom). `{{ }}` z nej vždy urobí text, ako v šablóne.
+- Starší zápis `ansible_os_family` funguje, ale hlási *DEPRECATION WARNING* — píš `ansible_facts.os_family` ([kapitola 6](/devops-notes/ansible/premenne-a-cykly/#fakty-v-playbooku)).
+
+Skladanie podmienok — ako v Pythone:
+
+```yaml
+when: ansible_facts.distribution == 'Ubuntu' or ansible_facts.distribution == 'Debian'
+when: ansible_facts.os_family == 'Debian' and not web_server_disabled
+when: ansible_facts.distribution in ['Ubuntu', 'Debian']
+when: "'ubuntu' in inventory_hostname"         # podreťazec v mene hosta
+when: inventory_hostname in groups['webs']     # host je v skupine webs
+when:                                          # zoznam = všetky musia platiť (and)
+  - ansible_facts.os_family == 'Debian'
+  - web_server is defined and web_server == 1
+```
+
+Výraz, ktorý začína úvodzovkou (`'ubuntu' in …`), musí byť celý v úvodzovkách, inak ho YAML neprečíta.
+
+**`else` v Ansibli nie je.** Druhú vetvu napíšeš ako úlohu (alebo blok) s opačnou podmienkou: `when: ansible_facts.os_family == 'RedHat'` a vedľa `when: ansible_facts.os_family == 'Debian'`, alebo `when: not (…)`.
+
+V podmienke môžeš použiť akúkoľvek premennú — fakty, premenné z inventára aj z playbooku. Všetky sú „na jednej kope“ a platí [priorita](/devops-notes/ansible/struktura-projektu/#priorita-premenných). Napríklad `web_server=1` pri hoste v inventári a `when: web_server == 1` v úlohe.
+
+### Staré cykly `with_*`
+
+V starších playbookoch uvidíš `with_items`, `with_list`, `with_nested`, `with_dict`… Dnes sa píše vždy **`loop`** (s filtrami, napr. `loop: "{{ items | flatten(levels=1) }}"` namiesto `with_items`). Prevodník je v dokumentácii — [Migrating from with_X to loop ↗](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_loops.html#migrating-from-with-x-to-loop).
+
+## Debian — riadiaci uzol spravuje sám seba
+
+Debian je riadiaci uzol, playbook beží priamo na ňom. Cez SSH sa sám na seba pripájať netreba:
+
+```yaml title="host_vars/debian.yml"
+ansible_connection: local
+```
+
+S `local` sa úlohy vykonajú priamo na tomto stroji pod používateľom, ktorý spustil `ansible-playbook` (na AWS `admin`). `become: yes` použije jeho `sudo`. Nič iné (`ansible_host`, `ansible_user`, kľúč) netreba.
+
+```ini title="hosts"
+debian
+ubuntu
+redhat
+```
+
+```yaml title="lamp_install.yml"
+- name: Install LAMP
+  hosts:
+    - ubuntu
+    - debian
+    - redhat
+  vars_files:
+    - vars/secrets.yml
+  roles:
+    - lamp
+```
+
+(Tú istú rolu by si mohol spustiť aj z Ubuntu — Ansible musí byť iba tam, odkiaľ playbook spúšťaš.)
+
+## PHP 8.5 na Debiane — repozitár Sury
+
+Debian 13 má PHP 8.4. PHP 8.5 je v repozitári **Sury** (Ondřej Surý — ten istý autor ako PPA pre Ubuntu z [kapitoly 7](/devops-notes/ansible/sablony/#php-z-cudzieho-repozitára)). Návod v shelli:
+
+```bash
+sudo apt-get install -y lsb-release ca-certificates curl
+sudo curl -sSLo /tmp/debsuryorg-archive-keyring.deb https://packages.sury.org/debsuryorg-archive-keyring.deb
+sudo dpkg -i /tmp/debsuryorg-archive-keyring.deb
+sudo sh -c 'echo "deb [signed-by=/usr/share/keyrings/debsuryorg-archive-keyring.gpg] https://packages.sury.org/php/ $(lsb_release -sc) main" > /etc/apt/sources.list.d/php.list'
+sudo apt-get update
+sudo apt-get install php8.5 php8.5-cli php8.5-fpm
+```
+
+V Ansibli — samostatný blok iba pre **distribúciu** Debian (Ubuntu repozitár Sury pre Debian nechce):
+
+```yaml title="roles/lamp/tasks/debian_family.yml (časť)"
+- name: Install debian php prerequisites
+  become: yes
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - lsb-release
+    state: present
+    update_cache: yes
+    cache_valid_time: 3600
+
+- name: Debian php preparation block
+  become: yes
+  when: ansible_facts.distribution == 'Debian'
+  block:
+    - name: Download sury keyring package
+      ansible.builtin.get_url:
+        url: https://packages.sury.org/debsuryorg-archive-keyring.deb
+        dest: /tmp/debsuryorg-archive-keyring.deb
+
+    - name: Install sury keyring
+      ansible.builtin.apt:
+        deb: /tmp/debsuryorg-archive-keyring.deb
+
+    - name: Add php repo
+      ansible.builtin.deb822_repository:
+        name: php
+        types: deb
+        uris: https://packages.sury.org/php/
+        suites: "{{ ansible_facts.distribution_release }}"
+        components: main
+        signed_by: /usr/share/keyrings/debsuryorg-archive-keyring.gpg
+      register: php_repo_out
+
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: yes
+      when: php_repo_out.changed
+```
+
+Čo sa z návodu stalo čím:
+
+| Shell | Ansible |
+| --- | --- |
+| `curl … -o /tmp/…deb` | `get_url` |
+| `dpkg -i …deb` | `apt` s parametrom **`deb:`** — cesta k `.deb` na hoste. Ak obsahuje `://`, `apt` ho sám stiahne (`get_url` by potom nebol treba) |
+| `echo "deb [signed-by=…] … $(lsb_release -sc) main" > …php.list` | `deb822_repository`. `$(lsb_release -sc)` = fakt `distribution_release`. `name: php` určí meno súboru v `/etc/apt/sources.list.d/` |
+| `apt-get update` | `apt update_cache` iba pri `changed` repozitára ([kapitola 10](/devops-notes/ansible/docker/#podmienka-when)) |
+
+- Komponent je **`main`** (pri Dockeri `stable`) — je to ako meno vetvy v Gite, každý repozitár má svoje.
+- `architectures` netreba, APT predvolene použije architektúru stroja (pri Dockeri ju vyžadoval návod).
+- Kľúč (`.gpg` v `/usr/share/keyrings/`) nainštaluje balík `debsuryorg-archive-keyring`, preto ho `signed_by` nájde.
+- Prerekvizity nevadia ani na Ubuntu (sú tam). Kľúč a repozitár Debianu by na Ubuntu mohli rozbiť APT — preto blok s `distribution == 'Debian'`.
+
+### Verzia PHP ako premenná
+
+Používateľ roly si má vedieť zvoliť verziu PHP → `defaults`:
+
+```yaml title="roles/lamp/defaults/main.yml"
+php_version: "8.5"
+```
+
+```yaml
+    - name: Install LAMP
+      ansible.builtin.apt:
+        name:
+          - apache2
+          - "php{{ php_version }}"
+          - "php{{ php_version }}-mysql"
+          - "php{{ php_version }}-cli"
+          - "php{{ php_version }}-fpm"
+          - mariadb-server
+          - mariadb-client
+```
+
+Do premennej ide iba **verzia**, nie celé meno balíka — používateľ nemôže omylom nainštalovať niečo úplne iné. Prísnejšia varianta: v rolu natvrdo `php8.` a v `defaults` iba `php_minor_version: "5"`.
+
+## RHEL — EPEL, Remi a dnf
+
+Na RHEL nie je `apt`, ale **`dnf`**, a balíky sa volajú inak: **`httpd`** (nie `apache2`), **`php-mysqlnd`** (nie `php-mysql`), MariaDB `mariadb` a `mariadb-server`. PHP 8.5 je v repozitári **Remi**, ktorý potrebuje **EPEL** a na RHEL aj **CodeReady Builder (CRB)**.
+
+```yaml title="roles/lamp/tasks/redhat_family.yml"
+- name: RedHat block
+  become: yes
+  block:
+    - name: "Ensure codeready-builder-for-rhel-{{ ansible_facts.distribution_major_version }} is enabled"
+      community.general.dnf_config_manager:
+        name: "codeready-builder-for-rhel-{{ ansible_facts.distribution_major_version }}-{{ ansible_facts.architecture }}-rpms"
+        state: enabled
+
+    - name: Add repos
+      ansible.builtin.dnf:
+        name:
+          - https://dl.fedoraproject.org/pub/epel/epel-release-latest-10.noarch.rpm
+          - https://rpms.remirepo.net/enterprise/remi-release-10.rpm
+        state: present
+        disable_gpg_check: yes
+
+    - name: Install LAMP
+      ansible.builtin.dnf:
+        name:
+          - httpd
+          - php
+          - php-fpm
+          - php-cli
+          - php-common
+          - php-mysqlnd
+          - mariadb
+          - mariadb-server
+        state: present
+        update_cache: yes
+      notify:
+        - start httpd
+        - start mariadb
+```
+
+- **`dnf`** prijme v `name` aj URL `.rpm` súboru — tak sa nainštalujú balíky `epel-release` a `remi-release`, ktoré repozitáre pridajú.
+- **`disable_gpg_check: yes`** — tieto dva balíky sa inak neoveria (kľúče repozitárov ešte nie sú v systéme). Pri inštalácii zo samotných repozitárov už netreba.
+- **CRB** sa zapína cez `dnf config-manager` → modul **`community.general.dnf_config_manager`**. Meno repozitára obsahuje major verziu a architektúru (`codeready-builder-for-rhel-10-x86_64-rpms`) — obe sú vo faktoch, takže netreba nič volať cez `shell`. Na CentOS Stream je CRB často už zapnuté (študentom to tak hlásilo) a krok sa dá vynechať.
+- Modul je v kolekcii **`community.general`**, nie v `ansible-core`. Ak máš iba `ansible-core`, doinštaluj ju: `ansible-galaxy collection install community.general` (komunitný balík `ansible` ju má).
+- Prúd PHP 8.5 z Remi lektor zapínal cez `enablerepo: php:remi-8.5`. `enablerepo` ale berie **ID repozitárov** a platí iba pre tú jednu inštaláciu. Modulový prúd sa v `dnf` zadáva ako `name: '@php:remi-8.5'` (s `@`, ako navrhol študent). RHEL 10 moduly (*modularity*) už nepoužíva — riaď sa aktuálnym návodom Remi pre EL10.
+- Pri inštalácii balíkov **záleží na poradí**: repozitáre a CRB musia byť zapnuté skôr, inak `dnf` balíky nenájde. Na stroji, kde už raz prešli, to môže omylom fungovať — lektorova rada: testuj aj na čistej inštalácii.
+
+Celé riešenie pre RHEL na kurze naživo úplne nedobehlo (u lektora padalo na `community.general.dnf_config_manager`), študenti ho dokončili sami.
+
+### Handler pre `httpd`
+
+Služba Apache sa na RHEL volá `httpd`, MariaDB rovnako (`mariadb`). Najjednoduchšie je pridať handler:
+
+```yaml title="roles/lamp/handlers/main.yml"
+- name: start httpd
+  become: yes
+  ansible.builtin.service:
+    name: httpd
+    state: started
+```
+
+Krajšie riešenie — jedna premenná s menom služby podľa rodiny — je v [kapitole 14](/devops-notes/ansible/include-a-chyby/#premenné-podľa-distribúcie).
+
+## Spustenie na časti hostov
+
+```bash
+ansible-playbook lamp_install.yml                        # všetky hosty z playbooku
+ansible-playbook lamp_install.yml --limit debian          # iba debian
+ansible-playbook lamp_install.yml --limit 'debian,ubuntu' # viac hostov/skupín
+ansible-playbook lamp_install.yml --limit 'all:!debian'   # všetky okrem debian
+```
+
+`--limit` (a vylúčenie cez `!`) je na výnimočné situácie, keď vieš, čo robíš. Bežné spustenie má byť bez prepínačov — nepíš dokumentáciu typu „keď chceš toto, spusti s týmito prepínačmi“.
+
+## Otestuj sa
+
+<Question q="Aký je rozdiel medzi `ansible_facts.distribution` a `ansible_facts.os_family` na Ubuntu?">
+`distribution` je `Ubuntu`, `os_family` je `Debian` — Ubuntu patrí do rodiny Debianu. Na podmienku pre všetky systémy s `apt` stačí `os_family`.
+</Question>
+
+<Question q="Prečo sa v `when` nepíše `{{ }}`?">
+`when` je už Jinja2 výraz. `{{ }}` by premennú premenilo na text a Ansible to hlási ako chybu/varovanie. Píše sa `when: ansible_facts.os_family == 'Debian'`.
+</Question>
+
+<Question q="Ako v Ansibli napíšeš „inak“ (else)?">
+`else` neexistuje. Napíšeš ďalšiu úlohu alebo blok s opačnou podmienkou (`!=`, `not`, iná hodnota).
+</Question>
+
+<Question q="Čo znamená zoznam pod `when`?">
+Všetky podmienky musia platiť naraz (logické AND).
+</Question>
+
+<Question q="Ako Ansible spravuje riadiaci uzol (Debian), na ktorom sám beží?">
+S `ansible_connection: local` — úlohy bežia priamo, bez SSH, pod používateľom, ktorý spustil playbook.
+</Question>
+
+<Question q="Ako v Ansibli nahradíš `dpkg -i balik.deb`?">
+Modulom `apt` s parametrom `deb:` (cesta na hoste alebo URL).
+</Question>
+
+<Question q="Ako sa volajú balíky Apache a PHP–MySQL na RHEL a ktorý modul ich inštaluje?">
+`httpd` a `php-mysqlnd`, modul `dnf` (alebo `package`).
+</Question>
+
+<Question q="Ako spustíš playbook na všetkých hostoch okrem `debian`?">
+`ansible-playbook lamp_install.yml --limit 'all:!debian'`.
+</Question>
+
+## Cvičenia
+
+### 13.1 · Debian
+
+Rozšír rolu `lamp` o Debian: pridaj host `debian` s `ansible_connection: local`, repozitár Sury a podmienky tak, aby playbook prešiel na Ubuntu aj Debiane a `php --version` ukazovalo 8.5.
+
+<p class="practises">Precvičíš: `os_family` vs. `distribution`, `when` na bloku, `apt deb`, `deb822_repository`, `register`.</p>
+
+<Solution>
+
+Riešenie je v časti [PHP 8.5 na Debiane](#php-85-na-debiane--repozitár-sury) a v bloku *Sudo block* s `when: ansible_facts.os_family == 'Debian'`. Kontrola:
+
+```bash
+ansible-playbook lamp_install.yml --limit 'debian,ubuntu'
+ansible debian,ubuntu -a "php --version"
+curl http://<IP_DEBIAN>/index.php        # tabuľka phpinfo()
+ansible-playbook lamp_install.yml --limit debian   # druhý beh: Update apt cache = skipping
+```
+
+</Solution>
+
+### 13.2 · Podmienky
+
+Napíš úlohy (`debug`), ktoré vypíšu: (a) „rodina Debianu“ iba na Ubuntu a Debiane, (b) „iba Ubuntu alebo RHEL“, (c) „webový server“ iba na hostoch v skupine `webs`, (d) „iný systém“ na všetkom, čo nie je z rodiny Debianu.
+
+<p class="practises">Precvičíš: `when`, `or`, `in`, `groups`, `not`.</p>
+
+<Solution>
+
+```yaml
+- ansible.builtin.debug:
+    msg: "rodina Debianu"
+  when: ansible_facts.os_family == 'Debian'
+
+- ansible.builtin.debug:
+    msg: "iba Ubuntu alebo RHEL"
+  when: ansible_facts.distribution in ['Ubuntu', 'RedHat']
+
+- ansible.builtin.debug:
+    msg: "webový server"
+  when: inventory_hostname in groups['webs']
+
+- ansible.builtin.debug:
+    msg: "iný systém"
+  when: ansible_facts.os_family != 'Debian'
+```
+
+Skupina `webs` musí v inventári existovať, inak `groups['webs']` skončí chybou.
+
+</Solution>
+
+### 13.3 · RHEL
+
+Pridaj do roly blok pre `os_family == 'RedHat'`: CRB, EPEL a Remi, inštalácia `httpd`, PHP a MariaDB, handler `start httpd`. Over na RHEL stránku `index.php`.
+
+<p class="practises">Precvičíš: `dnf`, `community.general.dnf_config_manager`, `disable_gpg_check`, handlery.</p>
+
+<Solution>
+
+Riešenie je v časti [RHEL — EPEL, Remi a dnf](#rhel--epel-remi-a-dnf). Na riadiacom uzle s `ansible-core` najprv:
+
+```bash
+ansible-galaxy collection install community.general
+```
+
+Ak sa PHP 8.5 nenainštaluje (`dnf` vezme verziu z AppStreamu), skontroluj `php --version` a zapni prúd/repozitár Remi podľa aktuálneho návodu pre tvoju verziu RHEL.
+
+</Solution>

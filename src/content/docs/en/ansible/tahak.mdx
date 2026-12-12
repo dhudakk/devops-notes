@@ -232,6 +232,71 @@ no config: inventory /etc/ansible/hosts
     state: started
 ```
 
+```yaml title="Several distributions" wrap
+# tasks/main.yml
+- ansible.builtin.include_vars: "{{ ansible_facts.os_family }}-vars.yml"
+- ansible.builtin.include_tasks: debian_family.yml
+  when: ansible_facts.os_family == 'Debian'
+- ansible.builtin.include_tasks: redhat_family.yml
+  when: ansible_facts.os_family == 'RedHat'
+
+# conditions (no {{ }})
+#   when: ansible_facts.distribution in ['Ubuntu', 'Debian']
+#   when: "'ubuntu' in inventory_hostname"
+#   when:                      # a list = and
+#     - inventory_hostname in groups['webs']
+#     - not skip_web
+
+# Sury on Debian
+- ansible.builtin.apt:
+    deb: https://packages.sury.org/debsuryorg-archive-keyring.deb
+- ansible.builtin.deb822_repository:
+    name: php
+    types: deb
+    uris: https://packages.sury.org/php/
+    suites: "{{ ansible_facts.distribution_release }}"
+    components: main
+    signed_by: /usr/share/keyrings/debsuryorg-archive-keyring.gpg
+
+# RHEL
+- ansible.builtin.dnf:
+    name:
+      - https://dl.fedoraproject.org/pub/epel/epel-release-latest-10.noarch.rpm
+      - https://rpms.remirepo.net/enterprise/remi-release-10.rpm
+    disable_gpg_check: yes
+- ansible.builtin.dnf:
+    name: [httpd, php, php-mysqlnd, mariadb-server]
+```
+
+```yaml title="Errors and debugging" wrap
+- ansible.builtin.command: ls /tmp/x
+  register: r
+  failed_when: r.rc == 0
+  changed_when: false
+
+- name: Try
+  block:
+    - ansible.builtin.command: /bin/false
+  rescue:
+    - ansible.builtin.debug: msg="caught"
+  always:
+    - ansible.builtin.debug: msg="always"
+
+- ansible.builtin.command: ls -la
+  debugger: on_failed      # always, never, on_skipped, on_unreachable
+# p task.args | p task_vars | u | r | c | q
+
+- ansible.builtin.debug:
+    var: result
+    verbosity: 2           # only with -vv
+```
+
+```bash title="Limit" wrap
+ansible-playbook lamp_install.yml --limit debian
+ansible-playbook lamp_install.yml --limit 'all:!debian'
+ansible-galaxy collection install community.general
+```
+
 ```ini title="ansible.cfg + hosts (Vault)" wrap
 [defaults]
 inventory=hosts
@@ -293,6 +358,11 @@ Host ansible-debian
 | `group` | group | `name`, `state` |
 | `user` | user | `name`, `groups` + `append: yes` |
 | `service` | service | `name`, `state` (`started`, `restarted`, `stopped`, `reloaded`), `enabled` |
+| `dnf` | RHEL packages (also `.rpm` URLs) | `name`, `state`, `disable_gpg_check`, `update_cache` |
+| `community.general.dnf_config_manager` | enable a repository (CRB) | `name`, `state: enabled` |
+| `include_tasks` / `import_tasks` | a task file (dynamic / static) | file name |
+| `include_vars` | a variables file | file name |
+| `set_fact` | a new variable at run time | `name: value` |
 
 | Result | Meaning |
 | --- | --- |
@@ -345,3 +415,11 @@ Variable precedence (a selection, lowest first): role `defaults` < inventory < `
 - `deb822_repository` → `python3-debian` on the host. `ansible_facts.architecture` is `x86_64`, APT wants `amd64`.
 - A handler runs only after `changed`, at the end, and once. A service that "always runs" → a `service state=started` task.
 - `loop` doesn't work on a `block`.
+- `'debian'` ≠ `'Debian'` — facts are case-sensitive. There's no `else`.
+- The control node → `ansible_connection: local`.
+- Ubuntu must not get Sury's Debian repository → `distribution == 'Debian'`, not `os_family`.
+- `enablerepo` in `dnf` = repository IDs for this install only; a module stream = `name: '@php:remi-8.5'`.
+- `community.general.*` isn't in `ansible-core` → `ansible-galaxy collection install community.general`.
+- Don't put shared tasks (deployment) in one family's block.
+- `import_tasks` of a missing file fails even with `when: false`.
+- `debugger:` goes at the task level, not under the module.
