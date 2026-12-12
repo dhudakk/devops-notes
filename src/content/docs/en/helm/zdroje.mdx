@@ -1,0 +1,50 @@
+---
+title: Sources
+description: Which chapter of the Helm course came from which material, what was tested, what the notes deliberately leave out, and corrections to the lecture.
+kind: sources
+sidebar:
+  order: 99
+---
+
+The **Helm 101** course (two days) is taught by Mirek. The notes come from a transcript of the recording (Soniox), screenshots, and the course's shared document with the lab assignments. They're organized by topic, corrected, and extended with questions and exercises. Text that was only on the slides is marked "from the slides".
+
+:::note[What the notes deliberately leave out]
+The shared document contains the lab machines' password, their IP addresses with participants' names, and links to the video-call rooms — none of that is in the notes; the machine's address is `<IP>`. Participants' names and faces from the video call, the terminal prompt with the lecturer's machine IP, and the machine table from the document on the recording aren't in the screenshots; screenshots are cropped to the slide content only. The passwords in the WordPress lab (`secret`, `jano`/`kolobezka`) are practice values from the assignment.
+:::
+
+:::caution[What was and wasn't run]
+No Kubernetes cluster was available while writing the notes. Tested locally with Helm 4.3.3 (the course used 4.3.1): `helm repo add/list/update/remove`, `helm search hub/repo` including `--versions`, `helm pull`, `tar tvf`, `helm show`, the chart versions from the upgrade scenario (22.0.7 → 1.29.1, 22.0.10/22.0.11 → 1.29.2, 22.2.3 → 1.29.3), the precedence of `--set` and `-f`, and the solutions to both labs with `helm template`; the install output with `helm install --dry-run=client`. Installing into a cluster, `upgrade`, `rollback`, `uninstall`, `kubectl`, and k9s weren't run — their output is transcribed from the recording. Chart counts and latest versions are from the time of the course; they were higher when checked in December 2026.
+:::
+
+## Materials
+
+| Material | Contents |
+| --- | --- |
+| day 1 recording (6 h; material 00:13–02:48, then labs) | audio transcript (Soniox), screenshots |
+| [Helm 101: Day 1 (PDF) ↗](http://mirek.s.cnl.sk/download/helm.101-day.1.pdf) | the *Helm (Distilled)* slides — the server didn't respond while the notes were written, so the slides are transcribed from the recording |
+| the course's shared document (*Helm 101* tab) | the krakazyabra repository, the assignment and solution of *Lab #1: Nginx Mods*, the assignment of *Lab #2: WordPress* |
+| [helm.sh ↗](https://helm.sh/), [Artifact Hub ↗](https://artifacthub.io/) | sites the lecturer showed |
+| [bitnami/nginx ↗](https://artifacthub.io/packages/helm/bitnami/nginx), [bitnami/wordpress ↗](https://artifacthub.io/packages/helm/bitnami/wordpress) | charts from the demos and labs |
+
+## Which chapter came from what
+
+| Chapter | Source |
+| --- | --- |
+| [01 · What Is Helm](/devops-notes/en/helm/co-je-helm/) | day 1 — recording 00:22–00:58 (recap, package managers, architecture, Tiller, concepts, workflow, `helm version`); slides *What is Helm?*, *Where is Helm in K8s Architecture?*, *Helm 3/2/4 Architecture*, *Helm Concepts*, the workflow picture |
+| [02 · Repositories](/devops-notes/en/helm/repozitare/) | day 1 — recording 00:59–01:27 (`search hub`, Artifact Hub, choosing a chart, chart vs. app version, Bitnami, `helm repo`, `search repo`); shared document (krakazyabra) |
+| [03 · Anatomy of a Chart](/devops-notes/en/helm/anatomia-chartu/) | day 1 — recording 01:27–01:38 (`helm pull`, `tar`, `mc`, README, values, Chart.yaml, templates), 02:13–02:19 (`helm show`); chart contents checked against `nginx-25.2.13.tgz` |
+| [04 · Installing and Releases](/devops-notes/en/helm/instalacia/) | day 1 — recording 01:58–02:10 (`install`, NOTES, `status`, `list`, `kubectl get all`, NodePort, `get manifest`, `uninstall`) |
+| [05 · Upgrade and Rollback](/devops-notes/en/helm/upgrade-a-rollback/) | day 1 — recording 02:19–02:34 (`--version`, the name error, `upgrade`, revisions, `history`, `rollback`), 02:42 (k9s `:helm`) |
+| [06 · Custom Values](/devops-notes/en/helm/hodnoty/) | day 1 — recording 02:34–02:48 (`show values`, `--set`, `-f`, precedence, deployment manager, templates as f-strings), 03:59–04:17 (Lab #1), 04:21–05:57 (Lab #2 and the MariaDB problem); the environments slide; assignments and the Lab #1 solution from the shared document |
+| [Mirek's wisdoms](/devops-notes/en/helm/mudrosti/postrehy/) | day 1 transcript |
+
+Screenshots from the slides are marked "from the slides" with the time in the recording.
+
+## Corrections
+
+**Day 1**
+
+- **Helm and `kubectl apply`** — the lecturer (deliberately simplifying, "to exaggerate") said Helm runs `kubectl apply` over the manifests behind the scenes. Helm neither needs nor calls `kubectl`; it sends the manifests straight to the Kubernetes API (over HTTPS).
+- **Bitnami and Broadcom** — it was said that "Bitnami first bought VMware". The other way round: VMware bought Bitnami (2019), and in 2023 Broadcom bought VMware.
+- **121 vs. 144 Bitnami charts** — the lecturer couldn't explain the difference between the count on Artifact Hub and the output of `helm search repo`. The repository also holds deprecated (`DEPRECATED`) charts, which the hub doesn't show.
+- **An older chart and the broken MariaDB image** — going back to an older WordPress chart didn't help because Bitnami charts use images tagged `latest`. The image can be changed with `mariadb.image.tag`.

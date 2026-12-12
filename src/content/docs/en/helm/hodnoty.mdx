@@ -1,0 +1,296 @@
+---
+title: Custom Values
+description: Overriding a chart's default values with --set and a values.yaml file, the order of precedence, Helm as a deployment manager with values files for dev, staging, and production, and the labs Nginx on other ports and WordPress from Bitnami.
+kind: chapter
+day: 1
+sidebar:
+  order: 6
+  label: 06 · Custom Values
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- Default values: `helm show values bitnami/nginx > default.yaml`. You change them on `install` and `upgrade`.
+- **`--set replicaCount=2`** — one value on the command line. Nested keys with dots: `--set service.ports.http=8000`.
+- **`-f values.yaml`** (`--values`) — a file with only what you change. The only sane way with dozens of settings.
+- **Precedence:** the chart's defaults < the `-f` file < `--set`. The most specific wins.
+- **Deployment manager:** one chart, different namespaces (`-n`), and different values files for dev, staging, and production.
+</KeyPoints>
+
+## Default values
+
+So far we've installed only with the defaults from the chart's `values.yaml`. Take a look:
+
+```bash
+helm show values bitnami/nginx > default.yaml
+code default.yaml          # or vim, mc…
+```
+
+The file is huge, but we know some values from the Kubernetes course. The easiest to see is the **number of replicas** — right at the top level:
+
+```yaml
+## @param replicaCount Number of NGINX replicas to deploy
+##
+replicaCount: 1
+```
+
+As many replicas as you set here, that many pods start.
+
+## --set
+
+Both `install` and `upgrade` have the `--set key=value` option:
+
+```bash
+helm upgrade nginx bitnami/nginx --set replicaCount=2
+```
+
+What happens?
+
+- there will be **two** pods,
+- the revision goes up by one (a change to the release),
+- and watch out: **there's no `--version`**, so the upgrade goes to the **latest** chart version. In the course the release jumped from 22.2.3 (Nginx 1.29.3) to 25.2.13 (1.31.8).
+
+Nested keys are written with dots. For the YAML
+
+```yaml
+service:
+  ports:
+    http: 80
+```
+
+it's `--set service.ports.http=8000`. Several values: several `--set` flags, or commas `--set a=1,b=2`.
+
+## A values file
+
+There are hundreds of settings. Writing them all with `--set` would be madness. Better to make your own **`values.yaml`** — with only the values you change:
+
+```yaml title="values.yaml"
+replicaCount: 4
+```
+
+```bash
+helm upgrade nginx bitnami/nginx --values values.yaml     # or -f values.yaml
+```
+
+Result: four pods. Put the file in Git and you know what the app runs with.
+
+## Precedence
+
+`--set` and `-f` can be combined:
+
+```bash
+helm upgrade nginx bitnami/nginx -f values.yaml --set replicaCount=3
+```
+
+How many replicas — 1 (default), 4 (the file), or 3 (`--set`)?
+
+**Three.** Values are layered from the most general to the most specific:
+
+1. the defaults in the chart's `values.yaml`,
+2. `-f` files (with several files, a later one overrides an earlier one),
+3. `--set` — a specific value on the command line wins.
+
+When checked with `helm template`, `--set` won regardless of whether it came before or after `-f` in the command.
+
+:::caution[Upgrade and values from the last revision]
+Outside the course, per `helm upgrade --help`: if you give **no** values on upgrade, Helm reuses those from the last revision. If you give **some**, it starts from the chart's defaults and forgets your older `--set`s. To keep them, add `--reuse-values` (or `--reset-then-reuse-values`). `helm get values nginx` shows which values the release currently uses.
+:::
+
+## Templates and values
+
+How does a value get into a manifest? A template in `templates/` has an expression instead of a number, and Helm replaces it at install time:
+
+```yaml
+spec:
+  replicas: {{ .Values.replicaCount }}
+```
+
+It's like an f-string in Python:
+
+```python
+f'{name} {surname} is {age} years old'
+```
+
+The string is a template, and the curly braces mark where a variable's value goes. In Go templates the braces are **doubled**, and you can use conditions and filters in them too. More on day 2 with our own chart.
+
+So Helm builds a **wrapper around Kubernetes objects**. The manifests we wrote and debugged by hand in the Kubernetes course are already done in the chart. You only change the values.
+
+## Helm as a deployment manager
+
+At the start we said Helm is also a *deployment manager*. This is what it looks like:
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/helm/values-per-environment.webp" alt="Diagram: a Helm Chart nginx-chart with Chart.yaml, charts, templates (configmap.yaml, deployment.yaml, service.yaml), and values.yaml. Arrows lead into the chart from three files: dev-values.yaml (Dev Environment), stage-values.yaml (Staging Environment), and prod-values.yaml (Prod Environment)." width="930" height="744" loading="lazy" />
+  <figcaption>One chart, three environments, three values files. From the slides, recording 02:47:53.</figcaption>
+</figure>
+
+Helm has a **`--namespace`** (`-n`) option — the namespace to install the release into. Together with different values files:
+
+```bash
+helm install web bitnami/nginx -n development --create-namespace -f dev-values.yaml
+helm install web bitnami/nginx -n staging     --create-namespace -f stage-values.yaml
+helm install web bitnami/nginx -n production  --create-namespace -f prod-values.yaml
+```
+
+The manifests (deployment, service, ConfigMaps) are the same in the chart. Only what's in the values differs: number of replicas, ports, resources, addresses… *"Anything that can be changed is in the values."* `--create-namespace` creates the namespace if it doesn't exist yet.
+
+The course only mentioned `-n`; the commands above are illustrative.
+
+## Test yourself
+
+<Question q="How do you find out which values a chart offers?">
+`helm show values bitnami/nginx` (or into a file `> default.yaml`), the `values.yaml` in a downloaded chart, or *Default values* on Artifact Hub.
+</Question>
+
+<Question q="The chart has `replicaCount: 1`, your `values.yaml` has `replicaCount: 4`, and the command includes `--set replicaCount=3`. How many pods?">
+Three. Precedence: defaults < the `-f` file < `--set`.
+</Question>
+
+<Question q="How do you set the nested key `service.ports.http` with `--set`?">
+With dots: `--set service.ports.http=8000`.
+</Question>
+
+<Question q="You run `helm upgrade nginx bitnami/nginx --set replicaCount=2` on a release with chart 22.2.3. What changes?">
+The replicas go to 2, the revision goes up by one — and the chart is upgraded to the latest version, because `--version` is missing.
+</Question>
+
+<Question q="Why is Helm called a deployment manager?">
+You install the same chart into different environments (namespaces with `-n`) with different values files — dev, staging, production. The manifests are the same; the values differ.
+</Question>
+
+<Question q='What is `{{ .Values.replicaCount }}` in a template?'>
+A Go template expression. At install time it's replaced by `replicaCount` from the merged values (defaults + `-f` + `--set`).
+</Question>
+
+## Exercises
+
+### 6.1 · Lab #1: Nginx Mods
+
+The course assignment (translated):
+
+> Install the nginx package from the bitnami repository with these properties:
+>
+> - set the HTTP port to 8000
+> - set the HTTPS port to 8443
+> - run it in 2 replicas
+>
+> Verify your solution.
+
+<p class="practises">Practises: `helm show values`, `--set`, `-f`, `kubectl get`.</p>
+
+<Solution variant="hint">
+Search the default values for `port`. Ports are in two places: `containerPorts` (where Nginx listens inside the container) and `service.ports` (which ports the service exposes).
+</Solution>
+
+<Solution>
+
+The lecturer's solution:
+
+```bash
+helm install nginx bitnami/nginx \
+  --set replicaCount=2 \
+  --set containerPorts.http=8000 \
+  --set containerPorts.https=8443 \
+  --set service.ports.http=8000 \
+  --set service.ports.https=8443
+```
+
+The same with a file:
+
+```yaml title="nginx-mods.yaml"
+replicaCount: 2
+containerPorts:
+  http: 8000
+  https: 8443
+service:
+  ports:
+    http: 8000
+    https: 8443
+```
+
+```bash
+helm install nginx bitnami/nginx -f nginx-mods.yaml
+```
+
+Verification:
+
+```bash
+kubectl get pods                    # 2 nginx-… pods
+kubectl get svc nginx               # PORT(S): 8000:3xxxx/TCP,8443:3xxxx/TCP
+helm get values nginx               # the values you supplied
+helm get manifest nginx | grep -E 'replicas:|containerPort:|port:'
+```
+
+In the course, changing only `service.ports` was also accepted — the service is then on 8000/8443 and forwards to the container's named port `http`/`https`, which stayed at 8080/8443. The assignment can be read either way; the lecturer's solution changes both.
+
+</Solution>
+
+### 6.2 · Lab #2: WordPress
+
+The course assignment (translated):
+
+> Install the *Wordpress* package from *Bitnami*. Make sure that:
+>
+> - the database root password is `secret` (optional)
+> - you can log in to WordPress as user `jano` with password `kolobezka`
+> - both WordPress and the database are persistent
+>   - the WordPress volume is 100MB
+>   - the database volume is 200MB
+> - the package is installed into the `wordpress` namespace
+> - an Ingress with a host rule makes the application available at `www.wordpress-training.sk`
+>
+> Find out everything the package installed.
+
+An Ingress with a host rule needs an entry in your local `hosts` file (Windows: `C:\Windows\System32\drivers\etc\hosts`, Linux/macOS: `/etc/hosts`). If you can't edit it, make a rule without a host so WordPress is available directly at the machine's address. With a correctly set up StorageClass (K3s has one), you don't need to create PVs or PVCs — they appear automatically.
+
+<p class="practises">Practises: a values file, dependency values (MariaDB), `-n`, `--create-namespace`, Ingress, persistence.</p>
+
+<Solution variant="hint">
+WordPress is a chart with **several applications**: MariaDB is its dependency. Its values go under the `mariadb:` key (`mariadb.auth…`, `mariadb.primary.persistence…`). Search `helm show values bitnami/wordpress` for `wordpressUsername`, `persistence`, `ingress`, and `mariadb`.
+</Solution>
+
+<Solution>
+
+```yaml title="wordpress-values.yaml"
+wordpressUsername: jano
+wordpressPassword: kolobezka
+
+persistence:            # WordPress volume
+  size: 100Mi
+
+ingress:
+  enabled: true
+  hostname: www.wordpress-training.sk
+
+mariadb:                # values of the MariaDB dependency
+  auth:
+    rootPassword: secret
+  primary:
+    persistence:
+      size: 200Mi
+```
+
+```bash
+helm install wp bitnami/wordpress -n wordpress --create-namespace -f wordpress-values.yaml
+```
+
+Add the line `<IP> www.wordpress-training.sk` to `hosts` on your computer and open `http://www.wordpress-training.sk/wp-admin` (jano / kolobezka).
+
+What was installed:
+
+```bash
+helm list -n wordpress
+kubectl get all -n wordpress          # the WordPress deployment, the MariaDB StatefulSet, services
+kubectl get pvc,ingress,secrets -n wordpress
+```
+
+The rendered chart (checked with `helm template` and chart 34.2.6) contains a Deployment (WordPress), a StatefulSet (MariaDB), three services, an Ingress, a PVC for WordPress (100Mi; the MariaDB PVC comes from the StatefulSet with 200Mi), two Secrets with passwords, a ConfigMap, ServiceAccounts, NetworkPolicies, and PodDisruptionBudgets. `--create-namespace` is required because the `wordpress` namespace doesn't exist yet.
+
+:::caution[The lab didn't work in the course]
+In the course MariaDB didn't start for anyone. The database image the chart pulled at the time hung while initializing the database, and the *liveness* probe eventually killed the pod. Going back to an older chart didn't help, because the MariaDB image stayed the same — Bitnami charts pull images with the *rolling* tag `latest` (`registry-1.docker.io/bitnami/mariadb:latest`), so every chart version gets the same, newest image. The fix would be to change the database image through the values, e.g. `--set mariadb.image.tag=<a working version>` (checked with `helm template`, not tried in the course) — more on dependency values on day 2. The lecturer's lesson: if you get stuck, speak up. Everyone struggled with the same problem for an hour and nobody said anything.
+:::
+
+</Solution>

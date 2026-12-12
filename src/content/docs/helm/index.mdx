@@ -1,0 +1,27 @@
+---
+title: Helm
+description: Dvojdňový kurz Helm 101 (lektor Mirek). Helm ako balíčkovací systém a správca nasadení pre Kubernetes — charty, releasy, repozitáre a Artifact Hub, inštalácia, upgrade a rollback, vlastné hodnoty a labáky s Nginxom a WordPressom.
+kind: overview
+sidebar:
+  order: 0
+  label: Prehľad kurzu
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+import ChapterList from '../../../components/ChapterList.astro';
+
+## Kapitoly
+
+<ChapterList course="helm" />
+
+## Na opakovanie a mimo osnovy
+
+<CardGrid>
+  <LinkCard title="Ťahák" description="Všetky príkazy Helmu z kurzu, štruktúra chartu, priorita hodnôt a pasce na jednej stránke." href="/devops-notes/helm/tahak/" />
+  <LinkCard title="Mirekove múdrosti" description="Postrehy a rady lektora, ktoré nie sú priamo látkou kurzu." href="/devops-notes/helm/mudrosti/postrehy/" />
+  <LinkCard title="Zdroje" description="Slajdy, zadania labákov, z čoho vznikla ktorá kapitola a opravy oproti prednáške." href="/devops-notes/helm/zdroje/" />
+</CardGrid>
+
+## Priebeh kurzu
+
+1. **Deň 1** — od Dockera cez Kubernetes k Helmu. Balíčkovací systém a správca nasadení, Helm v architektúre klastra, Helm 2 s Tillerom vs. Helm 3/4. Pojmy chart, release, config, repozitár a hub. Artifact Hub a výber chartu, Bitnami, `helm repo`, `helm search`. Anatómia chartu (`helm pull`, `Chart.yaml`, `values.yaml`, šablóny, `helm show`). Inštalácia, `status`, `list`, `get manifest`, `uninstall`. Upgrade, revízie, `history` a `rollback`, Helm v k9s. Vlastné hodnoty cez `--set` a `-f`, priorita, values pre rôzne prostredia. Labáky: Nginx s inými portami a WordPress od Bitnami.

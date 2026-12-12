@@ -1,0 +1,261 @@
+---
+title: Anatomy of a Chart
+description: Downloading a chart with helm pull, what's inside the .tgz archive — Chart.yaml, values.yaml, README.md, templates with Go templates, and NOTES.txt — and how to inspect a chart without downloading it using helm show.
+kind: chapter
+day: 1
+sidebar:
+  order: 3
+  label: 03 · Anatomy of a Chart
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- `helm pull bitnami/nginx` downloads the chart as the archive **`nginx-25.2.13.tgz`** (61 kB — **no binary**, just text).
+- **`Chart.yaml`** — metadata: `name`, `version` (chart), `appVersion` (application), description, links. Without it, it's just an archive.
+- **`values.yaml`** — default values you can change. **`README.md`** — documentation (the one on Artifact Hub).
+- **`templates/`** — manifest templates in **Go templates**: `{{ .Values.replicaCount }}`. `NOTES.txt` (text shown after install) is a template too. **`charts/`** — dependencies.
+- `helm show chart | readme | values | crds | all bitnami/nginx` — the same without downloading.
+</KeyPoints>
+
+## helm pull
+
+You can just download a chart without installing it:
+
+```bash
+helm pull bitnami/nginx
+ls -lh
+# -rw-r--r-- 1 ubuntu ubuntu 61K Nov  4 10:11 nginx-25.2.13.tgz
+```
+
+The latest chart (25.2.13) was downloaded. Pick a specific version with `--version`; unpack it right away with `--untar`.
+
+**61 kB** confirms what we said: a chart is a package of text files. The Nginx binary isn't in it (that alone would be a megabyte) — it's in the Docker image the manifests refer to. `.tgz` is a tar archive compressed with gzip, the Linux "zip".
+
+The contents without unpacking:
+
+```bash
+tar tvf nginx-25.2.13.tgz
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `t` | list the contents |
+| `v` | verbose (permissions, size, date) |
+| `f` | from a file |
+| `x` | extract: `tar xvf nginx-25.2.13.tgz` |
+
+The lecturer browsed the archive in **Midnight Commander** (`mc`), which can enter a `.tgz` like a folder.
+
+## What's inside
+
+```text
+nginx/
+├── Chart.yaml            ← chart metadata
+├── values.yaml           ← default values
+├── README.md             ← documentation
+├── .helmignore           ← what not to package (like .gitignore)
+├── charts/               ← dependencies (other charts)
+│   └── common/
+└── templates/            ← manifest templates
+    ├── NOTES.txt
+    ├── _helpers.tpl
+    ├── deployment.yaml
+    ├── svc.yaml
+    ├── hpa.yaml
+    ├── ingress.yaml
+    ├── serviceaccount.yaml
+    ├── networkpolicy.yaml
+    ├── pdb.yaml
+    └── …
+```
+
+### README.md
+
+Over 100 kB of documentation in **Markdown**. It's exactly the text Artifact Hub shows in the main part of the chart's page (*TL;DR*, *Why use Bitnami Secure Images?*, parameter tables…). Markdown is plain text, so it's readable in Git even unrendered.
+
+### values.yaml
+
+Every **configuration value** you can set, with its default. It's plain YAML (key: value, and a value can be another mapping), and the `#` lines are documentation — Bitnami has more of them than settings:
+
+```yaml
+## @param replicaCount Number of NGINX replicas to deploy
+##
+replicaCount: 1
+
+## @param containerPorts.http Sets http port inside NGINX container
+## @param containerPorts.https Sets https port inside NGINX container
+##
+containerPorts:
+  http: 8080
+  https: 8443
+```
+
+How to change these values is in [Custom Values](/devops-notes/en/helm/hodnoty/).
+
+### Chart.yaml
+
+**The most important file.** Metadata about the package — without it the `.tgz` is just an archive:
+
+```yaml
+annotations:
+  images: |                         # images the chart runs
+    - name: nginx
+      version: 1.31.8
+      image: registry-1.docker.io/bitnami/nginx:latest
+    …
+  licenses: Apache-2.0
+apiVersion: v2                      # chart format (Helm 3+)
+appVersion: 1.31.8                  # app version
+dependencies:                       # dependencies → the charts/ folder
+- name: common
+  repository: oci://registry-1.docker.io/bitnamicharts
+  version: 2.41.0
+description: "NGINX Open Source is a web server that can be also used as a reverse proxy, …"
+home: https://bitnami.com
+icon: https://…/nginx-stack-220x234.png
+keywords:
+- nginx
+- http
+- web
+- www
+- reverse proxy
+maintainers:
+- name: "Broadcom, Inc. All Rights Reserved."
+  url: https://github.com/bitnami/charts
+name: nginx
+sources:
+- https://github.com/bitnami/charts/tree/main/bitnami/nginx
+version: 25.2.13                    # chart version
+```
+
+Artifact Hub takes its data from here (versions, the *Homepage* and *Source* links, the icon, keywords), and so does `helm search`. On day 2 we'll have our own `Chart.yaml` generated.
+
+### templates/
+
+**Templates** of the Kubernetes objects the installation creates. The names tell you what's inside: `deployment.yaml`, `svc.yaml` (service), `hpa.yaml`, `ingress.yaml`…
+
+The contents look less familiar. The templates are written in **Go templates**: anything outside curly braces goes to the output as is. Between `{{` and `}}` is an expression that's replaced by a value and can be piped `|` into filters:
+
+```yaml
+apiVersion: {{ include "common.capabilities.deployment.apiVersion" . }}
+kind: Deployment
+metadata:
+  name: {{ include "common.names.fullname" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+```
+
+- `include "…"` inserts a named template (defined in `_helpers.tpl` and in the `common` dependency),
+- `| quote` wraps the result in quotes,
+- `| nindent 4` indents it by 4 spaces on a new line.
+
+It's similar to a Python f-string, just with **doubled** braces. Go templates are a language of their own — the course covers only the basics, enough to understand our own chart on day 2.
+
+### NOTES.txt
+
+The text Helm prints after installation. It's a template too:
+
+```text
+CHART NAME: {{ .Chart.Name }}
+CHART VERSION: {{ .Chart.Version }}
+APP VERSION: {{ .Chart.AppVersion }}
+```
+
+### charts/
+
+A folder for **dependencies** — other charts this one needs. For Nginx it's only Bitnami's helper chart `common`. For WordPress the dependencies include MariaDB and Memcached.
+
+## helm show
+
+You can inspect a chart without downloading and unpacking it:
+
+| Command | Output |
+| --- | --- |
+| `helm show chart bitnami/nginx` | `Chart.yaml` — the chart definition |
+| `helm show readme bitnami/nginx` | `README.md` — the documentation |
+| `helm show values bitnami/nginx` | `values.yaml` — the default values |
+| `helm show crds bitnami/nginx` | CRDs the chart adds |
+| `helm show all bitnami/nginx` | everything at once |
+
+A **CRD** (*Custom Resource Definition*) is how Kubernetes is extended with new object types. `helm show crds` shows what extensions a chart brings. Nginx has none, so the command prints nothing.
+
+`helm show values` is the most useful — save the output to a file and edit it:
+
+```bash
+helm show values bitnami/nginx > default.yaml
+```
+
+## Test yourself
+
+<Question q="Why is the Nginx chart only 61 kB?">
+It contains only text files — manifest templates, values, metadata, documentation. Nginx itself is in the Docker image the templates refer to.
+</Question>
+
+<Question q="Which file turns a .tgz archive into a chart, and what's in it?">
+`Chart.yaml` — the name, `version` (the chart's version), `appVersion` (the application's version), description, links, keywords, maintainers, and dependencies.
+</Question>
+
+<Question q="Where in a chart do you find what can be configured?">
+In `values.yaml` (defaults with documentation) — or `helm show values`. Bitnami also explains the values in tables in `README.md`.
+</Question>
+
+<Question q='What does `{{ .Chart.Version }}` in NOTES.txt mean?'>
+It's a Go template expression. At install time it's replaced by the chart version from `Chart.yaml`. `NOTES.txt` is the template of the text Helm prints after installation.
+</Question>
+
+<Question q="What does `helm show crds bitnami/nginx` print, and why?">
+Nothing. The command prints Custom Resource Definitions — Kubernetes extensions the chart adds. Nginx adds none.
+</Question>
+
+<Question q="How do you see what's in a .tgz archive without unpacking it?">
+`tar tvf nginx-25.2.13.tgz` (`t` = list, `v` = verbose, `f` = from a file). Or press Enter on the archive in Midnight Commander.
+</Question>
+
+## Exercises
+
+### 3.1 · Take a chart apart
+
+Download `bitnami/nginx` version 22.0.7 and unpack it. Find the application version and the default number of replicas in it. Check both with `helm show`.
+
+<p class="practises">Practises: `helm pull --version`, `tar`, `Chart.yaml`, `values.yaml`, `helm show`.</p>
+
+<Solution>
+
+```bash
+helm pull bitnami/nginx --version 22.0.7
+tar xvf nginx-22.0.7.tgz           # or straight away: helm pull … --untar
+grep appVersion nginx/Chart.yaml
+# appVersion: 1.29.1
+grep '^replicaCount' nginx/values.yaml
+# replicaCount: 1
+
+helm show chart bitnami/nginx --version 22.0.7 | grep appVersion
+helm show values bitnami/nginx --version 22.0.7 | grep '^replicaCount'
+```
+
+</Solution>
+
+### 3.2 · Which objects?
+
+From the `templates/` folder, guess which Kubernetes objects the Nginx chart creates. Then list them without a cluster using `helm template` (not used on day 1 — it just renders the templates to the output).
+
+<p class="practises">Practises: `templates/`, `helm template`.</p>
+
+<Solution>
+
+```bash
+ls nginx/templates/
+helm template nginx bitnami/nginx --version 25.2.13 | grep '^kind:' | sort | uniq -c
+#   1 kind: Deployment
+#   1 kind: NetworkPolicy
+#   1 kind: PodDisruptionBudget
+#   1 kind: Secret
+#   1 kind: Service
+#   1 kind: ServiceAccount
+```
+
+There are more templates than objects: `hpa.yaml`, `ingress.yaml`, and others render only when you enable them in the values (e.g. `ingress.enabled: true`). A template can contain a condition `{{ if … }}`.
+
+</Solution>

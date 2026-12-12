@@ -1,0 +1,261 @@
+---
+title: Inštalácia a releasy
+description: helm install, výpis a poznámky po inštalácii, helm status a list, čo vzniklo v klastri (kubectl get all, NodePort, LoadBalancer v stave pending), helm get manifest a odinštalovanie cez helm uninstall.
+kind: chapter
+day: 1
+sidebar:
+  order: 4
+  label: 04 · Inštalácia a releasy
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- `helm install www bitnami/nginx` — **meno releasu**, potom **repozitár/chart**. Bez `--version` sa inštaluje najnovšia verzia (ako `latest` v Dockeri).
+- Po inštalácii Helm vypíše stav a **NOTES** (zo šablóny `NOTES.txt`). Znova ich ukáže `helm status www`.
+- `helm list` — nainštalované releasy: meno, menný priestor, **revízia**, čas, stav, chart, verzia aplikácie.
+- Výsledok over v Kubernetese: `kubectl get all` (pod, service, deployment, ReplicaSet). Použité manifesty ukáže `helm get manifest www`.
+- Odinštaluj **`helm uninstall www`**, nie `kubectl delete` — inak Helmu ostane záznam o releasi.
+</KeyPoints>
+
+## helm install
+
+```bash
+helm install www bitnami/nginx
+```
+
+| Časť | Význam |
+| --- | --- |
+| `www` | meno **releasu** — pod týmto menom chart v klastri nainštaluješ (v dokumentácii `my-nginx`) |
+| `bitnami/nginx` | z repozitára `bitnami` chart `nginx` |
+| `--version 25.2.13` | voliteľne konkrétna verzia chartu; bez nej najnovšia |
+
+Ak repozitár s takým menom nemáš pridaný, inštalácia zlyhá:
+
+```bash
+helm install www mirek/nginx
+# Error: INSTALLATION FAILED: repo mirek not found
+```
+
+Helm pri inštalácii použije adresu, ktorú si mu dal pri `helm repo add` (pozri `helm repo list`).
+
+### Čo Helm vypíše
+
+```text
+NAME: www
+LAST DEPLOYED: Wed Nov  4 10:42:24 2026
+NAMESPACE: default
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+NOTES:
+CHART NAME: nginx
+CHART VERSION: 25.2.13
+APP VERSION: 1.31.8
+
+⚠ WARNING: Since August 28th, 2025, only a limited subset of images/charts are available for free.
+    Subscribe to Bitnami Secure Images to receive continued support and security updates.
+    More info at https://bitnami.com and https://github.com/bitnami/containers/issues/83267
+
+** Please be patient while the chart is being deployed **
+NGINX can be accessed through the following DNS name from within your cluster:
+
+    www-nginx.default.svc.cluster.local (port 80)
+
+To access NGINX from outside the cluster, follow the steps below:
+…
+```
+
+Hore je súhrn: meno releasu, **menný priestor**, stav, **revízia**. Pod `NOTES:` sú poinštalačné poznámky — obsah šablóny `templates/NOTES.txt` z chartu, doplnený o meno a verzie chartu. Bitnami tam upozorňuje na zmenu licencie a radí, ako sa ku aplikácii dostať.
+
+Na konci sú ešte varovania, napr. že chart nemá nastavené `resources` (odporúča `resourcesPreset`) alebo že používa *rolling* tagy obrazov (`latest`).
+
+### helm status
+
+Ak si poznámky nestihol prečítať, vypíš ich znova:
+
+```bash
+helm status www
+```
+
+### helm list
+
+```bash
+helm list
+# NAME  NAMESPACE  REVISION  UPDATED                                  STATUS    CHART          APP VERSION
+# www   default    1         2026-11-04 10:42:24.12377416 +0100 CET   deployed  nginx-25.2.13  1.31.8
+```
+
+| Stĺpec | Význam |
+| --- | --- |
+| `NAME` | meno releasu |
+| `NAMESPACE` | menný priestor, kde je nainštalovaný |
+| `REVISION` | číslo revízie — zvýši sa pri každej zmene ([kapitola 5](/devops-notes/helm/upgrade-a-rollback/)) |
+| `UPDATED` | kedy sa release naposledy menil (teraz čas inštalácie) |
+| `STATUS` | stav (`deployed`, `failed`…) |
+| `CHART` | meno a verzia chartu |
+| `APP VERSION` | verzia aplikácie |
+
+`helm list` ukazuje iba aktuálny menný priestor. Všetky ukáže `helm list -A`.
+
+## Čo vzniklo v klastri
+
+Helm je balíčkovací systém pre Kubernetes — overovať sa teda treba v Kubernetese. Nie „localhost:80“, ale:
+
+```bash
+kubectl get all
+# NAME                            READY   STATUS    RESTARTS   AGE
+# pod/www-nginx-76d9c658bb-qkdhm  1/1     Running   0          4m36s
+#
+# NAME                 TYPE           CLUSTER-IP     EXTERNAL-IP   PORT(S)                      AGE
+# service/kubernetes   ClusterIP      10.43.0.1      <none>        443/TCP                      4h
+# service/www-nginx    LoadBalancer   10.43.87.183   <pending>     80:30497/TCP,443:32381/TCP   4m36s
+#
+# NAME                        READY   UP-TO-DATE   AVAILABLE   AGE
+# deployment.apps/www-nginx   1/1     1            1           4m36s
+#
+# NAME                                   DESIRED   CURRENT   READY   AGE
+# replicaset.apps/www-nginx-76d9c658bb   1         1         1       4m36s
+```
+
+Chart vytvoril **deployment** (s ReplicaSetom a podom) a nad ním **service typu LoadBalancer**. Mená objektov sú odvodené od mena releasu (`www-nginx`).
+
+Služba ostala v stave `<pending>`: LoadBalancer chce porty 80 a 443 na uzle, a tie v K3s už obsadil Ingress Controller Traefik. Pri každej službe LoadBalancer však Kubernetes pridelí aj **NodePort** — tu `30497` pre HTTP. Takže:
+
+```text
+http://<IP>:30497    → Welcome to nginx!
+```
+
+`<IP>` je verejná adresa laboratórneho stroja (napr. `echo $HOSTIP` alebo z tabuľky na kurze).
+
+### helm get manifest
+
+Aký manifest Helm do klastra vlastne poslal? Ten, ktorý by sme inak písali ručne a dávali do `kubectl apply`:
+
+```bash
+helm get manifest www
+```
+
+```yaml
+---
+# Source: nginx/templates/pdb.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: www-nginx
+  namespace: "default"
+  labels:
+    app.kubernetes.io/instance: www
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: nginx
+# … ďalšie objekty
+```
+
+Výsledok sú vyrenderované šablóny — deployment, service, Secret (certifikát pre HTTPS), ServiceAccount, NetworkPolicy, PodDisruptionBudget. Iba špecifikácia, bez stavu z behu (ten by si videl cez `kubectl get … -o yaml`). Komentár `# Source:` hovorí, z ktorej šablóny objekt vznikol. Štítok `app.kubernetes.io/managed-by: Helm` prezrádza, kto objekt spravuje.
+
+`helm get` vie viac:
+
+| Príkaz | Čo vypíše |
+| --- | --- |
+| `helm get manifest www` | vyrenderované manifesty |
+| `helm get values www` | hodnoty, ktoré si zadal ty (`--all` = všetky vrátane predvolených) |
+| `helm get notes www` | poznámky po inštalácii |
+| `helm get hooks www` | hooky (manifesty spúšťané pred/po inštalácii) |
+| `helm get metadata www` | metaúdaje releasu |
+| `helm get all www` | všetko naraz |
+
+## helm uninstall
+
+```bash
+helm uninstall www
+# release "www" uninstalled
+
+helm list
+# NAME  NAMESPACE  REVISION  UPDATED  STATUS  CHART  APP VERSION
+
+kubectl get all
+# NAME                 TYPE        CLUSTER-IP   EXTERNAL-IP   PORT(S)   AGE
+# service/kubernetes   ClusterIP   10.43.0.1    <none>        443/TCP   4h33m
+```
+
+Všetko, čo release vytvoril, zmizlo. Ostala iba služba `kubernetes` (API server).
+
+:::caution[Nie kubectl delete]
+Objekty by sa dali zmazať aj ručne (`kubectl delete deployment …`), ale Helm by si naďalej myslel, že release `www` je nainštalovaný. Je to ako v Linuxe ručne zmazať súbory nainštalovaného balíka — balíčkovací systém má balík stále v databáze. Záznam o releasi Helm drží v klastri: v Secrete `sh.helm.release.v1.www.v1` v mennom priestore releasu (jeden Secret na revíziu).
+:::
+
+## Otestuj sa
+
+<Question q="Čo znamenajú tri slová v `helm install www bitnami/nginx`?">
+`www` je meno releasu, `bitnami` lokálne meno repozitára a `nginx` chart v ňom. Bez `--version` sa nainštaluje najnovšia verzia chartu.
+</Question>
+
+<Question q="Odkiaľ je text pod `NOTES:` po inštalácii a ako ho vypíšeš znova?">
+Zo šablóny `templates/NOTES.txt` v charte. Znova ho vypíše `helm status www` (alebo `helm get notes www`).
+</Question>
+
+<Question q="Ako overíš, že inštalácia naozaj niečo vytvorila?">
+V Kubernetese: `kubectl get all` (pod, service, deployment, ReplicaSet). `helm list` ukáže iba záznam o releasi.
+</Question>
+
+<Question q="Prečo bola služba `www-nginx` v stave `<pending>` a ako sa ku Nginxu dostaneš aj tak?">
+LoadBalancer v K3s potrebuje voľné porty 80 a 443 na uzle, ktoré už obsadil Traefik. Služba LoadBalancer má ale aj NodePort (tu 30497), takže `http://<IP>:30497`.
+</Question>
+
+<Question q="Ako zistíš, z akých manifestov release vznikol?">
+`helm get manifest www` — vyrenderované šablóny, ktoré Helm poslal do klastra.
+</Question>
+
+<Question q="Prečo neodinštalovať release cez `kubectl delete`?">
+Helm by mal stále záznam, že release je nainštalovaný (Secret `sh.helm.release.v1.…`). Treba `helm uninstall www`, ktorý zmaže objekty aj záznam.
+</Question>
+
+## Cvičenia
+
+### 4.1 · Nginx od inštalácie po odinštalovanie
+
+Nainštaluj `bitnami/nginx` pod menom `www`, otvor ho v prehliadači cez NodePort, pozri si manifest, ktorý Helm použil, a nakoniec ho odinštaluj. Po každom kroku over stav cez `helm list` aj `kubectl get all`.
+
+<p class="practises">Precvičíš: `helm install`, `status`, `list`, `get manifest`, `uninstall`, `kubectl get all`.</p>
+
+<Solution>
+
+```bash
+helm install www bitnami/nginx
+helm status www
+helm list
+kubectl get all                         # NodePort vo stĺpci PORT(S), napr. 80:30497/TCP
+curl http://localhost:30497             # alebo v prehliadači http://<IP>:30497
+helm get manifest www | grep '^kind:'
+helm uninstall www
+helm list
+kubectl get all                         # ostala iba service/kubernetes
+```
+
+</Solution>
+
+### 4.2 · Dva releasy z jedného chartu
+
+Nainštaluj ten istý chart dvakrát — ako `web1` a `web2`. Aké mená budú mať deploymenty? Čo urobí `helm install web1 bitnami/nginx` tretíkrát?
+
+<p class="practises">Precvičíš: release vs. chart, mená objektov.</p>
+
+<Solution>
+
+```bash
+helm install web1 bitnami/nginx
+helm install web2 bitnami/nginx
+kubectl get deployments
+# web1-nginx   1/1 …
+# web2-nginx   1/1 …
+helm install web1 bitnami/nginx
+# Error: INSTALLATION FAILED: release name check failed: cannot reuse a name that is still in use
+helm uninstall web1 web2
+```
+
+Z jedného chartu môže byť ľubovoľne veľa releasov, ale meno releasu musí byť v mennom priestore jedinečné — ako meno kontajnera v Dockeri alebo súbor v priečinku. Na zmenu existujúceho releasu je `helm upgrade` ([kapitola 5](/devops-notes/helm/upgrade-a-rollback/)).
+
+</Solution>

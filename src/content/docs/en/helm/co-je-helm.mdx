@@ -1,0 +1,197 @@
+---
+title: What Is Helm
+description: Helm as the package manager and deployment manager for Kubernetes, where it sits in the cluster architecture, Helm 2 with Tiller vs. Helm 3 and 4, the concepts chart, release, config, repository, and hub, and how they fit together.
+kind: chapter
+day: 1
+sidebar:
+  order: 1
+  label: 01 · What Is Helm
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- **Helm is the package manager for Kubernetes**. Like `apt`, `dnf`, or `pip`, except the packages are whole Kubernetes applications.
+- Its second role: **deployment manager**. You install the same package into development, testing, and production, each with different settings.
+- Helm is a **command-line client**. It talks to the cluster through the **Kubernetes API**, just like `kubectl` or k9s. It needs nothing of its own inside the cluster.
+- **Helm 2** needed a service called **Tiller** in the cluster. **Helm 3 and 4** don't.
+- Five concepts: **chart** (package = YAML manifests), **release** (an installed chart), **config** (values, `values.yaml`), **repository** (a place with charts), **hub** (a catalogue of repositories, e.g. Artifact Hub).
+</KeyPoints>
+
+## Where we left off
+
+Helm builds on the Docker and Kubernetes courses. The lecturer opened with a recap of how we got here:
+
+1. **Docker** — a developer (or DevOps engineer) builds an **image**, and a **container** runs from it somewhere. That's enough at home. As containers multiply, you need something to watch over them: a container crashes, an app hangs, logs need collecting, and traffic between microservices needs tracing (*distributed tracing*).
+2. **Kubernetes** — the app runs in a **pod** kept alive by a **deployment** through a ReplicaSet. When the pod dies, a new one replaces it. **Probes** check that the app really works.
+3. To reach the app from outside: a **service**, an **Ingress** (now moving to the **Gateway API**), or a LoadBalancer.
+4. Configuration that lived in environment variables in Docker went into **ConfigMaps**. Passwords, tokens, and keys went into **Secrets**.
+5. Stateful apps (databases) belong in **StatefulSets**, not deployments.
+6. Before Black Friday or Christmas the load grows. **HPA** (*Horizontal Pod Autoscaler*) adds pods based on load and removes them after the peak.
+7. A new version of the app is rolled out **without downtime** (*zero downtime*). If it has a serious bug, you need to go back to the previous one quickly (**rollback**), again without downtime.
+
+Helm is for the last two points — packaging a whole application, upgrades, and going back.
+
+## A package manager
+
+From [helm.sh ↗](https://helm.sh/): *"Helm — the package manager for Kubernetes."*
+
+A **package manager** installs, upgrades, and uninstalls packages and remembers what's installed. We met several during the course:
+
+| Where | Package manager |
+| --- | --- |
+| Python | `pip` |
+| JavaScript (Node.js) | `npm` (*Node package manager*) |
+| Debian, Ubuntu | `apt` (`.deb` packages, `dpkg` underneath) |
+| Red Hat, Fedora | `dnf`, older `yum` |
+| openSUSE | `zypper` |
+| Arch Linux | `pacman` |
+| Windows | `choco` (Chocolatey), `winget` |
+| Android | installs `.apk` packages |
+
+In Helm, a package is a **Kubernetes application**: the set of YAML manifests we wrote by hand in the Kubernetes course.
+
+### Also a deployment manager
+
+Helm's second label is **deployment manager**. It installs the same package into different environments — development, testing, staging, and production — and each gets its own configuration. Details in [Custom Values](/devops-notes/en/helm/hodnoty/#helm-as-a-deployment-manager).
+
+## Where Helm sits in the Kubernetes architecture
+
+Recall the picture from the Kubernetes course: the **master** (*control plane*), **nodes** with a kubelet below it, and on the left the user talking to the cluster through the **API** — from the command line (`kubectl`, k9s) or through GUI tools (Headlamp, Lens, OpenLens/Freelens).
+
+Helm isn't in that picture. It belongs **next to `kubectl`**: a command-line tool that sends requests to the Kubernetes API (over HTTPS).
+
+Simplified, it works like this:
+
+1. You tell Helm: *install this package*.
+2. Helm downloads the package (**chart**) — a packed archive, something like a zip, with YAML manifests.
+3. It unpacks it and builds the final YAMLs from the manifests and your settings.
+4. It sends them to the cluster. The lecturer compared it to `kubectl apply` over all manifests at once (in reality Helm doesn't call `kubectl`; it talks to the API directly).
+5. Objects appear in the cluster: a deployment, a service, a secret…
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/helm/helm3-architecture.webp" alt="Diagram: several YAML files form a Chart (a box), which goes to the Helm tool in a terminal, and Helm sends requests to the API inside a Kubernetes Cluster frame, behind which are icons of cluster objects." width="1075" height="490" loading="lazy" />
+  <figcaption>Helm 3 (and Helm 4 alike): a chart of YAML files → the Helm client → the Kubernetes API. From the slides, recording 00:44:21.</figcaption>
+</figure>
+
+### Helm 2 and Tiller
+
+History only: **Helm 2** needed a separate service, **Tiller**, running in the cluster. The client talked to Tiller (over gRPC), and only Tiller talked to the API server — an extra intrusion into the infrastructure. Since **Helm 3** that layer is part of the client, and Helm calls the cluster API directly. Helm 2 has been dead for several years.
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/helm/helm2-architecture.webp" alt="Diagram: Helm Client manages a repository of Helm Charts and talks over gRPC to the Tiller service inside a Kubernetes cluster. Tiller manages resources through the API server." width="1075" height="550" loading="lazy" />
+  <figcaption>Helm 2: client → Tiller in the cluster → API server. From the slides, recording 00:45:23.</figcaption>
+</figure>
+
+The course used **Helm 4.3.1**:
+
+```bash
+helm version
+# version.BuildInfo{Version:"v4.3.1", ...}
+```
+
+Helm is a single binary written in **Go** (like most container tools). It **isn't installed** with Kubernetes — neither `kubectl` nor `helm` has to be on the cluster's server; it depends on the distribution. You download it as a separate program.
+
+## Concepts
+
+### Chart
+
+**A chart is a package.** A collection of YAML files — manifests of all the Kubernetes objects the application needs. Think of it as **a zip of manifests**.
+
+A chart can describe one application (Nginx) or a set of several (WordPress = WordPress with a web server and PHP + a MariaDB database).
+
+### Release
+
+**A release is a chart installed in the cluster.** Charts sit in a repository. When you install one, a release appears under the name you give it. You can install the same chart several times under different names — each installation is a separate release.
+
+### Config
+
+**Configuration** — values that adapt a chart to a particular environment (number of replicas, ports, passwords…). You can give them on the command line or, most conveniently, in a **`values.yaml`** file. A development single-node cluster gets a different file than production.
+
+### Repository
+
+A **repository** is a place with published charts — a web server with a folder available over HTTP, or GitHub. We'll build our own on day 2.
+
+### Hub
+
+A **hub** is a central catalogue that knows about many repositories: *"helps to find charts hosted in many distributed repositories hosted by numerous people and organizations"* (from the slides).
+
+Repository vs. hub: a repository can be publicly available, but until somebody knows about it, nobody uses it. You **register it in the hub yourself** (the hub doesn't crawl the whole internet). From then on the hub scans it regularly and shows the latest versions of your charts. The best-known hub is [Artifact Hub ↗](https://artifacthub.io/) — for Helm it's what Docker Hub is for images.
+
+:::tip[The Linux analogy]
+Fedora has official repositories. Steam isn't in them; it's in a community one. You add its address to the `dnf` configuration, and from then on `dnf update` downloads its catalogue too — and always knows about the latest version. VS Code and Vivaldi are distributed the same way. Helm works with repositories the same way.
+:::
+
+## The whole flow
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/helm/helm-workflow.webp" alt="Hand-drawn diagram: a Helm Dev 1. creates a Chart and 2. uploads it to a repository. A Developer 3. uses Helm, which 4. downloads the chart from the repository and 5. installs it into Kubernetes." width="1075" height="650" loading="lazy" />
+  <figcaption>Two roles: the chart author and the one who installs it. From the slides, recording 00:57:51.</figcaption>
+</figure>
+
+1. A **Helm developer** describes an application with Kubernetes manifests and **creates a chart**.
+2. They **upload the chart to a repository**. If the whole world should find it, they register the repository in a **hub**.
+3. A **developer / administrator / DevOps engineer** tells Helm to install the chart.
+4. Helm **downloads** the chart from the repository…
+5. …and **installs** it into Kubernetes. A **release** is created.
+
+## Test yourself
+
+<Question q="Why is Helm called a package manager, and why also a deployment manager?">
+Package manager: it installs, upgrades, and uninstalls packages (charts) and remembers what's installed — like `apt` or `pip`, just for Kubernetes applications. Deployment manager: it installs the same chart into different environments (dev, staging, prod), each with its own values.
+</Question>
+
+<Question q="Where is Helm in the Kubernetes architecture?">
+On the user's side, next to `kubectl` and k9s. It's a command-line client that talks to the cluster through the Kubernetes API. It doesn't run in the cluster.
+</Question>
+
+<Question q="What was Tiller?">
+A service Helm 2 needed running in the cluster. The client talked to Tiller (gRPC), and Tiller to the API server. Helm 3 removed Tiller and calls the API directly.
+</Question>
+
+<Question q="What's the difference between a chart and a release?">
+A chart is a package (manifests + metadata) sitting in a repository. A release is one installation of a chart in the cluster, with its own name. One chart can have many releases.
+</Question>
+
+<Question q="What's the difference between a repository and a hub?">
+A repository is where charts are uploaded (a web server, GitHub). A hub is a searchable catalogue that knows about many repositories. A repository's author registers it in the hub.
+</Question>
+
+<Question q="Is Helm part of a Kubernetes installation?">
+No. It's a separate binary (in Go) that you download. Even `kubectl` doesn't have to be on the cluster's server — it depends on the distribution.
+</Question>
+
+## Exercises
+
+### 1.1 · Check Helm on the machine
+
+Log in to the lab machine (Kubernetes profile, K3s) and find Helm's version and whether it sees the cluster.
+
+<p class="practises">Practises: `helm version`, `kubectl`.</p>
+
+<Solution>
+
+```bash
+helm version              # client version, e.g. v4.3.1
+kubectl get nodes         # the cluster is running
+helm list                 # an empty list of releases for now
+```
+
+`helm list` already asks the cluster — if `kubectl` couldn't reach the cluster (no `~/.kube/config`), neither could Helm. Both use the same configuration.
+
+</Solution>
+
+### 1.2 · Concepts in your own words
+
+For the command `helm install www bitnami/nginx`, match the concepts: chart, release, repository. Where would the hub be?
+
+<Solution>
+
+- `bitnami` — the **repository** (the local name you gave it in `helm repo add`),
+- `nginx` — the **chart** in that repository,
+- `www` — the name of the **release** the installation creates,
+- the **hub** (Artifact Hub) isn't in the command — you used it to find the repository.
+
+</Solution>

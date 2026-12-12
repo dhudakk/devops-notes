@@ -74,6 +74,16 @@ export const courses: Course[] = [
     },
   },
   {
+    id: 'helm',
+    abbr: 'Hm',
+    status: 'active',
+    label: { sk: 'Helm', en: 'Helm' },
+    summary: {
+      sk: 'Balíčkovací systém pre Kubernetes: charty, releasy, repozitáre a Artifact Hub, inštalácia, upgrade a rollback a vlastné hodnoty cez --set a values.yaml.',
+      en: 'The package manager for Kubernetes: charts, releases, repositories and Artifact Hub, install, upgrade and rollback, and custom values with --set and values.yaml.',
+    },
+  },
+  {
     id: 'gitlab-cicd',
     abbr: 'CI',
     status: 'active',

@@ -1,0 +1,197 @@
+---
+title: Čo je Helm
+description: Helm ako balíčkovací systém a správca nasadení pre Kubernetes, kde je v architektúre klastra, Helm 2 s Tillerom vs. Helm 3 a 4, pojmy chart, release, config, repozitár a hub a ako to celé spolu súvisí.
+kind: chapter
+day: 1
+sidebar:
+  order: 1
+  label: 01 · Čo je Helm
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **Helm je balíčkovací systém (*package manager*) pre Kubernetes**. Je to ako `apt`, `dnf` či `pip`, akurát balíky sú celé aplikácie pre Kubernetes.
+- Druhá rola: **správca nasadení (*deployment manager*)**. Ten istý balík nainštaluješ do vývojového, testovacieho aj produkčného prostredia, každé s inými nastaveniami.
+- Helm je **klient z príkazového riadku**. S klastrom sa rozpráva cez **Kubernetes API**, rovnako ako `kubectl` alebo k9s. V klastri nič vlastné nepotrebuje.
+- **Helm 2** potreboval v klastri službu **Tiller**. **Helm 3 a 4** ju nemajú.
+- Päť pojmov: **chart** (balík = YAML manifesty), **release** (nainštalovaný chart), **config** (hodnoty, `values.yaml`), **repozitár** (miesto s chartmi), **hub** (katalóg repozitárov, napr. Artifact Hub).
+</KeyPoints>
+
+## Kde sme skončili
+
+Helm nadväzuje na kurzy Docker a Kubernetes. Lektor na úvod zopakoval, ako sme sa k nemu dostali:
+
+1. **Docker** — developer (alebo DevOpsák) vyrobí **obraz**, z neho sa niekde spustí **kontajner**. Doma to stačí. Keď kontajnerov pribúda, treba niečo, čo na ne dohliada: kontajner spadne, aplikácia vytuhne, treba zbierať logy a sledovať komunikáciu medzi mikroslužbami (*distributed tracing*).
+2. **Kubernetes** — aplikácia beží v **pode**, ktorý drží **deployment** cez ReplicaSet. Keď pod spadne, nahradí ho nový. **Sondy** (*probes*) kontrolujú, či aplikácia naozaj funguje.
+3. Aby bola aplikácia dostupná zvonku: **service**, **Ingress** (dnes sa prechádza na **Gateway API**), prípadne LoadBalancer.
+4. Konfigurácia, ktorá bola v Dockeri v premenných prostredia, išla do **ConfigMáp**. Heslá, tokeny a kľúče do **Secretov**.
+5. Aplikácie so stavom (databázy) patria do **StatefulSetov**, nie do deploymentov.
+6. Pred Black Friday alebo Vianocami rastie záťaž. **HPA** (*Horizontal Pod Autoscaler*) pridáva pody podľa vyťaženia a po špičke ich zase uberie.
+7. Nová verzia aplikácie sa nasadí **bez výpadku** (*zero downtime*). Keď je v nej závažná chyba, treba sa rýchlo vrátiť na predchádzajúcu (**rollback**), opäť bez výpadku.
+
+Na posledné dva body — balenie celej aplikácie, aktualizácie a návrat späť — je Helm.
+
+## Balíčkovací systém
+
+Zo stránky [helm.sh ↗](https://helm.sh/): *„Helm — the package manager for Kubernetes.“*
+
+**Balíčkovací systém** (správca balíčkov) inštaluje, aktualizuje a odinštalúva balíky a pamätá si, čo je nainštalované. Na kurze sme ich stretli viac:
+
+| Kde | Správca balíčkov |
+| --- | --- |
+| Python | `pip` |
+| JavaScript (Node.js) | `npm` (*Node package manager*) |
+| Debian, Ubuntu | `apt` (balíky `.deb`, pod ním `dpkg`) |
+| Red Hat, Fedora | `dnf`, staršie `yum` |
+| openSUSE | `zypper` |
+| Arch Linux | `pacman` |
+| Windows | `choco` (Chocolatey), `winget` |
+| Android | inštaluje balíky `.apk` |
+
+V Helme je balík **Kubernetes aplikácia**: sada YAML manifestov, ktoré sme v kurze Kubernetes písali ručne.
+
+### Aj správca nasadení
+
+Druhý prívlastok Helmu je **deployment manager**. Ten istý balík vie nainštalovať do rôznych prostredí — vývojového, testovacieho, stagingu aj produkcie — a každé dostane vlastnú konfiguráciu. Podrobne v kapitole [Vlastné hodnoty](/devops-notes/helm/hodnoty/#helm-ako-správca-nasadení).
+
+## Kde je Helm v architektúre Kubernetes
+
+Pripomeň si obrázok z kurzu Kubernetes: **master** (*control plane*), pod ním **uzly** s kubeletom a vľavo používateľ, ktorý s klastrom komunikuje cez **API** — z príkazového riadku (`kubectl`, k9s) alebo cez grafické nástroje (Headlamp, Lens, OpenLens/Freelens).
+
+Helm na tom obrázku nie je nakreslený. Patrí **vedľa `kubectl`**: je to nástroj z príkazového riadku, ktorý posiela požiadavky na Kubernetes API (cez HTTPS).
+
+Zjednodušene to funguje takto:
+
+1. Povieš Helmu: *nainštaluj tento balík*.
+2. Helm balík (**chart**) stiahne — je to zbalený archív, niečo ako zip, s YAML manifestmi.
+3. Rozbalí ho, z manifestov a tvojich nastavení poskladá výsledné YAML-y.
+4. Pošle ich do klastra. Lektor to prirovnal ku `kubectl apply` nad všetkými manifestmi naraz (Helm v skutočnosti `kubectl` nevolá, rozpráva sa s API priamo).
+5. V klastri vzniknú objekty: deployment, service, secret…
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/helm/helm3-architecture.webp" alt="Diagram: niekoľko súborov YAML tvorí Chart (krabica), ten ide do nástroja Helm v termináli a Helm posiela požiadavky na API v rámčeku Kubernetes Cluster, za ktorým sú ikony objektov klastra." width="1075" height="490" loading="lazy" />
+  <figcaption>Helm 3 (a rovnako Helm 4): chart z YAML súborov → klient Helm → Kubernetes API. Zo slajdov, záznam 00:44:21.</figcaption>
+</figure>
+
+### Helm 2 a Tiller
+
+Iba historicky: **Helm 2** potreboval v klastri bežať samostatnú službu **Tiller**. Klient sa rozprával s Tillerom (cez gRPC) a až Tiller s API serverom. Bol to zásah navyše do infraštruktúry. Od **Helm 3** je táto vrstva súčasťou klienta a Helm volá API klastra priamo. Helm 2 je dnes už niekoľko rokov mŕtvy.
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/helm/helm2-architecture.webp" alt="Diagram: Helm Client spravuje repozitár s Helm Charts a cez gRPC komunikuje so službou Tiller vo vnútri Kubernetes klastra. Tiller spravuje zdroje cez API server." width="1075" height="550" loading="lazy" />
+  <figcaption>Helm 2: klient → Tiller v klastri → API server. Zo slajdov, záznam 00:45:23.</figcaption>
+</figure>
+
+Na kurze sme mali **Helm 4.3.1**:
+
+```bash
+helm version
+# version.BuildInfo{Version:"v4.3.1", ...}
+```
+
+Helm je jedna binárka napísaná v **Go** (ako väčšina nástrojov okolo kontajnerov). S Kubernetesom sa **neinštaluje** — `kubectl` ani `helm` nemusia byť na serveri s klastrom, záleží od distribúcie. Stiahneš si ho ako samostatný program.
+
+## Pojmy
+
+### Chart
+
+**Chart je balík.** Kolekcia YAML súborov — manifestov všetkých Kubernetes objektov, ktoré aplikácia potrebuje. Najjednoduchšie si ho predstav ako **zip s manifestmi**.
+
+Chart môže opisovať jednu aplikáciu (Nginx) aj zostavu viacerých (WordPress = WordPress s webovým serverom a PHP + databáza MariaDB).
+
+### Release
+
+**Release (vydanie) je chart nainštalovaný v klastri.** Charty ležia v repozitári. Keď jeden z nich nainštaluješ, vznikne release s menom, ktoré mu dáš. Ten istý chart môžeš nainštalovať viackrát pod rôznymi menami — každá inštalácia je samostatný release.
+
+### Config
+
+**Konfigurácia** — hodnoty, ktorými chart prispôsobíš konkrétnemu prostrediu (počet replík, porty, heslá…). Dajú sa zadať na príkazovom riadku alebo, čo je najpohodlnejšie, v súbore **`values.yaml`**. Pre vývojový single-node klaster bude súbor vyzerať inak ako pre produkciu.
+
+### Repozitár
+
+**Repozitár** je miesto s vypublikovanými chartmi — webový server, kde je priečinok dostupný cez HTTP, prípadne GitHub. Vlastný repozitár si urobíme na 2. deň.
+
+### Hub
+
+**Hub** je centrálny katalóg, ktorý vie o mnohých repozitároch: *„helps to find charts hosted in many distributed repositories hosted by numerous people and organizations“* (zo slajdov).
+
+Rozdiel medzi repozitárom a hubom: repozitár môže byť verejne dostupný, ale kým o ňom nikto nevie, nikto ho nepoužije. Do hubu ho **zaregistruješ sám** (hub neprehľadáva celý internet). Odvtedy ho hub pravidelne prechádza a ukazuje najnovšie verzie tvojich chartov. Najznámejší hub je [Artifact Hub ↗](https://artifacthub.io/) — pre Helm je tým, čím Docker Hub pre obrazy.
+
+:::tip[Podobnosť s Linuxom]
+Fedora má oficiálne repozitáre. Steam v nich nie je, je v komunitnom. Pridáš si jeho adresu do konfigurácie `dnf` a odvtedy `dnf update` sťahuje katalóg aj z neho — a vždy vie o najnovšej verzii. Rovnako sa distribuuje VS Code či Vivaldi. Helm s repozitármi funguje rovnako.
+:::
+
+## Celý postup
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/helm/helm-workflow.webp" alt="Kreslený diagram: Helm Dev 1. vytvorí Chart a 2. ho nahrá do repozitára. Developer 3. používa Helm, ten 4. stiahne chart z repozitára a 5. ho nainštaluje do Kubernetesu." width="1075" height="650" loading="lazy" />
+  <figcaption>Dve roly: autor chartu a ten, kto ho inštaluje. Zo slajdov, záznam 00:57:51.</figcaption>
+</figure>
+
+1. **Helm developer** opíše aplikáciu Kubernetes manifestmi a **vytvorí chart**.
+2. Chart **nahrá do repozitára**. Ak chce, aby ho našiel celý svet, zaregistruje repozitár v **hube**.
+3. **Developer / administrátor / DevOpsák** povie Helmu, aby chart nainštaloval.
+4. Helm chart **stiahne** z repozitára…
+5. …a **nainštaluje** ho do Kubernetesu. Vznikne **release**.
+
+## Otestuj sa
+
+<Question q="Prečo sa Helmu hovorí package manager a prečo aj deployment manager?">
+Package manager: inštaluje, aktualizuje a odinštalúva balíky (charty) a pamätá si, čo je nainštalované — ako `apt` alebo `pip`, len pre Kubernetes aplikácie. Deployment manager: ten istý chart nainštaluje do rôznych prostredí (dev, staging, prod), každé s vlastnými hodnotami.
+</Question>
+
+<Question q="Kde v architektúre Kubernetes je Helm?">
+Na strane používateľa, vedľa `kubectl` a k9s. Je to klient z príkazového riadku, ktorý komunikuje s klastrom cez Kubernetes API. Nebeží v klastri.
+</Question>
+
+<Question q="Čo bol Tiller?">
+Služba, ktorú Helm 2 potreboval mať spustenú v klastri. Klient sa rozprával s Tillerom (gRPC) a ten s API serverom. Helm 3 Tiller zrušil a volá API priamo.
+</Question>
+
+<Question q="Aký je rozdiel medzi chartom a releasom?">
+Chart je balík (manifesty + metadáta), ktorý leží v repozitári. Release je konkrétna inštalácia chartu v klastri, s vlastným menom. Z jedného chartu môže byť viac releasov.
+</Question>
+
+<Question q="Aký je rozdiel medzi repozitárom a hubom?">
+Repozitár je miesto, kam sa nahrávajú charty (webový server, GitHub). Hub je katalóg, ktorý vie o mnohých repozitároch a dá sa v ňom vyhľadávať. Repozitár do hubu zaregistruje jeho autor.
+</Question>
+
+<Question q="Je Helm súčasťou inštalácie Kubernetesu?">
+Nie. Je to samostatná binárka (v Go), ktorú si stiahneš. Ani `kubectl` nemusí byť na serveri s klastrom — záleží od distribúcie.
+</Question>
+
+## Cvičenia
+
+### 1.1 · Over Helm na stroji
+
+Prihlás sa na laboratórny stroj (Kubernetes profil, K3s) a zisti verziu Helmu a či vidí klaster.
+
+<p class="practises">Precvičíš: `helm version`, `kubectl`.</p>
+
+<Solution>
+
+```bash
+helm version              # verzia klienta, napr. v4.3.1
+kubectl get nodes         # klaster beží
+helm list                 # zatiaľ prázdny zoznam releasov
+```
+
+`helm list` sa už pýta klastra — ak by `kubectl` nemal prístup ku klastru (chýba `~/.kube/config`), Helm by ho nemal tiež. Oba používajú tú istú konfiguráciu.
+
+</Solution>
+
+### 1.2 · Pojmy vlastnými slovami
+
+K príkazu `helm install www bitnami/nginx` priraď pojmy: chart, release, repozitár. Kde by bol hub?
+
+<Solution>
+
+- `bitnami` — **repozitár** (lokálne meno, ktoré si mu dal pri `helm repo add`),
+- `nginx` — **chart** v tom repozitári,
+- `www` — meno **releasu**, ktorý inštaláciou vznikne,
+- **hub** (Artifact Hub) v príkaze nie je — použil si ho, keď si repozitár hľadal.
+
+</Solution>

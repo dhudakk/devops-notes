@@ -1,0 +1,222 @@
+---
+title: Upgrade and Rollback
+description: Installing a specific chart version, why a second helm install with the same name fails, helm upgrade, revisions, helm history, going back with helm rollback, watching pods with watch, and Helm in k9s.
+kind: chapter
+day: 1
+sidebar:
+  order: 5
+  label: 05 · Upgrade and Rollback
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- `helm install nginx bitnami/nginx --version 22.0.7` installs a **specific version** of the chart. Find the versions with `helm search repo bitnami/nginx --versions`.
+- A second `helm install` with the same name fails (*cannot reuse a name*). **`helm upgrade`** changes an existing release.
+- **Every change to a release = revision + 1** — an upgrade, a change of values, **and a rollback**.
+- `helm history nginx` — the list of revisions (chart, app version, description).
+- `helm rollback nginx 1` — back to **revision** 1 (not an app version). A new revision is created, described as *Rollback to 1*. All without downtime.
+</KeyPoints>
+
+## The scenario
+
+A standard DevOps situation: the app is running, the developers released a new version, the pipeline built a new Docker image and a new chart, and it has to go to production. Then a bug turns up and you have to go back. For the demo the lecturer picked older versions of `bitnami/nginx`:
+
+| Chart version | App version (Nginx) | In the scenario |
+| --- | --- | --- |
+| 22.0.7 | 1.29.1 | the original version |
+| 22.0.10 | 1.29.2 | the new version from the developers |
+| 22.0.11 | 1.29.2 | a hotfix — with a security bug |
+| 22.2.3 | 1.29.3 | the fixed version |
+
+To see what happens to the pods, the lecturer split the terminal in **tmux**: the top pane runs
+
+```bash
+watch -n1 kubectl get pods      # list the pods again every second
+```
+
+and the bottom one is for Helm commands.
+
+## Installing a specific version
+
+```bash
+helm search repo bitnami/nginx --versions | head -n 5     # which versions are available
+helm install nginx bitnami/nginx --version 22.0.7
+helm list
+# NAME   NAMESPACE  REVISION  UPDATED                    STATUS    CHART          APP VERSION
+# nginx  default    1         2026-11-04 11:06:47 …      deployed  nginx-22.0.7   1.29.1
+```
+
+Artifact Hub's **Install** window shows the same command — with `--version`.
+
+## A new version: upgrade
+
+First try — the same command with the new version:
+
+```bash
+helm install nginx bitnami/nginx --version 22.0.10
+# Error: INSTALLATION FAILED: release name check failed: cannot reuse a name that is still in use
+```
+
+Release `nginx` already exists. Same as with Docker containers, Kubernetes objects, or files in a folder: two things can't share a name. An existing release is changed with **`upgrade`**:
+
+```bash
+helm upgrade nginx bitnami/nginx --version 22.0.10
+```
+
+*Upgrade release `nginx` with chart `bitnami/nginx` version 22.0.10.* The `watch` pane shows a rolling update: a new pod starts, and once it's ready the old one is terminated. No downtime.
+
+```bash
+helm list
+# NAME   NAMESPACE  REVISION  UPDATED                    STATUS    CHART          APP VERSION
+# nginx  default    2         2026-11-04 11:09:54 …      deployed  nginx-22.0.10  1.29.2
+```
+
+The time, chart, and app version changed — and **the revision jumped to 2**. Another upgrade (the hotfix):
+
+```bash
+helm upgrade nginx bitnami/nginx --version 22.0.11
+helm list            # REVISION 3, nginx-22.0.11
+```
+
+If the release doesn't exist yet, `helm upgrade` fails. The **`--install`** (`-i`) flag installs it in that case — which is why `helm upgrade --install` is common in pipelines where you don't know whether it's the first deployment (not covered in the course).
+
+## History
+
+The 22.0.11 hotfix has a security bug. You need to go back until the developers fix it. Back to what?
+
+```bash
+helm history nginx
+# REVISION  UPDATED                   STATUS      CHART          APP VERSION  DESCRIPTION
+# 1         Wed Nov  4 11:06:47 2026  superseded  nginx-22.0.7   1.29.1       Install complete
+# 2         Wed Nov  4 11:09:54 2026  superseded  nginx-22.0.10  1.29.2       Upgrade complete
+# 3         Wed Nov  4 11:11:05 2026  deployed    nginx-22.0.11  1.29.2       Upgrade complete
+```
+
+Each row is one **revision** of the release. The current one is `deployed`, older ones `superseded`. You can set your own text for the `DESCRIPTION` column with `--description "…"` on install or upgrade.
+
+By default Helm keeps the last **10 revisions** of a release (`helm upgrade --history-max`).
+
+## Rollback
+
+The bug is in 1.29.2, so back to revision 1:
+
+```bash
+helm rollback nginx 1
+# Rollback was a success! Happy Helming!
+```
+
+:::note[A revision, not a version]
+`helm rollback` takes a **revision number** from `helm history`, not a chart or app version. Without a number it goes back to the previous revision.
+:::
+
+What's the revision now — 1? No:
+
+```bash
+helm list
+# NAME   NAMESPACE  REVISION  …  CHART         APP VERSION
+# nginx  default    4         …  nginx-22.0.7  1.29.1
+
+helm history nginx
+# REVISION  …  STATUS      CHART          APP VERSION  DESCRIPTION
+# 1         …  superseded  nginx-22.0.7   1.29.1       Install complete
+# 2         …  superseded  nginx-22.0.10  1.29.2       Upgrade complete
+# 3         …  superseded  nginx-22.0.11  1.29.2       Upgrade complete
+# 4         …  deployed    nginx-22.0.7   1.29.1       Rollback to 1
+```
+
+**Every "touch" of a release is a new revision** — including a rollback. Revision 4 is a copy of revision 1; the history stays complete.
+
+Once the developers fix the bug, life goes on:
+
+```bash
+helm upgrade nginx bitnami/nginx --version 22.2.3
+helm list            # REVISION 5, nginx-22.2.3, 1.29.3
+helm history nginx   # 1.29.1 → 1.29.2 (bug) → back to 1.29.1 → 1.29.3 (fix)
+```
+
+Both the rollout and the way back ran **without downtime** (*zero downtime*), each with one command.
+
+## Helm in k9s
+
+**k9s** from the Kubernetes course has a light interface for Helm too. Type `:helm`:
+
+- a list of releases like `helm list` (name, revision, status, chart, app version),
+- on a selected release, keys show the **history**, the **values** (`v` — which values the release runs with), describe…
+
+You can keep k9s running in tmux next to the terminal with your commands.
+
+## Test yourself
+
+<Question q="Why does `helm install nginx bitnami/nginx --version 22.0.10` fail when release `nginx` is already running?">
+A release name must be unique (in its namespace). An existing release is changed with `helm upgrade nginx bitnami/nginx --version 22.0.10`.
+</Question>
+
+<Question q="A release is at revision 3. You run `helm rollback nginx 1`. What's the revision now?">
+4. A rollback is a change to the release too, so a new revision (a copy of revision 1) is created, described as *Rollback to 1*.
+</Question>
+
+<Question q="What do you pass to `helm rollback` — a chart version, an app version, or a revision?">
+A revision number from `helm history`. Without a number it goes back to the previous revision.
+</Question>
+
+<Question q="What does the status `superseded` in `helm history` mean?">
+The revision was replaced by a newer one. The current revision is `deployed`.
+</Question>
+
+<Question q="How do you find out which chart versions you can install?">
+`helm search repo bitnami/nginx --versions` (or the version list on the right on Artifact Hub).
+</Question>
+
+<Question q="What does `helm upgrade --install` do?">
+If the release exists, it upgrades it. If it doesn't, it installs it. Handy in pipelines where you don't know whether it's the first deployment.
+</Question>
+
+## Exercises
+
+### 5.1 · The whole scenario
+
+Repeat the lecturer's scenario: install `bitnami/nginx` 22.0.7 as `nginx`, upgrade to 22.0.10 and 22.0.11, roll back to revision 1, and then upgrade to 22.2.3. Watch the pods in a second pane. Before each step, guess the revision.
+
+<p class="practises">Practises: `--version`, `upgrade`, `history`, `rollback`, `watch`, tmux.</p>
+
+<Solution variant="hint">
+tmux: `tmux`, then `Ctrl+b "` splits the window horizontally and `Ctrl+b arrow` switches between panes.
+</Solution>
+
+<Solution>
+
+```bash
+# pane 1
+watch -n1 kubectl get pods
+
+# pane 2
+helm install nginx bitnami/nginx --version 22.0.7     # revision 1
+helm upgrade nginx bitnami/nginx --version 22.0.10    # 2
+helm upgrade nginx bitnami/nginx --version 22.0.11    # 3
+helm history nginx
+helm rollback nginx 1                                 # 4 (Rollback to 1)
+helm upgrade nginx bitnami/nginx --version 22.2.3     # 5
+helm history nginx
+helm list
+```
+
+</Solution>
+
+### 5.2 · Rollback without a number
+
+Release `nginx` is at revision 5 (22.2.3). What does `helm rollback nginx` without a revision number do? Check in `helm history`.
+
+<Solution>
+
+```bash
+helm rollback nginx
+helm history nginx
+# 6  …  deployed  nginx-22.0.7  1.29.1  Rollback to 4
+```
+
+Without a number it goes back to the **previous** revision — here revision 4 (which was itself a rollback to 1, i.e. chart 22.0.7). Revision 6 is created.
+
+</Solution>

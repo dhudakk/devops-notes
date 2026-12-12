@@ -1,0 +1,151 @@
+---
+title: Ťahák
+description: Príkazy Helmu z kurzu — repozitáre, vyhľadávanie, charty, inštalácia, upgrade, rollback a hodnoty — štruktúra chartu, priorita hodnôt a pasce na jednej stránke.
+kind: cheatsheet
+sidebar:
+  order: 90
+---
+
+## Príkazy
+
+<div class="sheet-grid">
+
+```bash title="Repozitáre a hľadanie" wrap
+helm repo add bitnami https://charts.bitnami.com/bitnami
+helm repo list
+helm repo update                       # ako apt update
+helm repo remove bitnami
+
+helm search hub nginx                  # celý Artifact Hub
+helm search repo nginx                 # pridané repozitáre
+helm search repo bitnami/nginx         # podľa začiatku mena
+helm search repo bitnami/nginx --versions   # všetky verzie
+```
+
+```bash title="Chart bez inštalácie" wrap
+helm pull bitnami/nginx                # → nginx-25.2.13.tgz
+helm pull bitnami/nginx --version 22.0.7 --untar
+tar tvf nginx-25.2.13.tgz              # obsah archívu
+
+helm show chart  bitnami/nginx         # Chart.yaml
+helm show readme bitnami/nginx         # README.md
+helm show values bitnami/nginx > default.yaml
+helm show crds   bitnami/nginx         # rozšírenia (CRD)
+helm show all    bitnami/nginx
+```
+
+```bash title="Inštalácia a releasy" wrap
+helm install www bitnami/nginx         # release www
+helm install nginx bitnami/nginx --version 22.0.7
+helm status www                        # znova NOTES
+helm list                              # -A = všetky menné priestory
+helm get manifest www                  # čo išlo do klastra
+helm get values www                    # moje hodnoty (--all)
+helm uninstall www
+kubectl get all                        # over v klastri
+```
+
+```bash title="Upgrade a rollback" wrap
+helm upgrade nginx bitnami/nginx --version 22.0.10
+helm upgrade --install nginx bitnami/nginx   # nainštaluj, ak chýba
+helm history nginx                     # revízie
+helm rollback nginx 1                  # na REVÍZIU 1 → nová revízia
+helm rollback nginx                    # na predchádzajúcu
+
+watch -n1 kubectl get pods             # sleduj pody počas zmien
+k9s                                    # :helm
+```
+
+```bash title="Vlastné hodnoty" wrap
+helm upgrade nginx bitnami/nginx --set replicaCount=2
+helm upgrade nginx bitnami/nginx --set service.ports.http=8000
+helm upgrade nginx bitnami/nginx -f values.yaml
+helm upgrade nginx bitnami/nginx -f values.yaml --set replicaCount=3
+helm upgrade nginx bitnami/nginx --reuse-values --set replicaCount=3
+
+helm install web bitnami/nginx -n staging --create-namespace -f stage-values.yaml
+```
+
+```yaml title="values.yaml (Lab #1)" wrap
+replicaCount: 2
+containerPorts:          # kde počúva Nginx v kontajneri
+  http: 8000
+  https: 8443
+service:
+  ports:                 # porty služby
+    http: 8000
+    https: 8443
+```
+
+</div>
+
+## Chart
+
+<div class="sheet-grid">
+
+```text title="Štruktúra" wrap
+nginx/
+├── Chart.yaml      ← name, version (chart), appVersion
+├── values.yaml     ← predvolené hodnoty
+├── README.md       ← dokumentácia (Artifact Hub)
+├── .helmignore
+├── charts/         ← závislosti (common, mariadb…)
+└── templates/      ← Go šablóny manifestov
+    ├── NOTES.txt   ← text po inštalácii
+    ├── _helpers.tpl
+    ├── deployment.yaml
+    └── svc.yaml …
+```
+
+```yaml title="Šablóna" wrap
+spec:
+  replicas: {{ .Values.replicaCount }}
+
+# NOTES.txt
+CHART NAME: {{ .Chart.Name }}
+CHART VERSION: {{ .Chart.Version }}
+APP VERSION: {{ .Chart.AppVersion }}
+
+# filtre cez rúru
+namespace: {{ include "common.names.namespace" . | quote }}
+```
+
+</div>
+
+## Pojmy
+
+| Pojem | Čo to je |
+| --- | --- |
+| **chart** | balík — YAML manifesty (šablóny) + metaúdaje, archív `.tgz` |
+| **release** | chart nainštalovaný v klastri, s menom (`www`) |
+| **revízia** | verzia releasu; +1 pri každej zmene (upgrade, hodnoty, rollback) |
+| **config / values** | hodnoty, ktorými chart prispôsobíš (`values.yaml`, `--set`) |
+| **repozitár** | miesto s chartmi (HTTP server, GitHub); `helm repo add` |
+| **hub** | katalóg repozitárov — [Artifact Hub ↗](https://artifacthub.io/); `helm search hub` |
+| **chart version** | verzia balíka (`version` v `Chart.yaml`) |
+| **app version** | verzia aplikácie vo vnútri (`appVersion`) |
+| **Tiller** | služba v klastri pre Helm 2; od Helm 3 nie je |
+
+**Priorita hodnôt:** predvolené v charte < `-f súbor.yaml` (neskorší vyhráva) < `--set`.
+
+**Výber chartu na Artifact Hube:** hviezdičky · organizácia / Verified publisher / Signed · posledná aktualizácia · Security report.
+
+## Pasce
+
+| Mýtus / chyba | Správne |
+| --- | --- |
+| Helm beží v klastri | je to klient; volá Kubernetes API (Tiller bol iba v Helm 2) |
+| Helm je súčasťou Kubernetesu | samostatná binárka, treba ju nainštalovať |
+| chart version = verzia aplikácie | `version` je balík, `appVersion` aplikácia |
+| druhý `helm install` s rovnakým menom aktualizuje | zlyhá (*cannot reuse a name*) — `helm upgrade` |
+| `helm upgrade` bez `--version` ostane na verzii | ide na **najnovší** chart |
+| `helm rollback nginx 1` → revízia 1 | vznikne nová revízia (*Rollback to 1*) |
+| rollback na verziu aplikácie | na **číslo revízie** z `helm history` |
+| `-f` prepíše `--set` | `--set` má najvyššiu prioritu |
+| upgrade s `-f` si pamätá staré `--set` | zabudne ich — `--reuse-values` |
+| over cez `localhost:80` | `kubectl get all`; LoadBalancer v K3s je `<pending>` (80/443 má Traefik) → NodePort |
+| zmažem release cez `kubectl delete` | `helm uninstall` — inak ostane záznam (Secret `sh.helm.release.v1.…`) |
+| `helm search repo -r bitnami` = iba repozitár | `-r` je regex; hľadaj `bitnami/` |
+| starší chart = starší obraz | Bitnami ťahá obrazy s tagom `latest` — zmeň `image.tag` |
+| menný priestor pri `-n` vznikne sám | iba s `--create-namespace` |
+| hodnoty závislosti na najvyššej úrovni | pod menom závislosti: `mariadb.auth.rootPassword` |

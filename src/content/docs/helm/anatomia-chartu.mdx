@@ -1,0 +1,261 @@
+---
+title: Anatómia chartu
+description: Stiahnutie chartu cez helm pull, čo je v archíve .tgz — Chart.yaml, values.yaml, README.md, templates s Go šablónami a NOTES.txt — a ako sa na chart pozrieť bez sťahovania cez helm show.
+kind: chapter
+day: 1
+sidebar:
+  order: 3
+  label: 03 · Anatómia chartu
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- `helm pull bitnami/nginx` stiahne chart ako archív **`nginx-25.2.13.tgz`** (61 kB — **žiadna binárka**, iba texty).
+- **`Chart.yaml`** — metaúdaje: `name`, `version` (chart), `appVersion` (aplikácia), popis, odkazy. Bez neho je to obyčajný archív.
+- **`values.yaml`** — predvolené hodnoty, ktoré sa dajú zmeniť. **`README.md`** — dokumentácia (tá z Artifact Hubu).
+- **`templates/`** — šablóny manifestov v **Go templates**: `{{ .Values.replicaCount }}`. Aj `NOTES.txt` (text po inštalácii) je šablóna. **`charts/`** — závislosti.
+- `helm show chart | readme | values | crds | all bitnami/nginx` — to isté bez sťahovania.
+</KeyPoints>
+
+## helm pull
+
+Chart sa dá iba stiahnuť, bez inštalácie:
+
+```bash
+helm pull bitnami/nginx
+ls -lh
+# -rw-r--r-- 1 ubuntu ubuntu 61K Nov  4 10:11 nginx-25.2.13.tgz
+```
+
+Stiahol sa najnovší chart (25.2.13). Konkrétnu verziu vyberieš cez `--version`, rovno rozbaliť sa dá cez `--untar`.
+
+**61 kB** potvrdzuje, čo sme hovorili: chart je balík textových súborov. Binárka Nginxu v ňom nie je (mala by aj mega) — tá je v Docker obraze, na ktorý sa manifesty odkazujú. `.tgz` je tar archív skomprimovaný gzipom, linuxový „zip“.
+
+Obsah bez rozbaľovania:
+
+```bash
+tar tvf nginx-25.2.13.tgz
+```
+
+| Prepínač | Význam |
+| --- | --- |
+| `t` | vypíš obsah (*list*) |
+| `v` | podrobne (práva, veľkosť, dátum) |
+| `f` | zo súboru |
+| `x` | rozbaľ (*extract*): `tar xvf nginx-25.2.13.tgz` |
+
+Lektor si archív prechádzal v **Midnight Commander** (`mc`), ktorý vie vojsť do `.tgz` ako do priečinka.
+
+## Čo je vo vnútri
+
+```text
+nginx/
+├── Chart.yaml            ← metaúdaje chartu
+├── values.yaml           ← predvolené hodnoty
+├── README.md             ← dokumentácia
+├── .helmignore           ← čo nebaliť (ako .gitignore)
+├── charts/               ← závislosti (iné charty)
+│   └── common/
+└── templates/            ← šablóny manifestov
+    ├── NOTES.txt
+    ├── _helpers.tpl
+    ├── deployment.yaml
+    ├── svc.yaml
+    ├── hpa.yaml
+    ├── ingress.yaml
+    ├── serviceaccount.yaml
+    ├── networkpolicy.yaml
+    ├── pdb.yaml
+    └── …
+```
+
+### README.md
+
+Vyše 100 kB dokumentácie v **Markdowne**. Je to presne text, ktorý Artifact Hub ukazuje v hlavnej časti stránky chartu (*TL;DR*, *Why use Bitnami Secure Images?*, tabuľky parametrov…). Markdown je čistý text, takže v Gite je čitateľný aj bez renderovania.
+
+### values.yaml
+
+Všetky **konfiguračné hodnoty**, ktoré môžeš nastaviť, s predvolenými hodnotami. Je to obyčajný YAML (kľúč: hodnota, hodnota môže byť ďalší slovník) a riadky s `#` sú dokumentácia — u Bitnami ich je viac než nastavení:
+
+```yaml
+## @param replicaCount Number of NGINX replicas to deploy
+##
+replicaCount: 1
+
+## @param containerPorts.http Sets http port inside NGINX container
+## @param containerPorts.https Sets https port inside NGINX container
+##
+containerPorts:
+  http: 8080
+  https: 8443
+```
+
+Ako tieto hodnoty meniť, je v kapitole [Vlastné hodnoty](/devops-notes/helm/hodnoty/).
+
+### Chart.yaml
+
+**Najdôležitejší súbor.** Metaúdaje o balíku — bez neho je `.tgz` iba obyčajný archív:
+
+```yaml
+annotations:
+  images: |                         # obrazy, z ktorých chart beží
+    - name: nginx
+      version: 1.31.8
+      image: registry-1.docker.io/bitnami/nginx:latest
+    …
+  licenses: Apache-2.0
+apiVersion: v2                      # formát chartu (Helm 3+)
+appVersion: 1.31.8                  # app version
+dependencies:                       # závislosti → priečinok charts/
+- name: common
+  repository: oci://registry-1.docker.io/bitnamicharts
+  version: 2.41.0
+description: "NGINX Open Source is a web server that can be also used as a reverse proxy, …"
+home: https://bitnami.com
+icon: https://…/nginx-stack-220x234.png
+keywords:
+- nginx
+- http
+- web
+- www
+- reverse proxy
+maintainers:
+- name: "Broadcom, Inc. All Rights Reserved."
+  url: https://github.com/bitnami/charts
+name: nginx
+sources:
+- https://github.com/bitnami/charts/tree/main/bitnami/nginx
+version: 25.2.13                    # chart version
+```
+
+Odtiaľto berie údaje Artifact Hub (verzie, odkazy *Homepage* a *Source*, ikona, kľúčové slová) aj `helm search`. Na 2. deň si vlastný `Chart.yaml` necháme vygenerovať.
+
+### templates/
+
+**Šablóny** Kubernetes objektov, ktoré inštalácia vytvorí. Mená prezrádzajú, čo v nich je: `deployment.yaml`, `svc.yaml` (service), `hpa.yaml`, `ingress.yaml`…
+
+Obsah už taký známy nie je. Šablóny sú písané v jazyku **Go templates**: čo je mimo zložených zátvoriek, ide do výsledku tak, ako je. Medzi `{{` a `}}` je výraz, ktorý sa nahradí hodnotou, a cez rúru `|` sa dá poslať do filtrov:
+
+```yaml
+apiVersion: {{ include "common.capabilities.deployment.apiVersion" . }}
+kind: Deployment
+metadata:
+  name: {{ include "common.names.fullname" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+```
+
+- `include "…"` vloží pomenovanú šablónu (definované sú v `_helpers.tpl` a v závislosti `common`),
+- `| quote` výsledok obalí úvodzovkami,
+- `| nindent 4` ho odsadí o 4 medzery na novom riadku.
+
+Je to podobné ako f-reťazec v Pythone, akurát so **zdvojenými** zátvorkami. Go templates sú samostatný jazyk — v kurze sa naučíme iba základy, toľko, aby sme na 2. deň rozumeli vlastnému chartu.
+
+### NOTES.txt
+
+Text, ktorý Helm vypíše po inštalácii. Aj on je šablóna:
+
+```text
+CHART NAME: {{ .Chart.Name }}
+CHART VERSION: {{ .Chart.Version }}
+APP VERSION: {{ .Chart.AppVersion }}
+```
+
+### charts/
+
+Priečinok na **závislosti** — iné charty, ktoré tento potrebuje. Pri Nginxe je tam iba pomocný chart `common` od Bitnami. Pri WordPresse sú závislosťou napríklad MariaDB a Memcached.
+
+## helm show
+
+Na chart sa dá pozrieť aj bez sťahovania a rozbaľovania:
+
+| Príkaz | Čo vypíše |
+| --- | --- |
+| `helm show chart bitnami/nginx` | `Chart.yaml` — definícia chartu |
+| `helm show readme bitnami/nginx` | `README.md` — dokumentácia |
+| `helm show values bitnami/nginx` | `values.yaml` — predvolené hodnoty |
+| `helm show crds bitnami/nginx` | CRD, ktoré chart pridáva |
+| `helm show all bitnami/nginx` | všetko naraz |
+
+**CRD** (*Custom Resource Definition*) je spôsob, ako rozšíriť Kubernetes o nové typy objektov. `helm show crds` ukáže, aké rozšírenia chart prináša. Nginx nemá žiadne, takže príkaz nevypíše nič.
+
+`helm show values` sa hodí najčastejšie — výstup si uložíš do súboru a upravíš:
+
+```bash
+helm show values bitnami/nginx > default.yaml
+```
+
+## Otestuj sa
+
+<Question q="Prečo má chart Nginxu iba 61 kB?">
+Obsahuje iba textové súbory — šablóny manifestov, hodnoty, metaúdaje, dokumentáciu. Samotný Nginx je v Docker obraze, na ktorý sa šablóny odkazujú.
+</Question>
+
+<Question q="Ktorý súbor robí z archívu .tgz chart a čo v ňom je?">
+`Chart.yaml` — meno, `version` (verzia chartu), `appVersion` (verzia aplikácie), popis, odkazy, kľúčové slová, správcovia a závislosti.
+</Question>
+
+<Question q="Kde v charte nájdeš, čo sa dá nastaviť?">
+V `values.yaml` (predvolené hodnoty s dokumentáciou) — alebo `helm show values`. U Bitnami sú hodnoty vysvetlené aj v tabuľkách v `README.md`.
+</Question>
+
+<Question q='Čo znamená `{{ .Chart.Version }}` v súbore NOTES.txt?'>
+Je to výraz Go šablóny. Pri inštalácii sa nahradí verziou chartu z `Chart.yaml`. `NOTES.txt` je šablóna textu, ktorý Helm vypíše po inštalácii.
+</Question>
+
+<Question q="Čo vypíše `helm show crds bitnami/nginx` a prečo?">
+Nič. Príkaz vypisuje Custom Resource Definitions — rozšírenia Kubernetesu, ktoré chart pridáva. Nginx žiadne nepridáva.
+</Question>
+
+<Question q="Ako pozrieš obsah .tgz archívu bez rozbalenia?">
+`tar tvf nginx-25.2.13.tgz` (`t` = list, `v` = podrobne, `f` = zo súboru). Prípadne v Midnight Commanderi Enter na archíve.
+</Question>
+
+## Cvičenia
+
+### 3.1 · Rozober chart
+
+Stiahni chart `bitnami/nginx` vo verzii 22.0.7 a rozbaľ ho. Zisti z neho verziu aplikácie a predvolený počet replík. Over oba údaje cez `helm show`.
+
+<p class="practises">Precvičíš: `helm pull --version`, `tar`, `Chart.yaml`, `values.yaml`, `helm show`.</p>
+
+<Solution>
+
+```bash
+helm pull bitnami/nginx --version 22.0.7
+tar xvf nginx-22.0.7.tgz           # alebo rovno: helm pull … --untar
+grep appVersion nginx/Chart.yaml
+# appVersion: 1.29.1
+grep '^replicaCount' nginx/values.yaml
+# replicaCount: 1
+
+helm show chart bitnami/nginx --version 22.0.7 | grep appVersion
+helm show values bitnami/nginx --version 22.0.7 | grep '^replicaCount'
+```
+
+</Solution>
+
+### 3.2 · Ktoré objekty?
+
+Podľa priečinka `templates/` odhadni, aké Kubernetes objekty chart Nginxu vytvorí. Potom si ich nechaj vypísať bez klastra cez `helm template` (príkaz sme na 1. deň nepoužili — iba vyrenderuje šablóny na výstup).
+
+<p class="practises">Precvičíš: `templates/`, `helm template`.</p>
+
+<Solution>
+
+```bash
+ls nginx/templates/
+helm template nginx bitnami/nginx --version 25.2.13 | grep '^kind:' | sort | uniq -c
+#   1 kind: Deployment
+#   1 kind: NetworkPolicy
+#   1 kind: PodDisruptionBudget
+#   1 kind: Secret
+#   1 kind: Service
+#   1 kind: ServiceAccount
+```
+
+Šablón je viac ako objektov: `hpa.yaml`, `ingress.yaml` a ďalšie sa vyrenderujú iba vtedy, keď ich zapneš v hodnotách (napr. `ingress.enabled: true`). Šablóna môže obsahovať podmienku `{{ if … }}`.
+
+</Solution>

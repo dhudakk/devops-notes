@@ -1,0 +1,261 @@
+---
+title: Installing and Releases
+description: helm install, its output and post-install notes, helm status and list, what appeared in the cluster (kubectl get all, NodePort, a pending LoadBalancer), helm get manifest, and uninstalling with helm uninstall.
+kind: chapter
+day: 1
+sidebar:
+  order: 4
+  label: 04 · Installing and Releases
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- `helm install www bitnami/nginx` — the **release name**, then **repository/chart**. Without `--version` the latest version is installed (like `latest` in Docker).
+- After installing, Helm prints the status and the **NOTES** (from the `NOTES.txt` template). `helm status www` shows them again.
+- `helm list` — installed releases: name, namespace, **revision**, time, status, chart, app version.
+- Check the result in Kubernetes: `kubectl get all` (pod, service, deployment, ReplicaSet). `helm get manifest www` shows the manifests used.
+- Uninstall with **`helm uninstall www`**, not `kubectl delete` — otherwise Helm keeps its record of the release.
+</KeyPoints>
+
+## helm install
+
+```bash
+helm install www bitnami/nginx
+```
+
+| Part | Meaning |
+| --- | --- |
+| `www` | the **release** name — the name you install the chart under (`my-nginx` in the docs) |
+| `bitnami/nginx` | the chart `nginx` from the `bitnami` repository |
+| `--version 25.2.13` | optionally a specific chart version; latest without it |
+
+If you haven't added a repository with that name, the installation fails:
+
+```bash
+helm install www mirek/nginx
+# Error: INSTALLATION FAILED: repo mirek not found
+```
+
+Helm uses the address you gave it in `helm repo add` (see `helm repo list`).
+
+### What Helm prints
+
+```text
+NAME: www
+LAST DEPLOYED: Wed Nov  4 10:42:24 2026
+NAMESPACE: default
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+NOTES:
+CHART NAME: nginx
+CHART VERSION: 25.2.13
+APP VERSION: 1.31.8
+
+⚠ WARNING: Since August 28th, 2025, only a limited subset of images/charts are available for free.
+    Subscribe to Bitnami Secure Images to receive continued support and security updates.
+    More info at https://bitnami.com and https://github.com/bitnami/containers/issues/83267
+
+** Please be patient while the chart is being deployed **
+NGINX can be accessed through the following DNS name from within your cluster:
+
+    www-nginx.default.svc.cluster.local (port 80)
+
+To access NGINX from outside the cluster, follow the steps below:
+…
+```
+
+At the top is a summary: the release name, the **namespace**, the status, the **revision**. Under `NOTES:` are the post-install notes — the contents of the chart's `templates/NOTES.txt` template, filled in with the chart's name and versions. Bitnami warns about the licence change there and explains how to reach the application.
+
+At the end come more warnings, e.g. that the chart has no `resources` set (it recommends `resourcesPreset`) or that it uses *rolling* image tags (`latest`).
+
+### helm status
+
+If you missed the notes, print them again:
+
+```bash
+helm status www
+```
+
+### helm list
+
+```bash
+helm list
+# NAME  NAMESPACE  REVISION  UPDATED                                  STATUS    CHART          APP VERSION
+# www   default    1         2026-11-04 10:42:24.12377416 +0100 CET   deployed  nginx-25.2.13  1.31.8
+```
+
+| Column | Meaning |
+| --- | --- |
+| `NAME` | the release name |
+| `NAMESPACE` | the namespace it's installed in |
+| `REVISION` | the revision number — goes up with every change ([chapter 5](/devops-notes/en/helm/upgrade-a-rollback/)) |
+| `UPDATED` | when the release last changed (the install time for now) |
+| `STATUS` | the status (`deployed`, `failed`…) |
+| `CHART` | chart name and version |
+| `APP VERSION` | the application version |
+
+`helm list` shows only the current namespace. `helm list -A` shows all of them.
+
+## What appeared in the cluster
+
+Helm is a package manager for Kubernetes — so you check in Kubernetes. Not "localhost:80", but:
+
+```bash
+kubectl get all
+# NAME                            READY   STATUS    RESTARTS   AGE
+# pod/www-nginx-76d9c658bb-qkdhm  1/1     Running   0          4m36s
+#
+# NAME                 TYPE           CLUSTER-IP     EXTERNAL-IP   PORT(S)                      AGE
+# service/kubernetes   ClusterIP      10.43.0.1      <none>        443/TCP                      4h
+# service/www-nginx    LoadBalancer   10.43.87.183   <pending>     80:30497/TCP,443:32381/TCP   4m36s
+#
+# NAME                        READY   UP-TO-DATE   AVAILABLE   AGE
+# deployment.apps/www-nginx   1/1     1            1           4m36s
+#
+# NAME                                   DESIRED   CURRENT   READY   AGE
+# replicaset.apps/www-nginx-76d9c658bb   1         1         1       4m36s
+```
+
+The chart created a **deployment** (with a ReplicaSet and a pod) and a **LoadBalancer service** on top. Object names are derived from the release name (`www-nginx`).
+
+The service stayed `<pending>`: the LoadBalancer wants ports 80 and 443 on the node, and in K3s the Traefik Ingress Controller already holds them. But every LoadBalancer service also gets a **NodePort** — here `30497` for HTTP. So:
+
+```text
+http://<IP>:30497    → Welcome to nginx!
+```
+
+`<IP>` is the lab machine's public address (e.g. `echo $HOSTIP`, or from the table during the course).
+
+### helm get manifest
+
+Which manifest did Helm actually send to the cluster? The one we'd otherwise write by hand and feed to `kubectl apply`:
+
+```bash
+helm get manifest www
+```
+
+```yaml
+---
+# Source: nginx/templates/pdb.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: www-nginx
+  namespace: "default"
+  labels:
+    app.kubernetes.io/instance: www
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: nginx
+# … more objects
+```
+
+The result is the rendered templates — a deployment, a service, a Secret (the HTTPS certificate), a ServiceAccount, a NetworkPolicy, a PodDisruptionBudget. Only the specification, without runtime state (you'd see that with `kubectl get … -o yaml`). The `# Source:` comment tells you which template an object came from. The label `app.kubernetes.io/managed-by: Helm` tells you who manages it.
+
+`helm get` can do more:
+
+| Command | Output |
+| --- | --- |
+| `helm get manifest www` | rendered manifests |
+| `helm get values www` | the values you supplied (`--all` = all, including defaults) |
+| `helm get notes www` | the post-install notes |
+| `helm get hooks www` | hooks (manifests run before/after installation) |
+| `helm get metadata www` | release metadata |
+| `helm get all www` | everything at once |
+
+## helm uninstall
+
+```bash
+helm uninstall www
+# release "www" uninstalled
+
+helm list
+# NAME  NAMESPACE  REVISION  UPDATED  STATUS  CHART  APP VERSION
+
+kubectl get all
+# NAME                 TYPE        CLUSTER-IP   EXTERNAL-IP   PORT(S)   AGE
+# service/kubernetes   ClusterIP   10.43.0.1    <none>        443/TCP   4h33m
+```
+
+Everything the release created is gone. Only the `kubernetes` service (the API server) is left.
+
+:::caution[Not kubectl delete]
+You could delete the objects by hand (`kubectl delete deployment …`), but Helm would still think release `www` is installed. It's like deleting an installed package's files by hand in Linux — the package manager still has the package in its database. Helm keeps its release record in the cluster: in a Secret `sh.helm.release.v1.www.v1` in the release's namespace (one Secret per revision).
+:::
+
+## Test yourself
+
+<Question q="What do the three words in `helm install www bitnami/nginx` mean?">
+`www` is the release name, `bitnami` the local repository name, and `nginx` the chart in it. Without `--version` the latest chart version is installed.
+</Question>
+
+<Question q="Where does the text under `NOTES:` come from, and how do you print it again?">
+From the chart's `templates/NOTES.txt` template. `helm status www` prints it again (or `helm get notes www`).
+</Question>
+
+<Question q="How do you check that the installation really created something?">
+In Kubernetes: `kubectl get all` (pod, service, deployment, ReplicaSet). `helm list` shows only the release record.
+</Question>
+
+<Question q="Why was the `www-nginx` service `<pending>`, and how do you reach Nginx anyway?">
+A LoadBalancer in K3s needs ports 80 and 443 free on the node, and Traefik already holds them. A LoadBalancer service also has a NodePort (here 30497), so `http://<IP>:30497`.
+</Question>
+
+<Question q="How do you find out which manifests a release was created from?">
+`helm get manifest www` — the rendered templates Helm sent to the cluster.
+</Question>
+
+<Question q="Why not uninstall a release with `kubectl delete`?">
+Helm would still have a record that the release is installed (the `sh.helm.release.v1.…` Secret). Use `helm uninstall www`, which removes the objects and the record.
+</Question>
+
+## Exercises
+
+### 4.1 · Nginx from install to uninstall
+
+Install `bitnami/nginx` as `www`, open it in a browser through the NodePort, look at the manifest Helm used, and finally uninstall it. After each step check the state with both `helm list` and `kubectl get all`.
+
+<p class="practises">Practises: `helm install`, `status`, `list`, `get manifest`, `uninstall`, `kubectl get all`.</p>
+
+<Solution>
+
+```bash
+helm install www bitnami/nginx
+helm status www
+helm list
+kubectl get all                         # NodePort in the PORT(S) column, e.g. 80:30497/TCP
+curl http://localhost:30497             # or in a browser http://<IP>:30497
+helm get manifest www | grep '^kind:'
+helm uninstall www
+helm list
+kubectl get all                         # only service/kubernetes is left
+```
+
+</Solution>
+
+### 4.2 · Two releases from one chart
+
+Install the same chart twice — as `web1` and `web2`. What will the deployments be called? What does `helm install web1 bitnami/nginx` do a third time?
+
+<p class="practises">Practises: release vs. chart, object names.</p>
+
+<Solution>
+
+```bash
+helm install web1 bitnami/nginx
+helm install web2 bitnami/nginx
+kubectl get deployments
+# web1-nginx   1/1 …
+# web2-nginx   1/1 …
+helm install web1 bitnami/nginx
+# Error: INSTALLATION FAILED: release name check failed: cannot reuse a name that is still in use
+helm uninstall web1 web2
+```
+
+One chart can have any number of releases, but a release name must be unique in its namespace — like a container name in Docker or a file in a folder. To change an existing release, use `helm upgrade` ([chapter 5](/devops-notes/en/helm/upgrade-a-rollback/)).
+
+</Solution>

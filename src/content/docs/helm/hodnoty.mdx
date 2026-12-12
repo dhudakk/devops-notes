@@ -1,0 +1,296 @@
+---
+title: Vlastné hodnoty
+description: Zmena predvolených hodnôt chartu cez --set a súbor values.yaml, poradie priority, Helm ako správca nasadení s values súbormi pre dev, staging a produkciu a labáky Nginx s inými portami a WordPress od Bitnami.
+kind: chapter
+day: 1
+sidebar:
+  order: 6
+  label: 06 · Vlastné hodnoty
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Predvolené hodnoty: `helm show values bitnami/nginx > default.yaml`. Zmeníš ich pri `install` aj `upgrade`.
+- **`--set replicaCount=2`** — jedna hodnota na príkazovom riadku. Vnorené kľúče cez bodku: `--set service.ports.http=8000`.
+- **`-f values.yaml`** (`--values`) — súbor iba s tým, čo meníš. Pri desiatkach nastavení jediná rozumná cesta.
+- **Priorita:** predvolené hodnoty chartu < `-f` súbor < `--set`. Najkonkrétnejšie vyhráva.
+- **Správca nasadení:** jeden chart, rôzne menné priestory (`-n`) a rôzne values súbory pre dev, staging a produkciu.
+</KeyPoints>
+
+## Predvolené hodnoty
+
+Doteraz sme inštalovali iba s predvolenými hodnotami z `values.yaml` v charte. Pozri sa na ne:
+
+```bash
+helm show values bitnami/nginx > default.yaml
+code default.yaml          # alebo vim, mc…
+```
+
+Súbor je obrovský, ale niektoré hodnoty poznáme z kurzu Kubernetes. Najlepšie je vidno **počet replík** — rovno na najvyššej úrovni:
+
+```yaml
+## @param replicaCount Number of NGINX replicas to deploy
+##
+replicaCount: 1
+```
+
+Koľko je tu replík, toľko podov sa spustí.
+
+## --set
+
+`install` aj `upgrade` majú voľbu `--set kľúč=hodnota`:
+
+```bash
+helm upgrade nginx bitnami/nginx --set replicaCount=2
+```
+
+Čo sa stane?
+
+- pody budú **dva**,
+- revízia sa zvýši o jedna (zmena releasu),
+- a pozor: **nie je tu `--version`**, takže upgrade ide na **najnovšiu** verziu chartu. Na kurze tak release preskočil z 22.2.3 (Nginx 1.29.3) na 25.2.13 (1.31.8).
+
+Vnorené kľúče sa píšu cez bodku. Pre YAML
+
+```yaml
+service:
+  ports:
+    http: 80
+```
+
+je to `--set service.ports.http=8000`. Viac hodnôt naraz: viac `--set`, alebo čiarky `--set a=1,b=2`.
+
+## Súbor s hodnotami
+
+Nastavení sú stovky. Písať ich všetky cez `--set` by bolo šialené. Lepšie je spraviť si vlastný **`values.yaml`** — iba s hodnotami, ktoré meníš:
+
+```yaml title="values.yaml"
+replicaCount: 4
+```
+
+```bash
+helm upgrade nginx bitnami/nginx --values values.yaml     # alebo -f values.yaml
+```
+
+Výsledok: štyri pody. Súbor si dáš do Gitu a vieš, s čím aplikácia beží.
+
+## Poradie priority
+
+`--set` a `-f` sa dajú kombinovať:
+
+```bash
+helm upgrade nginx bitnami/nginx -f values.yaml --set replicaCount=3
+```
+
+Koľko bude replík — 1 (predvolená), 4 (súbor), alebo 3 (`--set`)?
+
+**Tri.** Hodnoty sa skladajú od najvšeobecnejších po najkonkrétnejšie:
+
+1. predvolené hodnoty v `values.yaml` chartu,
+2. súbory `-f` (viac súborov: neskorší prepíše skorší),
+3. `--set` — konkrétna hodnota na príkazovom riadku vyhráva.
+
+Pri overovaní cez `helm template` vyhral `--set` bez ohľadu na to, či bol v príkaze pred `-f` alebo za ním.
+
+:::caution[Upgrade a hodnoty z minulej revízie]
+Mimo kurzu, podľa `helm upgrade --help`: keď pri upgrade **nezadáš žiadne** hodnoty, Helm použije tie z poslednej revízie. Keď **nejaké zadáš**, začne od predvolených hodnôt chartu a tvoje staršie `--set` zabudne. Ak ich chceš zachovať, pridaj `--reuse-values` (alebo `--reset-then-reuse-values`). Aké hodnoty release práve používa, ukáže `helm get values nginx`.
+:::
+
+## Šablóny a hodnoty
+
+Odkiaľ sa hodnota dostane do manifestu? Šablóna v `templates/` má namiesto čísla výraz, ktorý Helm pri inštalácii nahradí:
+
+```yaml
+spec:
+  replicas: {{ .Values.replicaCount }}
+```
+
+Pripomína to f-reťazec v Pythone:
+
+```python
+f'{name} {surname} is {age} years old'
+```
+
+Reťazec je šablóna a v zložených zátvorkách sú miesta, kam sa vloží hodnota premennej. V Go templates sú zátvorky **zdvojené** a dajú sa v nich robiť aj podmienky či filtre. Viac na 2. deň pri vlastnom charte.
+
+Helm tak tvorí **obal nad Kubernetes objektmi**. Manifesty, ktoré sme v kurze Kubernetes písali a ladili ručne, sú v charte už hotové. Ty meníš iba hodnoty.
+
+## Helm ako správca nasadení
+
+Na začiatku sme si povedali, že Helm je aj *deployment manager*. Takto to vyzerá:
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/helm/values-per-environment.webp" alt="Diagram: Helm Chart nginx-chart so súbormi Chart.yaml, charts, templates (configmap.yaml, deployment.yaml, service.yaml) a values.yaml. Do chartu vedú šípky z troch súborov: dev-values.yaml (Dev Environment), stage-values.yaml (Staging Environment) a prod-values.yaml (Prod Environment)." width="930" height="744" loading="lazy" />
+  <figcaption>Jeden chart, tri prostredia, tri súbory s hodnotami. Zo slajdov, záznam 02:47:53.</figcaption>
+</figure>
+
+Helm má voľbu **`--namespace`** (`-n`) — do ktorého menného priestoru sa release nainštaluje. Spolu s rôznymi values súbormi:
+
+```bash
+helm install web bitnami/nginx -n development --create-namespace -f dev-values.yaml
+helm install web bitnami/nginx -n staging     --create-namespace -f stage-values.yaml
+helm install web bitnami/nginx -n production  --create-namespace -f prod-values.yaml
+```
+
+Manifesty (deployment, service, ConfigMapy) sú v charte rovnaké. Líši sa iba to, čo je vo values: počet replík, porty, zdroje, adresy… *„Čokoľvek, čo sa dá zmeniť, sa nachádza vo values.“* `--create-namespace` menný priestor vytvorí, ak ešte neexistuje.
+
+Na kurze sa `-n` iba spomenul, príkazy vyššie sú ilustračné.
+
+## Otestuj sa
+
+<Question q="Ako zistíš, aké hodnoty chart ponúka?">
+`helm show values bitnami/nginx` (prípadne do súboru `> default.yaml`), alebo `values.yaml` v stiahnutom charte, alebo *Default values* na Artifact Hube.
+</Question>
+
+<Question q="Chart má `replicaCount: 1`, tvoj `values.yaml` má `replicaCount: 4` a príkaz obsahuje `--set replicaCount=3`. Koľko bude podov?">
+Tri. Priorita: predvolené hodnoty < `-f` súbor < `--set`.
+</Question>
+
+<Question q="Ako cez `--set` nastavíš vnorený kľúč `service.ports.http`?">
+Bodkami: `--set service.ports.http=8000`.
+</Question>
+
+<Question q="Spravíš `helm upgrade nginx bitnami/nginx --set replicaCount=2` na releasi s chartom 22.2.3. Čo všetko sa zmení?">
+Počet replík na 2, revízia o jedna — a chart sa aktualizuje na najnovšiu verziu, lebo chýba `--version`.
+</Question>
+
+<Question q="Prečo sa Helmu hovorí deployment manager?">
+Ten istý chart nainštaluješ do rôznych prostredí (menných priestorov cez `-n`) s rôznymi values súbormi — dev, staging, produkcia. Manifesty sú rovnaké, líšia sa hodnoty.
+</Question>
+
+<Question q='Čo je `{{ .Values.replicaCount }}` v šablóne?'>
+Výraz Go šablóny. Pri inštalácii sa nahradí hodnotou `replicaCount` zo zložených hodnôt (predvolené + `-f` + `--set`).
+</Question>
+
+## Cvičenia
+
+### 6.1 · Lab #1: Nginx Mods
+
+Zadanie z kurzu:
+
+> Nainštalujte balík nginx z repozitára bitnami s nasledujúcimi vlastnosťami:
+>
+> - HTTP port nastavte na hodnotu 8000
+> - HTTPS port nastavte na hodnotu 8443
+> - spustite ho v 2 replikách
+>
+> Overte správnosť svojho riešenia.
+
+<p class="practises">Precvičíš: `helm show values`, `--set`, `-f`, `kubectl get`.</p>
+
+<Solution variant="hint">
+V predvolených hodnotách hľadaj `port`. Porty sú na dvoch miestach: `containerPorts` (kde Nginx počúva vo vnútri kontajnera) a `service.ports` (na akých portoch je služba).
+</Solution>
+
+<Solution>
+
+Lektorovo riešenie:
+
+```bash
+helm install nginx bitnami/nginx \
+  --set replicaCount=2 \
+  --set containerPorts.http=8000 \
+  --set containerPorts.https=8443 \
+  --set service.ports.http=8000 \
+  --set service.ports.https=8443
+```
+
+To isté so súborom:
+
+```yaml title="nginx-mods.yaml"
+replicaCount: 2
+containerPorts:
+  http: 8000
+  https: 8443
+service:
+  ports:
+    http: 8000
+    https: 8443
+```
+
+```bash
+helm install nginx bitnami/nginx -f nginx-mods.yaml
+```
+
+Overenie:
+
+```bash
+kubectl get pods                    # 2 pody nginx-…
+kubectl get svc nginx               # PORT(S): 8000:3xxxx/TCP,8443:3xxxx/TCP
+helm get values nginx               # hodnoty, ktoré si zadal
+helm get manifest nginx | grep -E 'replicas:|containerPort:|port:'
+```
+
+Na kurze stačilo aj zmeniť iba `service.ports` — služba je potom na 8000/8443 a posiela ďalej na pomenovaný port `http`/`https` kontajnera, ktorý ostal na 8080/8443. Zadanie sa dá čítať oboma spôsobmi; lektorovo riešenie mení oboje.
+
+</Solution>
+
+### 6.2 · Lab #2: WordPress
+
+Zadanie z kurzu:
+
+> Nainštalujte balík *Wordpress* od *Bitnami*. Zabezpečte tieto vlastnosti:
+>
+> - heslo pre používateľa root pre DBS nastavte na `secret` (ale nie je nutné)
+> - do WordPress-u sa budete vedieť prihlásiť ako používateľ `jano` s heslom `kolobezka`
+> - zabezpečte perzistenciu na úrovni WordPress-u, ako aj databázy
+>   - veľkosť zväzku v prípade WordPress-u nastavte na 100MB
+>   - veľkosť zväzku v prípade databázy nastavte na 200MB
+> - balík nainštalujte do menného priestoru `wordpress`
+> - vytvorte Ingress pomocou host pravidla, kde výsledná aplikácia bude dostupná na adrese `www.wordpress-training.sk`
+>
+> Zistite, čo všetko sa v rámci balíka nainštalovalo.
+
+Na Ingress s host pravidlom potrebuješ upraviť lokálny súbor `hosts` (Windows: `C:\Windows\System32\drivers\etc\hosts`, Linux/macOS: `/etc/hosts`). Ak k nemu prístup nemáš, sprav pravidlo bez hostiteľa, aby bol WordPress dostupný priamo na adrese stroja. Ak je správne nastavená StorageClass (v K3s je), PV ani PVC nemusíš vytvárať — vzniknú samy.
+
+<p class="practises">Precvičíš: values súbor, hodnoty závislostí (MariaDB), `-n`, `--create-namespace`, Ingress, perzistencia.</p>
+
+<Solution variant="hint">
+WordPress je chart s **viacerými aplikáciami**: MariaDB je jeho závislosť. Jej hodnoty sa nastavujú pod kľúčom `mariadb:` (`mariadb.auth…`, `mariadb.primary.persistence…`). V `helm show values bitnami/wordpress` hľadaj `wordpressUsername`, `persistence`, `ingress` a `mariadb`.
+</Solution>
+
+<Solution>
+
+```yaml title="wordpress-values.yaml"
+wordpressUsername: jano
+wordpressPassword: kolobezka
+
+persistence:            # zväzok WordPressu
+  size: 100Mi
+
+ingress:
+  enabled: true
+  hostname: www.wordpress-training.sk
+
+mariadb:                # hodnoty závislosti MariaDB
+  auth:
+    rootPassword: secret
+  primary:
+    persistence:
+      size: 200Mi
+```
+
+```bash
+helm install wp bitnami/wordpress -n wordpress --create-namespace -f wordpress-values.yaml
+```
+
+Do `hosts` na svojom počítači pridaj riadok `<IP> www.wordpress-training.sk` a otvor `http://www.wordpress-training.sk/wp-admin` (jano / kolobezka).
+
+Čo sa nainštalovalo:
+
+```bash
+helm list -n wordpress
+kubectl get all -n wordpress          # deployment WordPressu, StatefulSet MariaDB, služby
+kubectl get pvc,ingress,secrets -n wordpress
+```
+
+Vyrenderovaný chart (overené cez `helm template` s chartom 34.2.6) obsahuje Deployment (WordPress), StatefulSet (MariaDB), tri služby, Ingress, PVC pre WordPress (100Mi; PVC pre MariaDB vznikne zo StatefulSetu s 200Mi), dva Secrety s heslami, ConfigMap, ServiceAccounty, NetworkPolicy a PodDisruptionBudgety. `--create-namespace` je nutný, lebo menný priestor `wordpress` ešte neexistuje.
+
+:::caution[Na kurze labák nevyšiel]
+Na kurze MariaDB nenabehla nikomu. Obraz databázy, ktorý chart v tom čase sťahoval, sa zasekol pri inicializácii databázy a sonda *liveness* pod po čase zostrelila. Návrat na starší chart nepomohol, lebo obraz MariaDB ostal rovnaký — Bitnami charty sťahujú obraz s *rolling* tagom `latest` (`registry-1.docker.io/bitnami/mariadb:latest`), takže každá verzia chartu dostane ten istý, práve najnovší obraz. Riešením by bolo zmeniť cez values obraz databázy, napr. `--set mariadb.image.tag=<funkčná verzia>` (overené cez `helm template`, na kurze neskúšané) — o hodnotách závislostí viac na 2. deň. Ponaučenie od lektora: keď sa zasekneš, ozvi sa. Hodinu sa trápili všetci s tým istým problémom a nikto nič nepovedal.
+:::
+
+</Solution>

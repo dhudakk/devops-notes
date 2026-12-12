@@ -1,0 +1,275 @@
+---
+title: Repozitáre a Artifact Hub
+description: Vyhľadávanie chartov cez helm search hub a Artifact Hub, ako vybrať dobrý chart, verzia chartu vs. verzia aplikácie, Bitnami a pridávanie, aktualizácia a odoberanie repozitárov.
+kind: chapter
+day: 1
+sidebar:
+  order: 2
+  label: 02 · Repozitáre
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- `helm search hub nginx` hľadá v **Artifact Hube**, `helm search repo nginx` v **repozitároch, ktoré si pridal**. Hľadať sa oplatí skôr na webe [artifacthub.io ↗](https://artifacthub.io/).
+- Dobrý chart poznáš podľa: **popularity** (hviezdičky), **kto ho robí** (organizácia, *verified publisher*), **kedy bol naposledy aktualizovaný** a **bezpečnostného reportu**.
+- **Chart version** je verzia balíka. **App version** je verzia aplikácie vo vnútri. Majú samostatný životný cyklus.
+- `helm repo add bitnami https://charts.bitnami.com/bitnami` → `helm repo list` → `helm repo update` (ako `apt update`) → `helm repo remove bitnami`.
+- `helm search repo bitnami/nginx --versions` vypíše všetky verzie chartu.
+</KeyPoints>
+
+## Vyhľadávanie z príkazového riadku
+
+`helm search` má dva podpríkazy:
+
+| Príkaz | Kde hľadá |
+| --- | --- |
+| `helm search hub` | v celom **Artifact Hube** (aj v repozitároch, ktoré nemáš pridané) |
+| `helm search repo` | iba v **repozitároch, ktoré si pridal** cez `helm repo add` |
+
+```bash
+helm search hub | wc -l          # ~18 490 riadkov = všetky charty v hube (1. riadok je hlavička)
+helm search hub nginx | wc -l    # 308
+helm search hub nginx | head
+```
+
+Vypísať celý hub je ako vypísať všetkých obyvateľov Slovenska, keď hľadáš Jura Janošíka. Výsledok je tabuľka so stĺpcami:
+
+```text
+URL                                                 CHART VERSION   APP VERSION   DESCRIPTION
+https://artifacthub.io/packages/helm/cloudpirat...  0.16.14         1.31.7        Nginx is a high-performance HTTP server and rev...
+```
+
+- **URL** — stránka chartu na Artifact Hube (skrátená tromi bodkami),
+- **CHART VERSION** a **APP VERSION** — rozdiel nižšie,
+- **DESCRIPTION** — popis.
+
+Z príkazového riadku sa vyhľadáva nepohodlne. Lektor odporúča hľadať na webe.
+
+## Chart version vs. app version
+
+- **App version** — verzia **aplikácie vo vnútri** balíka. V čase kurzu bola najnovšia verzia Nginxu 1.31.8, takže chart s app version 1.31.7 je o jednu *patch* verziu pozadu. Pri balíku WordPress je app version verzia WordPressu, aj keď je v ňom pribalená MariaDB.
+- **Chart version** — verzia **balíka samotného** (manifestov, šablón, nastavení).
+
+Balíky sa vyvíjajú oddelene od aplikácie. Bitnami vydáva nové verzie chartu často (pridá vlastnosti, opraví šablóny), ale aplikácia vo vnútri ostáva rovnaká:
+
+```bash
+helm search repo bitnami/nginx --versions | head -n 5
+# NAME           CHART VERSION  APP VERSION  DESCRIPTION
+# bitnami/nginx  25.2.13        1.31.8       NGINX Open Source is a web server that can be a...
+# bitnami/nginx  25.2.12        1.31.8       NGINX Open Source is a web server that can be a...
+# bitnami/nginx  25.2.11        1.31.8       NGINX Open Source is a web server that can be a...
+# bitnami/nginx  25.2.10        1.31.8       NGINX Open Source is a web server that can be a...
+```
+
+## Artifact Hub
+
+[artifacthub.io ↗](https://artifacthub.io/) — *„Find, install and publish Cloud Native packages“*. Okrem Helm chartov katalogizuje aj iné balíky (kontajnerové obrazy, pravidlá Falco, KCL moduly…). Vľavo sa dá filtrovať podľa druhu (*Kind: Helm charts*), oficiálnosti a vydavateľa.
+
+Hľadanie `nginx` dalo na webe 370 výsledkov (z príkazového riadku 308 — rovnaký dotaz, iný počet).
+
+### Ako vybrať chart
+
+Z 370 výsledkov chceš ten najlepší. Lektor sa pozerá na štyri veci:
+
+1. **Popularita** — počet hviezdičiek. Dá sa podľa nej aj zoradiť (*Sort: Stars*). Čísla sú oproti GitHubu či Docker Hubu malé (najpopulárnejší výsledok mal 817), ale jedna-dve hviezdičky väčšinou dal iba autor sám sebe.
+2. **Kto za tým stojí** — organizácia (napr. Bitnami, Kubernetes) a odznaky **Verified publisher** (ako na Docker Hube) a **Signed** (balík je podpísaný). Oficiálne balíky majú aj poriadnu dokumentáciu.
+3. **Kedy bol naposledy aktualizovaný** — *Updated 9 days ago* je živý projekt, *5 years ago* je mŕtvy.
+4. **Bezpečnosť** — *Security report*: známka a počet nájdených zraniteľností v obrazoch.
+
+Na stránke chartu je vľavo dokumentácia (obsah súboru `README.md` z chartu), vpravo metaúdaje: verzie chartu s dátumami, verzia aplikácie, odkazy na domovskú stránku a zdroják, obrazy kontajnerov a závislosti. Tlačidlo **Install** ukáže príkazy na inštaláciu, **Default values** predvolené hodnoty.
+
+### Bitnami
+
+Bitnami robí charty pre všetky veľké aplikácie (na hube ich mal 121) aj Docker obrazy, z ktorých tie charty vychádzajú — postavené na vlastnom minimalistickom Debiane. Dokumentácia je vzorová: každá nastaviteľná hodnota je vysvetlená. Spoločné vlastnosti majú všetky ich charty rovnako, napr. dáta, ktoré treba uchovať, sú vždy v jednom priečinku pripravenom na zväzok.
+
+Bitnami kúpila v roku 2019 VMware a VMware v roku 2023 Broadcom. Od **28. augusta 2025** je zadarmo iba obmedzená sada obrazov a chartov (*Bitnami Secure Images*), za zvyšok sa platí. Charty v repozitári stále sú, ale niektoré príklady už nemusia fungovať — upozorní ťa na to aj text po inštalácii.
+
+## Repozitáre
+
+Tlačidlo **Install** na stránke chartu `bitnami/nginx` ukáže dva kroky:
+
+```bash
+helm repo add bitnami https://charts.bitnami.com/bitnami    # 1. pridaj repozitár
+helm install my-nginx bitnami/nginx --version 25.2.13       # 2. nainštaluj chart
+```
+
+`bitnami` je **lokálne meno** repozitára — pod ním ho budeš v príkazoch používať. Za ním je adresa, kde je katalóg všetkých balíkov, ktoré Bitnami poskytuje.
+
+### Pridanie a zoznam
+
+```bash
+helm repo list
+# no repositories to show
+
+helm repo add bitnami https://charts.bitnami.com/bitnami
+# "bitnami" has been added to your repositories
+
+helm repo list
+# NAME     URL
+# bitnami  https://charts.bitnami.com/bitnami
+```
+
+Ak adresa nie je repozitár (alebo už neexistuje), Helm to povie hneď:
+
+```text
+Error: looks like "https://…" is not a valid chart repository or cannot be reached: failed to fetch https://…/index.yaml : 404 Not Found
+```
+
+### Aktualizácia
+
+```bash
+helm repo update
+# Hang tight while we grab the latest from your chart repositories...
+# ...Successfully got an update from the "bitnami" chart repository
+# Update Complete. ⎈Happy Helming!⎈
+```
+
+Ako `apt update`: stiahne aktuálny katalóg každého pridaného repozitára a uloží ho lokálne. Vyhľadávanie a inštalácia potom pracujú s lokálnou kópiou. Je to odporúčaný krok; lektorovi subjektívne rýchlosť nijako nezmenil.
+
+### Hľadanie v pridaných repozitároch
+
+```bash
+helm search repo                  # všetko zo všetkých pridaných repozitárov
+helm search repo | wc -l          # 145 (vrátane hlavičky)
+helm search repo nginx
+# NAME                              CHART VERSION  APP VERSION  DESCRIPTION
+# bitnami/nginx                     25.2.13        1.31.8       NGINX Open Source is a web server that can be a...
+# bitnami/nginx-ingress-controller  12.0.7         1.13.1       NGINX Ingress Controller is an Ingress controll...
+# bitnami/nginx-intel               2.1.15         0.4.9        DEPRECATED NGINX Open Source for Intel is a lig...
+```
+
+Helm hľadá v menách aj popisoch chartov (v metaúdajoch, z ktorých je postavený katalóg). Prepínač `-r` / `--regexp` zapne regulárne výrazy.
+
+:::note[Prečo 144 a nie 121?]
+Lektor sa čudoval, že Bitnami má na hube 121 balíkov, ale `helm search repo` ich vypíše 144. Repozitár obsahuje aj zastarané charty — pri overovaní ich bolo 26 s popisom `DEPRECATED`. Artifact Hub zastarané balíky v zozname nezobrazuje.
+:::
+
+Po pridaní druhého repozitára hľadá `helm search repo` vo všetkých naraz:
+
+```bash
+helm repo add krakazyabra https://krakazyabra.github.io/microservices
+helm search repo nginx
+# bitnami/nginx …
+# bitnami/nginx-ingress-controller …
+# bitnami/nginx-intel …
+# krakazyabra/nginx …            ← 4 výsledky namiesto 3
+```
+
+Prepínač „hľadaj iba v repozitári X“ `helm search repo` nemá. Dá sa však hľadať podľa začiatku mena, lebo meno chartu je `repozitár/chart`:
+
+```bash
+helm search repo bitnami/nginx    # iba charty, ktorých meno začína bitnami/nginx
+helm search repo nginx | grep '^bitnami/'
+```
+
+### Všetky verzie chartu
+
+```bash
+helm search repo bitnami/nginx --versions | head -n 5     # -l, --versions
+```
+
+Bez `--versions` vidíš iba najnovšiu verziu každého chartu.
+
+### Odobratie
+
+```bash
+helm repo remove krakazyabra
+# "krakazyabra" has been removed from your repositories
+```
+
+Pridať, odobrať — nič viac. Na 2. deň uvidíme, že `helm repo add` nie je nutný: meno repozitára je iba alias, aby si nemusel písať celú adresu.
+
+## Otestuj sa
+
+<Question q="Aký je rozdiel medzi `helm search hub` a `helm search repo`?">
+`hub` hľadá v celom Artifact Hube, aj v repozitároch, ktoré nemáš pridané. `repo` hľadá iba v repozitároch, ktoré si pridal cez `helm repo add` (z lokálneho katalógu po `helm repo update`).
+</Question>
+
+<Question q="Chart `bitnami/nginx` má verzie 25.2.12 a 25.2.13, obe s app version 1.31.8. Čo sa zmenilo?">
+Iba balík — šablóny, nastavenia, dokumentácia chartu. Aplikácia (Nginx 1.31.8) je v oboch rovnaká. Chart a aplikácia majú samostatný životný cyklus.
+</Question>
+
+<Question q="Podľa čoho vyberieš chart z 370 výsledkov?">
+Popularita (hviezdičky), kto ho robí (organizácia, Verified publisher, Signed), kedy bol naposledy aktualizovaný a bezpečnostný report.
+</Question>
+
+<Question q="Čo robí `helm repo update` a čomu v Linuxe zodpovedá?">
+Stiahne aktuálny katalóg chartov z každého pridaného repozitára a uloží ho lokálne. Zodpovedá `apt update` (`apt-get update`).
+</Question>
+
+<Question q="Ako nájdeš iba charty z repozitára `bitnami`?">
+Meno chartu je `repozitár/chart`, takže `helm search repo bitnami/` (hľadanie podľa začiatku mena), prípadne `helm search repo nginx | grep '^bitnami/'`. Samostatný prepínač na repozitár nie je.
+</Question>
+
+<Question q="Prečo sa pri inštalácii píše `bitnami/nginx` a nie adresa?">
+`bitnami` je lokálne meno, ktoré si dal repozitáru pri `helm repo add`. Helm si k nemu pamätá adresu.
+</Question>
+
+## Cvičenia
+
+### 2.1 · Nájdi Nginx
+
+Na Artifact Hube nájdi chart Nginx od Bitnami. Zisti jeho najnovšiu chart version, app version, kedy bol aktualizovaný a aký má bezpečnostný report. Potom zisti chart version a app version z príkazového riadku.
+
+<p class="practises">Precvičíš: Artifact Hub, `helm search hub`, `helm search repo`.</p>
+
+<Solution>
+
+Na [artifacthub.io ↗](https://artifacthub.io/) hľadaj `nginx`, filter *Kind: Helm charts*, vydavateľ Bitnami. Verzie a dátumy sú vpravo, *Security report* pod nimi.
+
+```bash
+helm search hub nginx | grep bitnami
+# alebo cez pridaný repozitár:
+helm repo add bitnami https://charts.bitnami.com/bitnami
+helm repo update
+helm search repo bitnami/nginx
+```
+
+</Solution>
+
+### 2.2 · Druhý repozitár
+
+Pridaj repozitár `krakazyabra` (`https://krakazyabra.github.io/microservices`), over ho v zozname, vyhľadaj `nginx` vo všetkých repozitároch a potom iba v `bitnami`. Nakoniec repozitár odober.
+
+<p class="practises">Precvičíš: `helm repo add`, `list`, `remove`, `helm search repo`.</p>
+
+<Solution>
+
+```bash
+helm repo add krakazyabra https://krakazyabra.github.io/microservices
+helm repo list
+helm search repo nginx              # bitnami/… aj krakazyabra/nginx
+helm search repo bitnami/nginx      # iba bitnami
+helm repo remove krakazyabra
+helm repo list                      # ostal iba bitnami
+```
+
+</Solution>
+
+### 2.3 · Koľko verzií?
+
+Zisti, koľko verzií chartu `bitnami/nginx` je v repozitári a ktoré z nich obsahujú Nginx 1.29.2.
+
+<p class="practises">Precvičíš: `--versions`, `awk`, `wc`.</p>
+
+<Solution variant="hint">
+Stĺpce výstupu sú oddelené tabulátormi a medzerami — `awk` ich rozdelí sám, `$1` je meno, `$2` chart version, `$3` app version.
+</Solution>
+
+<Solution>
+
+```bash
+helm search repo bitnami/nginx --versions | awk '$1 == "bitnami/nginx"' | wc -l
+helm search repo bitnami/nginx --versions | awk '$1 == "bitnami/nginx" && $3 == "1.29.2" {print $2}'
+# 22.2.1
+# 22.1.1
+# 22.0.11
+# 22.0.10
+```
+
+Podmienka `$1 == "bitnami/nginx"` vylúči `nginx-ingress-controller` a `nginx-intel`. Pri overovaní v decembri 2026 malo repozitár 287 verzií chartu; číslo časom rastie.
+
+</Solution>

@@ -1,0 +1,47 @@
+---
+title: Postrehy
+description: Headlamp ako nástupca Kubernetes Dashboardu, dselect a správcovia balíčkov, vlastné stroje na kurz z AWS šablóny, prečo kričať, keď niečo nejde, a dva denné boje.
+kind: wisdom
+sidebar:
+  order: 91
+---
+
+Postrehy lektora, ktoré nie sú priamo látkou kurzu. Pri každom je deň, kedy zazneli.
+
+## Headlamp
+
+Na konci kurzu Kubernetes odporučil jeden z účastníkov grafický nástroj **Headlamp**, ktorý používajú vo firme. Lektor ho odvtedy skúšal a páči sa mu viac ako Lens a OpenLens/Freelens: je open source, zadarmo, pekne vyzerá a vie prehľadávať dokumentáciu k objektom (ako `kubectl explain`).
+
+Kedysi existoval oficiálny **Kubernetes Dashboard**, ktorý zanikol — Headlamp sa považuje za jeho nástupcu. Dá sa používať dvoma spôsobmi: ako desktopová aplikácia (pre Linux napr. Flatpak) alebo ako webová aplikácia v kontajneri — v Dockeri alebo priamo v klastri ako pod. Na 2. deň ho nainštalujeme cez Helm.
+
+<p class="wisdom-day">Deň 1</p>
+
+## dselect a pamätníci
+
+Pri zbieraní správcov balíčkov (`apt`, `dnf`, `yum`, `zypper`, `pacman`, `choco`, `winget`) sa lektor pýtal pamätníkov, čo bolo v Debiane pred `apt`. Bol to **dselect** — textový „grafický“ správca balíčkov, kde sa dali vyberať balíky aj verzie. Vo Windowse odporúča **Chocolatey** (`choco`) — je najbližšie tomu, čo poznáme z Linuxu.
+
+<p class="wisdom-day">Deň 1</p>
+
+## Stroj na kurz zo šablóny
+
+Laboratórne stroje v AWS si lektor robí zo **šablóny** (*Launch instance from template*). Pri spustení sa vyberie **profil** — Docker alebo Kubernetes (K3s, bez Dockera) — a podľa neho sa nainštalujú nástroje. Provisioning skript si stroj stiahne z Gitu sám, takže to „začalo pripomínať Ansible“. Zostavenie trvá do pol hodiny.
+
+Stroj má nastavenú životnosť a pri vypnutí (*shutdown*) sa rovno zruší (*terminate*); po 20 dňoch sa zruší sám. **Reboot je v poriadku** — provisioning ním aj končí. Kto má prístup do AWS, vie si takto pripraviť stroj aj sám.
+
+<p class="wisdom-day">Deň 1</p>
+
+## Keď to nejde, kričte
+
+Labák s WordPressom nevyšiel nikomu — chybný obraz MariaDB. Hodinu sa trápili všetci s tým istým a nikto nič nepovedal; každý si myslel, že chyba je u neho.
+
+> „Najviac sa naučíte teraz, keď to nejde.“
+
+Ale keď sa zasekneš, ozvi sa — možno nie si jediný a možno to nie je tvoja chyba.
+
+<p class="wisdom-day">Deň 1</p>
+
+## Dva boje
+
+> „Celý deň je jeden veľký boj: doobeda s hladom a poobede so spánkom.“
+
+<p class="wisdom-day">Deň 1</p>

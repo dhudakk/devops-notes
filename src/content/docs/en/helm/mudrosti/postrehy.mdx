@@ -1,0 +1,47 @@
+---
+title: Observations
+description: Headlamp as the successor to Kubernetes Dashboard, dselect and package managers, course machines from an AWS template, why to speak up when something doesn't work, and the two daily battles.
+kind: wisdom
+sidebar:
+  order: 91
+---
+
+The lecturer's observations that aren't strictly course material. Each shows the day it came up.
+
+## Headlamp
+
+At the end of the Kubernetes course one of the participants recommended **Headlamp**, a GUI tool they use at work. The lecturer has been trying it since and likes it more than Lens and OpenLens/Freelens: it's open source, free, looks good, and can browse the documentation for objects (like `kubectl explain`).
+
+There used to be an official **Kubernetes Dashboard**, which was discontinued — Headlamp is considered its successor. It can be used in two ways: as a desktop app (on Linux e.g. via Flatpak) or as a web app in a container — in Docker or right in the cluster as a pod. On day 2 we'll install it with Helm.
+
+<p class="wisdom-day">Day 1</p>
+
+## dselect and old-timers
+
+While collecting package managers (`apt`, `dnf`, `yum`, `zypper`, `pacman`, `choco`, `winget`), the lecturer asked the old-timers what Debian had before `apt`. It was **dselect** — a text-mode "graphical" package manager where you could pick packages and versions. On Windows he recommends **Chocolatey** (`choco`) — it's the closest to what we know from Linux.
+
+<p class="wisdom-day">Day 1</p>
+
+## A course machine from a template
+
+The lecturer builds the lab machines in AWS from a **template** (*Launch instance from template*). At launch you pick a **profile** — Docker or Kubernetes (K3s, without Docker) — and the tools are installed accordingly. The machine downloads its provisioning script from Git by itself, so it "started to look like Ansible". Building takes up to half an hour.
+
+The machine has a set lifetime, and on *shutdown* it's terminated straight away; after 20 days it terminates itself. **Reboot is fine** — provisioning even ends with one. Anyone with AWS access can prepare a machine like this themselves.
+
+<p class="wisdom-day">Day 1</p>
+
+## When it doesn't work, speak up
+
+The WordPress lab didn't work for anyone — a broken MariaDB image. Everyone struggled with the same thing for an hour and nobody said anything; each thought the fault was theirs.
+
+> "You learn the most right now, when it doesn't work."
+
+But when you get stuck, speak up — you may not be the only one, and it may not be your fault.
+
+<p class="wisdom-day">Day 1</p>
+
+## Two battles
+
+> "The whole day is one big battle: in the morning with hunger, in the afternoon with sleep."
+
+<p class="wisdom-day">Day 1</p>

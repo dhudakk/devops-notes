@@ -1,0 +1,275 @@
+---
+title: Repositories and Artifact Hub
+description: Finding charts with helm search hub and Artifact Hub, how to choose a good chart, chart version vs. app version, Bitnami, and adding, updating, and removing repositories.
+kind: chapter
+day: 1
+sidebar:
+  order: 2
+  label: 02 · Repositories
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- `helm search hub nginx` searches **Artifact Hub**, `helm search repo nginx` the **repositories you've added**. Searching is easier on the web at [artifacthub.io ↗](https://artifacthub.io/).
+- A good chart: **popularity** (stars), **who makes it** (organization, *verified publisher*), **when it was last updated**, and the **security report**.
+- **Chart version** is the version of the package. **App version** is the version of the application inside. They have separate life cycles.
+- `helm repo add bitnami https://charts.bitnami.com/bitnami` → `helm repo list` → `helm repo update` (like `apt update`) → `helm repo remove bitnami`.
+- `helm search repo bitnami/nginx --versions` lists every version of a chart.
+</KeyPoints>
+
+## Searching from the command line
+
+`helm search` has two subcommands:
+
+| Command | Where it searches |
+| --- | --- |
+| `helm search hub` | all of **Artifact Hub** (including repositories you haven't added) |
+| `helm search repo` | only the **repositories you've added** with `helm repo add` |
+
+```bash
+helm search hub | wc -l          # ~18,490 lines = every chart in the hub (line 1 is the header)
+helm search hub nginx | wc -l    # 308
+helm search hub nginx | head
+```
+
+Listing the whole hub is like listing every resident of Slovakia when you're looking for Juraj Jánošík. The result is a table with these columns:
+
+```text
+URL                                                 CHART VERSION   APP VERSION   DESCRIPTION
+https://artifacthub.io/packages/helm/cloudpirat...  0.16.14         1.31.7        Nginx is a high-performance HTTP server and rev...
+```
+
+- **URL** — the chart's page on Artifact Hub (shortened with three dots),
+- **CHART VERSION** and **APP VERSION** — the difference is below,
+- **DESCRIPTION** — the description.
+
+Searching from the command line is clumsy. The lecturer recommends searching on the web.
+
+## Chart version vs. app version
+
+- **App version** — the version of the **application inside** the package. During the course the latest Nginx was 1.31.8, so a chart with app version 1.31.7 is one *patch* version behind. For a WordPress package the app version is WordPress's, even though MariaDB is bundled too.
+- **Chart version** — the version of the **package itself** (manifests, templates, settings).
+
+Packages are developed separately from the application. Bitnami releases new chart versions often (new features, template fixes), while the application inside stays the same:
+
+```bash
+helm search repo bitnami/nginx --versions | head -n 5
+# NAME           CHART VERSION  APP VERSION  DESCRIPTION
+# bitnami/nginx  25.2.13        1.31.8       NGINX Open Source is a web server that can be a...
+# bitnami/nginx  25.2.12        1.31.8       NGINX Open Source is a web server that can be a...
+# bitnami/nginx  25.2.11        1.31.8       NGINX Open Source is a web server that can be a...
+# bitnami/nginx  25.2.10        1.31.8       NGINX Open Source is a web server that can be a...
+```
+
+## Artifact Hub
+
+[artifacthub.io ↗](https://artifacthub.io/) — *"Find, install and publish Cloud Native packages"*. Besides Helm charts it catalogues other packages too (container images, Falco rules, KCL modules…). On the left you can filter by kind (*Kind: Helm charts*), official status, and publisher.
+
+Searching for `nginx` gave 370 results on the web (308 from the command line — same query, different count).
+
+### How to choose a chart
+
+Out of 370 results you want the best one. The lecturer looks at four things:
+
+1. **Popularity** — number of stars. You can sort by it (*Sort: Stars*). The numbers are small compared to GitHub or Docker Hub (the most popular result had 817), but one or two stars usually came from the author.
+2. **Who's behind it** — the organization (e.g. Bitnami, Kubernetes) and the badges **Verified publisher** (like on Docker Hub) and **Signed** (the package is signed). Official packages also have proper documentation.
+3. **When it was last updated** — *Updated 9 days ago* is a living project, *5 years ago* is dead.
+4. **Security** — the *Security report*: a grade and the number of vulnerabilities found in the images.
+
+A chart's page shows the documentation on the left (the chart's `README.md`) and metadata on the right: chart versions with dates, the app version, links to the homepage and source, container images, and dependencies. The **Install** button shows the install commands, **Default values** the default values.
+
+### Bitnami
+
+Bitnami makes charts for every major application (121 on the hub) and the Docker images those charts use — built on its own minimal Debian. The documentation is exemplary: every configurable value is explained. Common features work the same across all their charts; for example, data worth keeping always lives in one folder prepared for a volume.
+
+VMware bought Bitnami in 2019, and Broadcom bought VMware in 2023. Since **28 August 2025** only a limited set of images and charts is free (*Bitnami Secure Images*); the rest is paid. The charts are still in the repository, but some examples may no longer work — the text after installation warns you too.
+
+## Repositories
+
+The **Install** button on the `bitnami/nginx` page shows two steps:
+
+```bash
+helm repo add bitnami https://charts.bitnami.com/bitnami    # 1. add the repository
+helm install my-nginx bitnami/nginx --version 25.2.13       # 2. install the chart
+```
+
+`bitnami` is the repository's **local name** — the one you use in commands. After it comes the address of the catalogue of every package Bitnami offers.
+
+### Adding and listing
+
+```bash
+helm repo list
+# no repositories to show
+
+helm repo add bitnami https://charts.bitnami.com/bitnami
+# "bitnami" has been added to your repositories
+
+helm repo list
+# NAME     URL
+# bitnami  https://charts.bitnami.com/bitnami
+```
+
+If the address isn't a repository (or no longer exists), Helm says so right away:
+
+```text
+Error: looks like "https://…" is not a valid chart repository or cannot be reached: failed to fetch https://…/index.yaml : 404 Not Found
+```
+
+### Updating
+
+```bash
+helm repo update
+# Hang tight while we grab the latest from your chart repositories...
+# ...Successfully got an update from the "bitnami" chart repository
+# Update Complete. ⎈Happy Helming!⎈
+```
+
+Like `apt update`: it downloads the current catalogue of every added repository and stores it locally. Searching and installing then work with the local copy. It's the recommended step; the lecturer didn't notice any speed difference.
+
+### Searching the added repositories
+
+```bash
+helm search repo                  # everything from every added repository
+helm search repo | wc -l          # 145 (including the header)
+helm search repo nginx
+# NAME                              CHART VERSION  APP VERSION  DESCRIPTION
+# bitnami/nginx                     25.2.13        1.31.8       NGINX Open Source is a web server that can be a...
+# bitnami/nginx-ingress-controller  12.0.7         1.13.1       NGINX Ingress Controller is an Ingress controll...
+# bitnami/nginx-intel               2.1.15         0.4.9        DEPRECATED NGINX Open Source for Intel is a lig...
+```
+
+Helm searches chart names and descriptions (the metadata the catalogue is built from). `-r` / `--regexp` turns on regular expressions.
+
+:::note[Why 144 and not 121?]
+The lecturer wondered why Bitnami has 121 packages on the hub but `helm search repo` lists 144. The repository also holds deprecated charts — 26 had `DEPRECATED` in the description when checked. Artifact Hub doesn't list deprecated packages.
+:::
+
+After adding a second repository, `helm search repo` searches all of them at once:
+
+```bash
+helm repo add krakazyabra https://krakazyabra.github.io/microservices
+helm search repo nginx
+# bitnami/nginx …
+# bitnami/nginx-ingress-controller …
+# bitnami/nginx-intel …
+# krakazyabra/nginx …            ← 4 results instead of 3
+```
+
+`helm search repo` has no "only repository X" option. But the chart name is `repository/chart`, so you can search by the start of the name:
+
+```bash
+helm search repo bitnami/nginx    # only charts whose name starts with bitnami/nginx
+helm search repo nginx | grep '^bitnami/'
+```
+
+### Every version of a chart
+
+```bash
+helm search repo bitnami/nginx --versions | head -n 5     # -l, --versions
+```
+
+Without `--versions` you only see the latest version of each chart.
+
+### Removing
+
+```bash
+helm repo remove krakazyabra
+# "krakazyabra" has been removed from your repositories
+```
+
+Add, remove — nothing more. On day 2 we'll see that `helm repo add` isn't strictly needed: the repository name is just an alias so you don't have to type the whole address.
+
+## Test yourself
+
+<Question q="What's the difference between `helm search hub` and `helm search repo`?">
+`hub` searches all of Artifact Hub, including repositories you haven't added. `repo` searches only repositories you added with `helm repo add` (the local catalogue after `helm repo update`).
+</Question>
+
+<Question q="The chart `bitnami/nginx` has versions 25.2.12 and 25.2.13, both with app version 1.31.8. What changed?">
+Only the package — templates, settings, the chart's documentation. The application (Nginx 1.31.8) is the same in both. The chart and the application have separate life cycles.
+</Question>
+
+<Question q="How do you pick a chart out of 370 results?">
+Popularity (stars), who makes it (organization, Verified publisher, Signed), when it was last updated, and the security report.
+</Question>
+
+<Question q="What does `helm repo update` do, and what's its Linux equivalent?">
+It downloads the current chart catalogue from every added repository and stores it locally. Equivalent to `apt update` (`apt-get update`).
+</Question>
+
+<Question q="How do you find only the charts from the `bitnami` repository?">
+The chart name is `repository/chart`, so `helm search repo bitnami/` (searching by the start of the name), or `helm search repo nginx | grep '^bitnami/'`. There's no separate repository option.
+</Question>
+
+<Question q="Why do you write `bitnami/nginx` and not an address when installing?">
+`bitnami` is the local name you gave the repository in `helm repo add`. Helm remembers its address.
+</Question>
+
+## Exercises
+
+### 2.1 · Find Nginx
+
+On Artifact Hub, find the Nginx chart from Bitnami. Find its latest chart version, app version, when it was updated, and its security report. Then get the chart version and app version from the command line.
+
+<p class="practises">Practises: Artifact Hub, `helm search hub`, `helm search repo`.</p>
+
+<Solution>
+
+On [artifacthub.io ↗](https://artifacthub.io/) search for `nginx`, filter *Kind: Helm charts*, publisher Bitnami. Versions and dates are on the right, the *Security report* below them.
+
+```bash
+helm search hub nginx | grep bitnami
+# or through an added repository:
+helm repo add bitnami https://charts.bitnami.com/bitnami
+helm repo update
+helm search repo bitnami/nginx
+```
+
+</Solution>
+
+### 2.2 · A second repository
+
+Add the `krakazyabra` repository (`https://krakazyabra.github.io/microservices`), check it in the list, search for `nginx` in all repositories and then only in `bitnami`. Finally remove the repository.
+
+<p class="practises">Practises: `helm repo add`, `list`, `remove`, `helm search repo`.</p>
+
+<Solution>
+
+```bash
+helm repo add krakazyabra https://krakazyabra.github.io/microservices
+helm repo list
+helm search repo nginx              # bitnami/… and krakazyabra/nginx
+helm search repo bitnami/nginx      # bitnami only
+helm repo remove krakazyabra
+helm repo list                      # only bitnami is left
+```
+
+</Solution>
+
+### 2.3 · How many versions?
+
+Find how many versions of `bitnami/nginx` the repository has and which of them contain Nginx 1.29.2.
+
+<p class="practises">Practises: `--versions`, `awk`, `wc`.</p>
+
+<Solution variant="hint">
+The output columns are separated by tabs and spaces — `awk` splits them itself: `$1` is the name, `$2` the chart version, `$3` the app version.
+</Solution>
+
+<Solution>
+
+```bash
+helm search repo bitnami/nginx --versions | awk '$1 == "bitnami/nginx"' | wc -l
+helm search repo bitnami/nginx --versions | awk '$1 == "bitnami/nginx" && $3 == "1.29.2" {print $2}'
+# 22.2.1
+# 22.1.1
+# 22.0.11
+# 22.0.10
+```
+
+The condition `$1 == "bitnami/nginx"` excludes `nginx-ingress-controller` and `nginx-intel`. When checked in December 2026 the repository had 287 versions of the chart; the number keeps growing.
+
+</Solution>

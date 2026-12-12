@@ -1,0 +1,151 @@
+---
+title: Cheat sheet
+description: Helm commands from the course — repositories, searching, charts, install, upgrade, rollback, and values — chart structure, value precedence, and traps on one page.
+kind: cheatsheet
+sidebar:
+  order: 90
+---
+
+## Commands
+
+<div class="sheet-grid">
+
+```bash title="Repositories and searching" wrap
+helm repo add bitnami https://charts.bitnami.com/bitnami
+helm repo list
+helm repo update                       # like apt update
+helm repo remove bitnami
+
+helm search hub nginx                  # all of Artifact Hub
+helm search repo nginx                 # added repositories
+helm search repo bitnami/nginx         # by the start of the name
+helm search repo bitnami/nginx --versions   # every version
+```
+
+```bash title="A chart without installing" wrap
+helm pull bitnami/nginx                # → nginx-25.2.13.tgz
+helm pull bitnami/nginx --version 22.0.7 --untar
+tar tvf nginx-25.2.13.tgz              # archive contents
+
+helm show chart  bitnami/nginx         # Chart.yaml
+helm show readme bitnami/nginx         # README.md
+helm show values bitnami/nginx > default.yaml
+helm show crds   bitnami/nginx         # extensions (CRDs)
+helm show all    bitnami/nginx
+```
+
+```bash title="Installing and releases" wrap
+helm install www bitnami/nginx         # release www
+helm install nginx bitnami/nginx --version 22.0.7
+helm status www                        # NOTES again
+helm list                              # -A = all namespaces
+helm get manifest www                  # what went to the cluster
+helm get values www                    # my values (--all)
+helm uninstall www
+kubectl get all                        # check in the cluster
+```
+
+```bash title="Upgrade and rollback" wrap
+helm upgrade nginx bitnami/nginx --version 22.0.10
+helm upgrade --install nginx bitnami/nginx   # install if missing
+helm history nginx                     # revisions
+helm rollback nginx 1                  # to REVISION 1 → a new revision
+helm rollback nginx                    # to the previous one
+
+watch -n1 kubectl get pods             # watch pods during changes
+k9s                                    # :helm
+```
+
+```bash title="Custom values" wrap
+helm upgrade nginx bitnami/nginx --set replicaCount=2
+helm upgrade nginx bitnami/nginx --set service.ports.http=8000
+helm upgrade nginx bitnami/nginx -f values.yaml
+helm upgrade nginx bitnami/nginx -f values.yaml --set replicaCount=3
+helm upgrade nginx bitnami/nginx --reuse-values --set replicaCount=3
+
+helm install web bitnami/nginx -n staging --create-namespace -f stage-values.yaml
+```
+
+```yaml title="values.yaml (Lab #1)" wrap
+replicaCount: 2
+containerPorts:          # where Nginx listens in the container
+  http: 8000
+  https: 8443
+service:
+  ports:                 # the service's ports
+    http: 8000
+    https: 8443
+```
+
+</div>
+
+## Chart
+
+<div class="sheet-grid">
+
+```text title="Structure" wrap
+nginx/
+├── Chart.yaml      ← name, version (chart), appVersion
+├── values.yaml     ← default values
+├── README.md       ← documentation (Artifact Hub)
+├── .helmignore
+├── charts/         ← dependencies (common, mariadb…)
+└── templates/      ← Go templates of manifests
+    ├── NOTES.txt   ← text after install
+    ├── _helpers.tpl
+    ├── deployment.yaml
+    └── svc.yaml …
+```
+
+```yaml title="Template" wrap
+spec:
+  replicas: {{ .Values.replicaCount }}
+
+# NOTES.txt
+CHART NAME: {{ .Chart.Name }}
+CHART VERSION: {{ .Chart.Version }}
+APP VERSION: {{ .Chart.AppVersion }}
+
+# filters through a pipe
+namespace: {{ include "common.names.namespace" . | quote }}
+```
+
+</div>
+
+## Concepts
+
+| Concept | What it is |
+| --- | --- |
+| **chart** | a package — YAML manifests (templates) + metadata, a `.tgz` archive |
+| **release** | a chart installed in the cluster, with a name (`www`) |
+| **revision** | a version of a release; +1 with every change (upgrade, values, rollback) |
+| **config / values** | values that adapt the chart (`values.yaml`, `--set`) |
+| **repository** | a place with charts (HTTP server, GitHub); `helm repo add` |
+| **hub** | a catalogue of repositories — [Artifact Hub ↗](https://artifacthub.io/); `helm search hub` |
+| **chart version** | the package's version (`version` in `Chart.yaml`) |
+| **app version** | the version of the application inside (`appVersion`) |
+| **Tiller** | the in-cluster service of Helm 2; gone since Helm 3 |
+
+**Value precedence:** chart defaults < `-f file.yaml` (a later one wins) < `--set`.
+
+**Choosing a chart on Artifact Hub:** stars · organization / Verified publisher / Signed · last update · Security report.
+
+## Traps
+
+| Myth / mistake | Correct |
+| --- | --- |
+| Helm runs in the cluster | it's a client; it calls the Kubernetes API (Tiller was only in Helm 2) |
+| Helm comes with Kubernetes | a separate binary you install |
+| chart version = app version | `version` is the package, `appVersion` the application |
+| a second `helm install` with the same name upgrades | it fails (*cannot reuse a name*) — `helm upgrade` |
+| `helm upgrade` without `--version` stays on the version | it goes to the **latest** chart |
+| `helm rollback nginx 1` → revision 1 | a new revision is created (*Rollback to 1*) |
+| roll back to an app version | to a **revision number** from `helm history` |
+| `-f` overrides `--set` | `--set` has the highest precedence |
+| an upgrade with `-f` remembers old `--set`s | it forgets them — `--reuse-values` |
+| check with `localhost:80` | `kubectl get all`; a LoadBalancer in K3s is `<pending>` (Traefik holds 80/443) → NodePort |
+| delete a release with `kubectl delete` | `helm uninstall` — otherwise the record stays (Secret `sh.helm.release.v1.…`) |
+| `helm search repo -r bitnami` = that repository only | `-r` is regex; search for `bitnami/` |
+| an older chart = an older image | Bitnami pulls images tagged `latest` — change `image.tag` |
+| `-n` creates the namespace | only with `--create-namespace` |
+| dependency values at the top level | under the dependency's name: `mariadb.auth.rootPassword` |

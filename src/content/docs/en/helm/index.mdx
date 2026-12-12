@@ -1,0 +1,27 @@
+---
+title: Helm
+description: The two-day Helm 101 course (lecturer Mirek). Helm as the package manager and deployment manager for Kubernetes — charts, releases, repositories and Artifact Hub, install, upgrade and rollback, custom values, and labs with Nginx and WordPress.
+kind: overview
+sidebar:
+  order: 0
+  label: Course overview
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+import ChapterList from '../../../../components/ChapterList.astro';
+
+## Chapters
+
+<ChapterList course="helm" />
+
+## For revision and beyond the syllabus
+
+<CardGrid>
+  <LinkCard title="Cheat sheet" description="Every Helm command from the course, chart structure, value precedence, and traps on one page." href="/devops-notes/en/helm/tahak/" />
+  <LinkCard title="Mirek's wisdoms" description="The lecturer's observations and advice that aren't strictly course material." href="/devops-notes/en/helm/mudrosti/postrehy/" />
+  <LinkCard title="Sources" description="Slides, lab assignments, which chapter came from which material, and corrections to the lecture." href="/devops-notes/en/helm/zdroje/" />
+</CardGrid>
+
+## Course timeline
+
+1. **Day 1** — from Docker through Kubernetes to Helm. Package manager and deployment manager, Helm in the cluster architecture, Helm 2 with Tiller vs. Helm 3/4. The concepts chart, release, config, repository, and hub. Artifact Hub and choosing a chart, Bitnami, `helm repo`, `helm search`. Anatomy of a chart (`helm pull`, `Chart.yaml`, `values.yaml`, templates, `helm show`). Installing, `status`, `list`, `get manifest`, `uninstall`. Upgrades, revisions, `history` and `rollback`, Helm in k9s. Custom values with `--set` and `-f`, precedence, values for different environments. Labs: Nginx on other ports and WordPress from Bitnami.
