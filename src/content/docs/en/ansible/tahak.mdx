@@ -1,0 +1,167 @@
+---
+title: Cheat sheet
+description: Ansible on one page — installation, SSH, an inventory with groups and variables, ansible.cfg and its search order, ad-hoc commands, the modules from the course, task results, and pitfalls.
+kind: cheatsheet
+sidebar:
+  order: 90
+---
+
+## Commands
+
+<div class="sheet-grid">
+
+```bash title="Preparing the control node" wrap
+sudo apt-get update && sudo apt-get install ansible
+# or a newer version via pip:
+sudo apt-get install python3-pip
+sudo pip3 install --break-system-packages ansible
+ansible --version            # version + config file in use
+
+chmod 600 ~/.ssh/key.pem
+eval $(ssh-agent -s)         # start the agent in this session
+ssh-add ~/.ssh/key.pem
+ssh ubuntu@<IP_UBUNTU>       # confirm the fingerprint (known_hosts)
+```
+
+```bash title="Inventory and configuration" wrap
+ansible ubuntu -i hosts -m ping       # first test → pong
+ansible all -m ping                   # inventory from ansible.cfg
+ansible dbservers -m ping             # a group
+ansible-inventory --graph             # group tree
+ansible-inventory --host ubuntu       # resulting host variables
+
+export ANSIBLE_CONFIG=/path/ansible.cfg
+unset ANSIBLE_CONFIG
+```
+
+```bash title="Ad-hoc commands" wrap
+ansible <hosts> -m <module> -a "k=v k2=v2" [-b] [-K] [-f 10]
+ansible ubuntu -a "uptime"                     # command module
+ansible ubuntu -m shell -a "ps aux | grep ssh" # pipes → shell
+ansible ubuntu -m setup                        # facts
+ansible ubuntu -m setup -a "filter=ansible_hostname"
+ansible all -m setup -a "filter=ansible_distribution*"
+ansible-doc copy                               # module documentation
+```
+
+```bash title="Day 1 modules" wrap
+ansible ubuntu -m reboot -b
+ansible ubuntu -m reboot -a "reboot_timeout=1800" -b
+ansible ubuntu -m hostname -a "name=newname" -b
+ansible ubuntu -m copy -a "src=test.txt dest=/tmp/final.txt"
+ansible ubuntu -m copy -a "src=/tmp/a.txt dest=/tmp/b.txt remote_src=yes"
+ansible ubuntu -m file -a "path=/tmp/test state=directory"
+ansible ubuntu -m file -a "path=/tmp/test state=absent"
+ansible ubuntu -m apt -a "name=cmatrix update_cache=yes" -b
+ansible ubuntu -m package -a "name=cmatrix state=absent" -b
+```
+
+</div>
+
+## Files
+
+<div class="sheet-grid">
+
+```ini title="hosts" wrap
+debian  ansible_connection=local
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu
+redhat  ansible_host=<IP_REDHAT>  ansible_user=ec2-user  ansible_port=22
+
+[webservers]
+debian
+
+[dbservers]
+ubuntu
+redhat
+
+[servers:children]      # a group of groups
+webservers
+dbservers
+
+[all:vars]              # variables for all hosts
+ansible_ssh_private_key_file=/home/admin/.ssh/key.pem
+```
+
+```ini title="ansible.cfg" wrap
+[defaults]
+# the path is relative to ansible.cfg
+inventory=hosts
+```
+
+```text title="Where ansible.cfg is (first wins)" wrap
+1. $ANSIBLE_CONFIG           (the file must exist)
+2. ./ansible.cfg             (current directory)
+3. ~/.ansible.cfg            (hidden, with a dot)
+4. /etc/ansible/ansible.cfg  (global)
+no config: inventory /etc/ansible/hosts
+```
+
+```text title="~/.ssh/config (VS Code Remote-SSH)" wrap
+Host ansible-debian
+    HostName <IP_DEBIAN>
+    User admin
+    IdentityFile ~/.ssh/key.pem
+```
+
+</div>
+
+## Overviews
+
+| Option | Meaning |
+| --- | --- |
+| `-i` | inventory |
+| `-m` | module (default `command`) |
+| `-a` | module arguments `k=v`, no spaces around `=` |
+| `-b` | become — as root via `sudo` |
+| `-K` | ask for the `sudo` password (one for all hosts) |
+| `-u` | SSH user |
+| `-f` | forks — hosts in parallel (default 5) |
+| `-l` | `--limit` — narrow down hosts |
+
+| Inventory variable | Meaning |
+| --- | --- |
+| `ansible_host` | address |
+| `ansible_user` | SSH user (AWS: `admin` / `ubuntu` / `ec2-user`) |
+| `ansible_port` | SSH port (22) |
+| `ansible_ssh_private_key_file` | key (relative to the directory you run from) |
+| `ansible_connection` | `ssh` / `local` |
+| `ansible_become_pass` | `sudo` password (not in plain text!) |
+| `ansible_python_interpreter` | Python on the host (`auto_silent` = no warning) |
+
+| Module | For | Key parameters |
+| --- | --- | --- |
+| `ping` | test SSH + Python | — |
+| `setup` | host facts | `filter` |
+| `command` | a program without a shell | the command directly in `-a` |
+| `shell` | a command through a shell (`\|`, `>`, `&&`) | the command directly in `-a` |
+| `reboot` | reboot and wait | `reboot_timeout` (600 s), `msg`, `pre_reboot_delay` |
+| `hostname` | machine name | `name` |
+| `copy` | a file to the host / on the host | `src`, `dest`, `remote_src`, `mode`, `owner` |
+| `file` | directory, delete, permissions | `path`, `state` (`directory`, `absent`, `touch`) |
+| `apt` | Debian/Ubuntu packages | `name`, `state`, `update_cache` |
+| `package` | packages in general | `name`, `state` |
+
+| Result | Meaning |
+| --- | --- |
+| `SUCCESS` + `"changed": false` | the state already matched, nothing changed |
+| `CHANGED` | Ansible changed the state |
+| `FAILED` | the task failed |
+| `UNREACHABLE` | couldn't connect (SSH, key, fingerprint, machine down) |
+
+Variable precedence: **host > group > `all`**.
+
+## Pitfalls
+
+- `Host key verification failed` → connect to the host once by hand with `ssh`. The fingerprint belongs to the name (`localhost` ≠ `127.0.0.1`).
+- `Permission denied (publickey)` → the key isn't in the agent / wrong `ansible_user`. `UNPROTECTED PRIVATE KEY FILE` → `chmod 600`.
+- `Unable to locate package ansible` → run `apt-get update` first.
+- `No inventory was parsed` → there's no `ansible.cfg` in this directory → `ansible --version`.
+- `inventory=hosts  # comment` in `ansible.cfg` → a `#` after the value is part of the path. Put the comment on its own line (or use `;`).
+- Without `-m` the `command` module runs → pipes and `&&` don't work, use `-m shell`.
+- `-a "cmd=uptime"` with `command`/`shell` → looks for a program called `cmd=uptime`. Write the command directly.
+- `command`/`shell` always report CHANGED. If a module exists, use the module.
+- Rebooting via `command`/`shell` drops the connection → the `reboot` module.
+- There's no `move` module → `copy remote_src=yes` + `file state=absent`.
+- `package` doesn't solve different package names (`apache2` vs. `httpd`) or `apt-get update`.
+- `file state=absent` on a directory deletes it with its contents.
+- There's no rollback — remember the original state.

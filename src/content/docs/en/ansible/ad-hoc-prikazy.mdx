@@ -1,0 +1,472 @@
+---
+title: Ad-hoc Commands and Modules
+description: One-line ansible -m -a commands, modules and their documentation, parallel runs and forks, facts from the setup module, become and the sudo password, rebooting four ways, command vs. shell, hostname, copy, file, moving a file, and installing a package with apt and package — SUCCESS and CHANGED results.
+kind: chapter
+day: 1
+sidebar:
+  order: 4
+  label: 04 · Ad-hoc Commands
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- An **ad-hoc command** = one task from the command line: `ansible <hosts> -m <module> -a "<param>=<value> …"`. Without `-m` the **`command`** module is used.
+- A **module** is a ready-made Ansible tool (`ansible.builtin.copy`, `file`, `apt`…) with parameters. Always rely on the module's **documentation**. Its examples are in YAML (for playbooks) — in an ad-hoc command parameters are written as `key=value` without spaces.
+- `-b` = **become** (sudo), `-K` = ask for the sudo password, `-f` = number of hosts in parallel (default **5**).
+- **SUCCESS** = nothing needed changing, **CHANGED** = Ansible changed the state. Modules work this out themselves (idempotence). `command` and `shell` **always report CHANGED**.
+- **If there's a module for it, use the module**, not `command`/`shell`: `reboot` waits for the machine to come back, `copy` compares checksums, `hostname` knows whether the name already matches.
+</KeyPoints>
+
+## Command shape
+
+```bash
+ansible <hosts> [-i inventory] -m <module> -a "<arguments>" [-b] [-f 10]
+```
+
+| Option | Meaning |
+| --- | --- |
+| `<hosts>` | a host or group from the inventory (`ubuntu`, `dbservers`, `all`) |
+| `-i` | inventory (if not in `ansible.cfg`) |
+| `-m` | module — the default is `command` |
+| `-a` | module arguments: `"name=htop state=present"` |
+| `-b` | *become* — run as root (via `sudo`) |
+| `-K` | `--ask-become-pass` — ask for the `sudo` password |
+| `-u` | connect as this user |
+| `-f` | *forks* — how many hosts at once (default 5) |
+| `-l` | `--limit` — narrow down the hosts |
+
+Examples from the slides:
+
+```bash
+ansible webs -a "echo 'Hello world'" -f 12    # command on the webs group, 12 in parallel
+ansible webs -m hostname -a "name=raspberry"  # hostname module with the name parameter
+ansible rasp1 -m setup                        # everything Ansible finds out about the host
+```
+
+(The slide has `-a "name = raspberry"` with spaces — that doesn't work; `key=value` must have no spaces.)
+
+Ad-hoc commands are a tool for **quick things**: pinging a machine, finding something out or fixing something fast. Real work goes into **playbooks** — lists of tasks in YAML. We get to those on day 2.
+
+## Modules and documentation
+
+A module is a ready-made "utility" for a specific job. The full name has the form `collection.module` — the basic modules are in the **`ansible.builtin`** collection (`ansible.builtin.ping`, `ansible.builtin.copy`…). In ad-hoc commands the short name is enough.
+
+The fastest way to the documentation is Google ("ansible copy module") or the terminal:
+
+```bash
+ansible-doc copy          # description, parameters, examples
+ansible-doc -l            # list of modules
+```
+
+A module page has:
+
+- **Parameters** — the module's inputs (`src`, `dest`, `state`…), each with a type, default, and choices,
+- **Attributes** — what the module supports (e.g. *check mode*),
+- **See also** — related modules,
+- **Examples** — examples in YAML for playbooks,
+- **Return values** — what the module returns.
+
+How to turn a documentation example into an ad-hoc command:
+
+```yaml
+- name: Copy file with owner and permissions
+  ansible.builtin.copy:
+    src: /srv/myfiles/foo.conf
+    dest: /etc/foo.conf
+    mode: '0644'
+```
+
+```bash
+ansible ubuntu -m copy -a "src=/srv/myfiles/foo.conf dest=/etc/foo.conf mode=0644" -b
+```
+
+The lecturer's advice: during the course, try to find solutions in the documentation yourself rather than with a chatbot. You'll understand the context and run into the errors that happen in practice — and recognise them next time.
+
+## Parallel runs
+
+By default Ansible works on **5 hosts at once** (`-f` / *forks*). With 100 machines it starts on five, and when one frees up it moves on to the next.
+
+With several tasks (in a playbook) Ansible goes **task by task**: it finishes task 1 on all hosts, then task 2 on all hosts, and so on. One machine is never at task 20 while another is at task 1. Hosts where a task failed drop out of the following tasks.
+
+## Facts — the `setup` module
+
+```bash
+ansible ubuntu -m setup
+```
+
+The `setup` module finds out **everything possible** about the host: name, distribution, architecture, CPUs, memory, network interfaces, the user's home directory… These **facts** will later be available as variables (e.g. `ansible_hostname`, `ansible_distribution`).
+
+Filter one fact with the `filter` parameter:
+
+```bash
+ansible ubuntu -m setup -a "filter=ansible_hostname"
+```
+
+```text
+ubuntu | SUCCESS => {
+    "ansible_facts": {
+        "ansible_hostname": "ubuntu",
+        ...
+    },
+    "changed": false
+}
+```
+
+The lecturer's advice: when you need to find something out about the system, **look in `setup` first**. Chances are it's already there. Only if it isn't, find it out with your own command.
+
+## Lab tasks
+
+On Ubuntu (only there for now), everything with ad-hoc commands:
+
+1. Reboot the machine in different ways and compare them: `/sbin/reboot` without a module (only `-a`), with the `command` module, with the `shell` module, with the `reboot` module.
+2. Print the current hostname.
+3. Change the hostname to your first and last name.
+4. Restore the original hostname.
+5. Copy a file to `/tmp` on the host.
+6. Create the directory `/tmp/test`.
+7. Move the file from `/tmp` into `/tmp/test`.
+8. Delete the file and the whole `/tmp/test` directory.
+9. Install the `cmatrix` package (the `apt` and `package` modules).
+
+The solutions are in the [exercises](#exercises). Below is what came up along the way.
+
+## Become and the sudo password
+
+`ansible ubuntu -a "/sbin/reboot"` fails with an access error — only root may reboot. Solutions:
+
+- `-a "sudo /sbin/reboot"` — works, but only because `sudo` doesn't ask for a password on AWS images,
+- **`-b`** (*become*) — Ansible runs the whole task via `sudo`. This is the right way and works with every module.
+
+```bash
+ansible ubuntu -m reboot -b
+```
+
+Password-less `sudo` comes from a file in `/etc/sudoers.d/` (created on AWS by cloud-init) with a `NOPASSWD` rule:
+
+```text
+ubuntu ALL=(ALL) NOPASSWD:ALL
+```
+
+A regular server may not have this — `sudo` will want a password. Then:
+
+```bash
+ansible ubuntu -m reboot -b -K          # -K = --ask-become-pass, prompts for the password
+```
+
+The password you type is used for **all** hosts in the run — if each has a different one, it won't help. You can also put the password in the inventory, per host or group:
+
+```ini
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu  ansible_become_pass=<PASSWORD>
+```
+
+A plain-text password in the inventory is bad practice — how to encrypt it (Ansible Vault) comes on another day.
+
+## Rebooting four ways
+
+```bash
+ansible ubuntu -a "/sbin/reboot" -b               # no module = the command module
+ansible ubuntu -m command -a "/sbin/reboot" -b
+ansible ubuntu -m shell -a "/sbin/reboot" -b
+ansible ubuntu -m reboot -b
+```
+
+The first three do the same thing: they run the command, the machine starts rebooting, **the connection drops**, and Ansible reports an error (*UNREACHABLE* or *FAILED*), even though the reboot happened. In a playbook the run would stop here and the following tasks would not run.
+
+The **`reboot`** module reboots the machine, **waits for it to come back up**, and checks that it responds (by default it runs `whoami`). Useful parameters:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `reboot_timeout` | 600 | how many seconds at most to wait for the machine to come back (10 minutes) |
+| `pre_reboot_delay` | 0 | seconds to wait before rebooting |
+| `post_reboot_delay` | 0 | seconds to wait after the reboot before checking |
+| `msg` | *Reboot initiated by Ansible* | message for logged-in users |
+| `test_command` | `whoami` | command that confirms the machine is back |
+
+```bash
+ansible ubuntu -m reboot -a "reboot_timeout=1800 msg='Rebooting soon, save your work'" -b
+```
+
+A server that boots slowly gets a larger `reboot_timeout`.
+
+> **Best practice:** when a module exists for something, use the module. The shell can do everything, but you don't get the return values and error handling a module has. Don't reinvent the wheel.
+
+## `command` vs. `shell`
+
+| | `command` | `shell` |
+| --- | --- | --- |
+| runs | the program directly, **without a shell** | through a shell (`/bin/sh`) |
+| pipes `\|`, redirects `>`, `&&`, `;`, `*` | **no** | yes |
+| environment variables (`$HOME`) | in arguments yes (`expand_argument_vars`, since Ansible 2.16) | yes |
+| when | a simple program run with fixed arguments; safer with user input | when you need shell features |
+
+```bash
+ansible ubuntu -a "echo a | tr a b"           # command: prints "a | tr a b"
+ansible ubuntu -m shell -a "echo a | tr a b"  # shell: prints "b"
+```
+
+`command` is safer with user input: nobody can append `; rm -rf …`, because `;` is just an ordinary character to it.
+
+Both modules **always report CHANGED** — Ansible doesn't know what your command does, it only sees the exit code (0 = OK, anything else FAILED).
+
+:::caution[`cmd=` in an ad-hoc command]
+The `command` module has a `cmd` parameter, but don't write it in an ad-hoc command — put the command into `-a` directly:
+
+```bash
+ansible ubuntu -m command -a "uptime"        # correct
+ansible ubuntu -m command -a "cmd=uptime"    # No such file or directory: b'cmd=uptime'
+```
+
+With `command` and `shell`, the text in `-a` is taken as the command itself, so Ansible looks for a program called `cmd=uptime`. With `shell` it's even sneakier: `cmd=uptime` is a variable assignment to the shell — it finishes without error and does nothing. `cmd:` belongs in YAML in a playbook.
+:::
+
+## Hostname
+
+Find it out:
+
+```bash
+ansible ubuntu -a "hostname"
+ansible ubuntu -m setup -a "filter=ansible_hostname"
+```
+
+Change it (the `hostname` module, `name` parameter, needs root):
+
+```bash
+ansible ubuntu -m hostname -a "name=firstlast" -b
+```
+
+```text
+ubuntu | CHANGED => {
+    "ansible_facts": {
+        "ansible_domain": "",
+        "ansible_fqdn": "firstlast",
+        "ansible_hostname": "firstlast",
+        "ansible_nodename": "firstlast",
+        ...
+    },
+    "changed": true,
+    "name": "firstlast"
+}
+```
+
+Running the same command a second time returns **SUCCESS** and `"changed": false` — the name is already set, nothing changed. That's the advantage of a module over `command`/`shell`.
+
+**Restoring** it: Ansible has no rollback. Remember the original name and set it the same way:
+
+```bash
+ansible ubuntu -m hostname -a "name=ubuntu" -b
+```
+
+You'll see the new name in the prompt only in a new session on the host (log in again).
+
+## Files — `copy` and `file`
+
+**Copying from the control node to the host** — the `copy` module, parameters `src` (a local path, may be relative) and `dest`:
+
+```bash
+echo "This is a mighty test" > test.txt
+ansible ubuntu -m copy -a "src=test.txt dest=/tmp/final.txt"
+```
+
+The file belongs to the user Ansible logged in as. With `-b` both owner and group would be `root`.
+
+`copy` compares the **checksum** of the source and destination. A second run returns SUCCESS. Only when you change the source content does it copy again (CHANGED).
+
+**Copying on the host itself** — `remote_src=yes` says `src` is on the **managed** host, not on the control node:
+
+```bash
+ansible ubuntu -m copy -a "src=/tmp/final.txt dest=/tmp/final-new.txt remote_src=yes" -b
+```
+
+**Directories and deleting** — the `file` module, parameters `path` and `state`:
+
+| `state` | Result |
+| --- | --- |
+| `directory` | the directory exists (creates parents too) |
+| `absent` | the file or directory doesn't exist — deletes a directory **with all its contents** |
+| `touch` | an empty file (or updates the timestamp) |
+| `file` | only checks that the file exists — does **not** create it |
+
+```bash
+ansible ubuntu -m file -a "path=/tmp/test state=directory"
+ansible ubuntu -m file -a "path=/tmp/test state=absent"
+```
+
+Most modules have a `state`. The default is usually `present` ("must exist / must be installed"); the opposite is `absent`.
+
+### Moving a file
+
+There is **no** `move` module in `ansible.builtin`. The quick way is `command`:
+
+```bash
+ansible ubuntu -a "mv /tmp/final.txt /tmp/test/"
+```
+
+The "Ansible way" has two steps — copy on the host and delete the original:
+
+```bash
+ansible ubuntu -m copy -a "src=/tmp/final.txt dest=/tmp/test/ remote_src=yes" && \
+ansible ubuntu -m file -a "path=/tmp/final.txt state=absent"
+```
+
+Two steps are fine. In Ansible what matters is that each step has a clear result and on failure you can see where it failed. For a one-off move just use `mv`. In a playbook meant to run reliably and repeatedly, use modules wherever you can.
+
+## Installing a package — `apt` vs. `package`
+
+```bash
+ansible ubuntu -m apt -a "name=cmatrix update_cache=yes" -b
+ansible ubuntu -m package -a "name=cmatrix" -b
+```
+
+- **`apt`** is a module for one specific package manager (Debian, Ubuntu). It has parameters that only make sense for `apt`, e.g. `update_cache=yes` (run `apt-get update` first) or `cache_valid_time`.
+- **`package`** is generic — it detects which package manager the host has (`apt`, `dnf`, `yum`…) and calls it. It shares only the basic parameters `name` and `state`.
+
+On a fresh Ubuntu, `package` didn't find `cmatrix` — the `apt-get update` was missing. Only after `apt` with `update_cache=yes` did it work.
+
+In practice the lecturer uses the **specific module** for the system. `package` doesn't solve much: packages are often **named differently** across distributions (e.g. `apache2` vs. `httpd`), and each package manager has its quirks (`dnf` refreshes its cache on its own, `apt` doesn't).
+
+## Test yourself
+
+<Question q='Which module does `ansible ubuntu -a "uptime"` use, and why does a pipe `|` not work in it?'>
+`command` — the default module. It runs the program directly, without a shell, so `|` is just an ordinary argument to it. Pipes need `-m shell`.
+</Question>
+
+<Question q="What does `-b` do, and when do you add `-K`?">
+`-b` (*become*) runs the task as root via `sudo`. You add `-K` when `sudo` on the host requires a password — Ansible asks for it and uses it for all hosts in the run.
+</Question>
+
+<Question q="Why is the `reboot` module better for rebooting than `command` or `shell`?">
+`reboot` waits for the machine to come back and checks it (`test_command`, by default `whoami`), with a configurable `reboot_timeout`. With `command`/`shell` the connection drops, Ansible reports an error, and the following tasks in a playbook would not run.
+</Question>
+
+<Question q='The first run of `-m hostname -a "name=x"` returns CHANGED, the second SUCCESS. Why?'>
+The module checks the current state first. On the second run the name is already `x`, so it changes nothing (`"changed": false`). That's idempotence.
+</Question>
+
+<Question q="Why do `command` and `shell` always report CHANGED?">
+Ansible doesn't know what the command does — it only sees the exit code. So it assumes something changed.
+</Question>
+
+<Question q="What does the `remote_src=yes` parameter do in the `copy` module?">
+The source file (`src`) is looked for on the **managed host**, not on the control node — it copies within the host.
+</Question>
+
+<Question q="How do you move a file on the host in Ansible when there is no `move` module?">
+With two tasks: `copy` with `remote_src=yes` to the new place and `file` with `state=absent` on the original. Or quickly with `command` and `mv`.
+</Question>
+
+<Question q="What is the difference between the `apt` and `package` modules?">
+`apt` is for Debian and Ubuntu and has their specific parameters (`update_cache`…). `package` is generic — it uses the host's package manager but knows only the shared parameters (`name`, `state`) and doesn't solve different package names.
+</Question>
+
+<Question q="How do you find the hostname without running a command on the host?">
+From the facts: `ansible ubuntu -m setup -a "filter=ansible_hostname"`.
+</Question>
+
+<Question q="How many hosts does Ansible handle at once and how do you change it?">
+5 by default (*forks*). Change it with `-f 20` (or `forks` in `ansible.cfg`).
+</Question>
+
+## Exercises
+
+### 4.1 · Rebooting four ways
+
+Reboot Ubuntu all four ways. Each time, note what Ansible prints and when it returns. Check `uptime` between attempts.
+
+<p class="practises">Practises: `-a`, `command`, `shell`, `reboot`, `-b`.</p>
+
+<Solution>
+
+```bash
+ansible ubuntu -a "uptime"
+ansible ubuntu -a "/sbin/reboot" -b                 # connection drops → UNREACHABLE/FAILED
+ansible ubuntu -a "uptime"                          # after a while: up 0 min
+ansible ubuntu -m command -a "/sbin/reboot" -b      # same behaviour
+ansible ubuntu -m shell -a "/sbin/reboot" -b        # same behaviour
+ansible ubuntu -m reboot -b                         # waits and returns CHANGED with "rebooted": true
+```
+
+The first three return immediately with an error (the reboot happened, but Ansible doesn't know). `reboot` returns only after the machine is up, successfully and with how long it took (`elapsed`).
+
+</Solution>
+
+### 4.2 · Hostname there and back
+
+Find out Ubuntu's hostname, change it to your first and last name (run it twice and compare the output), and restore the original.
+
+<p class="practises">Practises: `setup` with `filter`, `hostname`, CHANGED vs. SUCCESS.</p>
+
+<Solution>
+
+```bash
+ansible ubuntu -m setup -a "filter=ansible_hostname"     # e.g. "ubuntu" or ip-172-…
+ansible ubuntu -m hostname -a "name=firstlast" -b        # CHANGED
+ansible ubuntu -m hostname -a "name=firstlast" -b        # SUCCESS, "changed": false
+ansible ubuntu -m hostname -a "name=<ORIGINAL_NAME>" -b  # back
+```
+
+On AWS the machine's original name is derived from its private IP (e.g. `ip-172-31-…`).
+
+</Solution>
+
+### 4.3 · Files
+
+Create `test.txt` on Debian, copy it to Ubuntu into `/tmp`, create `/tmp/test`, move the file into it, and finally delete the file and the directory.
+
+<p class="practises">Practises: `copy`, `remote_src`, `file` (`directory`, `absent`).</p>
+
+<Solution>
+
+```bash
+echo "Hello World" > test.txt
+ansible ubuntu -m copy -a "src=test.txt dest=/tmp/test.txt"
+ansible ubuntu -m file -a "path=/tmp/test state=directory"
+
+# move = copy on the host + delete the original
+ansible ubuntu -m copy -a "src=/tmp/test.txt dest=/tmp/test/ remote_src=yes"
+ansible ubuntu -m file -a "path=/tmp/test.txt state=absent"
+ansible ubuntu -a "ls -l /tmp/test"
+
+ansible ubuntu -m file -a "path=/tmp/test/test.txt state=absent"
+ansible ubuntu -m file -a "path=/tmp/test state=absent"     # deletes the directory with its contents
+```
+
+Run each command twice — the second time it returns SUCCESS.
+
+</Solution>
+
+### 4.4 · cmatrix
+
+Install the `cmatrix` package on Ubuntu with `apt`, then try to "install" it again with `package`. What does the second command return?
+
+<p class="practises">Practises: `apt`, `update_cache`, `package`, `state`.</p>
+
+<Solution>
+
+```bash
+ansible ubuntu -m apt -a "name=cmatrix update_cache=yes" -b   # CHANGED
+ansible ubuntu -m package -a "name=cmatrix" -b                # SUCCESS — already installed
+ansible ubuntu -m apt -a "name=cmatrix state=absent" -b       # uninstall
+```
+
+`package` calls `apt` on Ubuntu. Without the earlier `update_cache` it wouldn't find the package on a fresh machine.
+
+</Solution>
+
+### 4.5 · Facts about all hosts
+
+Find out the distribution and its version for all hosts with one command.
+
+<p class="practises">Practises: `setup`, `filter` with a wildcard.</p>
+
+<Solution>
+
+```bash
+ansible all -m setup -a "filter=ansible_distribution*"
+```
+
+It returns `ansible_distribution` (Debian, Ubuntu, RedHat), `ansible_distribution_version`, `ansible_distribution_major_version`, and more. `filter` supports shell-style wildcards.
+
+</Solution>

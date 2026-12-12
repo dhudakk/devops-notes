@@ -1,0 +1,51 @@
+---
+title: Sources
+description: Where each chapter of the Ansible course comes from, what was tested, what is intentionally left out of the notes, and corrections to the lecture.
+kind: sources
+sidebar:
+  order: 99
+---
+
+The **Ansible** course (five days) is taught by Matej. The notes come from a transcript of the recording (Soniox), the course slides (PDF), and the course's shared document with the lab assignments. They are organised by topic, corrected, and extended with questions and exercises. Text that was only on the slides is marked "from the slides".
+
+:::note[What is intentionally left out]
+Links to the video call and to the course repository on the university server, the AWX address and access details from the shared document, the internal tag for the AWS instances, and participants' names. Public machine IPs are replaced with `<IP_UBUNTU>` etc., key names with `key.pem`. Images are rendered directly from the slides (PDF), not from the recording. A slide with a third-party diagram (with a watermark) is not included.
+:::
+
+:::caution[What was and wasn't run]
+No AWS machines were available while writing the notes. Tested locally with **ansible-core 2.22.1** (from pip) against `localhost` with `ansible_connection=local`: the inventory from [chapter 3](/devops-notes/en/ansible/inventar/) (groups, `children`, `vars`, variable precedence via `ansible-inventory --graph/--host`), the `ansible.cfg` search order and `ANSIBLE_CONFIG`, a relative `inventory=` path (resolved from `ansible.cfg`) and `ansible_ssh_private_key_file` (passed to `ssh` unchanged, so relative to the directory you run from), comments in `ansible.cfg` and in the inventory, `ping`, `setup` with `filter`, the default `command` module (a pipe doesn't work, `$HOME` is expanded), `shell`, `-a "cmd=…"` with both `command` and `shell`, `-a "name = x"` with spaces (error), `copy` (repeated runs — SUCCESS, and `remote_src`), `file` (`directory`, `absent`), moving with two commands, defaults (`forks` 5, the `command` module), and module parameters via `ansible-doc` (`reboot`, `apt`, `copy`, `file`, `command`).
+
+**Not run:** creating AWS instances, SSH between machines and `ssh-agent`, installing Ansible on Debian, `reboot`, `hostname`, `apt`/`package`, `-b`/`-K` and `sudo` — these would change the system of the computer the notes were written on. Their output is transcribed from the recording.
+:::
+
+## Materials
+
+| Material | Content |
+| --- | --- |
+| day 1 recording (6 h 49 min; lunch 02:52–04:01) | audio transcript (Soniox), screenshots to check commands |
+| slides *Ansible — IT Automation* (PDF, 65 pages) | theory, configuration, inventory, ad-hoc commands; then playbooks, roles, variables, loops, blocks, debugging |
+| the course's shared document (*Tasks*) | preparing machines in AWS, installing the control node, the *Ad-hoc commands* assignment; assignments for the following days |
+| [docs.ansible.com ↗](https://docs.ansible.com/) | module documentation the lecturer referred to |
+
+## Where each chapter comes from
+
+| Chapter | Source |
+| --- | --- |
+| [01 · What Is Ansible](/devops-notes/en/ansible/co-je-ansible/) | day 1 — recording 00:01–00:25 (the lecturer's connection dropped 00:08–00:11); slides *Ansible*, *Configuration Management*, *Infrastructure as Code*, *How does it work*, *Ansible background*, *Usage*, *Use case 1, 2* |
+| [02 · Preparing the Machines](/devops-notes/en/ansible/priprava-strojov/) | day 1 — recording 00:26–01:45 (AWS: instances, key, security group, disk), 01:14–01:41 (SSH from VS Code), 01:57–02:36 (key to Debian, `ssh-agent`, installation, Fedora Kinoite), 02:37–02:41 (Vagrant), 04:02–04:08 (`id_rsa` key vs. agent); shared document (*Machine preparation*, *Install master node*) |
+| [03 · Inventory and ansible.cfg](/devops-notes/en/ansible/inventar/) | day 1 — recording 02:41–02:52 (`/tmp/hosts`, first `ping`, `Host key verification failed`), 04:08 (`ansible_ssh_private_key_file`), 04:09–04:19 (`ansible.cfg`, precedence, `ANSIBLE_CONFIG`), 04:19–04:31 (groups, `all`, `children`, `vars`, own variables), 04:40 (host variable precedence); slides *Configuration*, *Inventory*; inventory from the frame at 04:26 |
+| [04 · Ad-hoc Commands](/devops-notes/en/ansible/ad-hoc-prikazy/) | day 1 — recording 04:31–04:47 (modules, documentation, `-a`, `-f`, `setup`, the assignment), 05:26–05:53 (consultations: moving, `-b`, `cmd=`, `command` vs. `shell`), 06:11–06:48 (joint walkthrough: reboot, become, hostname, copy, file, move, apt vs. package); slides *Shell commands*, *Modules*, *Facts about node*; shared document (*Ad-hoc commands*); commands checked against frames 06:24–06:45 |
+
+## Corrections
+
+**Day 1**
+
+- **Default module** — the lecturer said a command without `-m` runs "in Bash, in the default shell". The default module is `command`, which does **not** use a shell — pipes, redirects, and `&&` don't work without `-m shell`.
+- **`command` and environment variables** — it was said that `command` has no environment variables like `$HOME`. Since ansible-core 2.16, `command` expands them in its arguments (the `expand_argument_vars` parameter, on by default). What still needs a shell: pipes, redirects, `;`, `&&`, and wildcards.
+- **`cmd=` in an ad-hoc command** — during the consultation it wasn't clear why `-m command -a "cmd=/sbin/reboot"` fails. With `command` and `shell` the whole `-a` text is taken as the command, so Ansible looks for a program called `cmd=/sbin/reboot`. The `cmd` parameter is used in YAML in a playbook.
+- **`reboot_timeout`** — "default 600, about 5 minutes". 600 seconds is **10 minutes**.
+- **The `id_rsa` key and the agent** — it was said that the system automatically loads `id_rsa` keys (and "everything starting with that string") into the agent. In fact the `ssh` client itself tries the default files `~/.ssh/id_rsa`, `id_ecdsa`, `id_ed25519` and their variants (the exact list depends on the OpenSSH version, `man ssh_config` → *IdentityFile*) — without the agent. Other names (e.g. `key.pem`) must be given via `-i`, `ssh-add`, `IdentityFile`, or `ansible_ssh_private_key_file`.
+- **`127.0.0.1` vs. `localhost`** — the lecturer's ping with `ansible_host=127.0.0.1` failed with *Host key verification failed* and worked with `localhost`. He put it down to internal routing. A more likely explanation: he had confirmed the fingerprint with `ssh vagrant@localhost -p 11022`, so `known_hosts` had an entry for `[localhost]:11022` but none for `[127.0.0.1]:11022`.
+- **The *Modules* slide** — `-a "name = raspberry"` with spaces around `=` ends in an error. Correct: `-a "name=raspberry"`.
+- **Versions on the slide** — *ansible-core 2.21*. In December 2026 the latest on PyPI was 2.22.1.
+- **Shared document** — the command `pip3 install -–break-system-packages` contains a dash and an en dash (`-–`). It should be two hyphens: `--break-system-packages`.

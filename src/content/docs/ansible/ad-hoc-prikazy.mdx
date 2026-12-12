@@ -1,0 +1,472 @@
+---
+title: Ad-hoc príkazy a moduly
+description: Jednoriadkové príkazy ansible -m -a, moduly a ich dokumentácia, paralelný beh a forks, fakty z modulu setup, become a heslo pre sudo, reboot štyrmi spôsobmi, command vs. shell, hostname, copy, file, presun súboru a inštalácia balíka cez apt a package — výsledky SUCCESS a CHANGED.
+kind: chapter
+day: 1
+sidebar:
+  order: 4
+  label: 04 · Ad-hoc príkazy
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **Ad-hoc príkaz** = jedna úloha z príkazového riadku: `ansible <hosty> -m <modul> -a "<param>=<hodnota> …"`. Bez `-m` sa použije modul **`command`**.
+- **Modul** je hotový nástroj Ansiblu (`ansible.builtin.copy`, `file`, `apt`…) s parametrami. Vždy sa opieraj o **dokumentáciu** modulu. Príklady v nej sú v YAML (pre playbooky) — v ad-hoc príkaze sa parametre píšu ako `kľúč=hodnota` bez medzier.
+- `-b` = **become** (sudo), `-K` = opýtaj sa na heslo pre sudo, `-f` = počet paralelných hostov (predvolene **5**).
+- **SUCCESS** = nebolo treba nič meniť, **CHANGED** = Ansible stav zmenil. Moduly to zisťujú samy (idempotencia). `command` a `shell` hlásia **vždy CHANGED**.
+- **Ak na to existuje modul, použi modul**, nie `command`/`shell`: `reboot` počká, kým sa stroj vráti, `copy` porovná kontrolný súčet, `hostname` vie, či meno už sedí.
+</KeyPoints>
+
+## Tvar príkazu
+
+```bash
+ansible <hosty> [-i inventár] -m <modul> -a "<argumenty>" [-b] [-f 10]
+```
+
+| Prepínač | Význam |
+| --- | --- |
+| `<hosty>` | host alebo skupina z inventára (`ubuntu`, `dbservers`, `all`) |
+| `-i` | inventár (ak nie je v `ansible.cfg`) |
+| `-m` | modul — predvolený je `command` |
+| `-a` | argumenty modulu: `"name=htop state=present"` |
+| `-b` | *become* — spusti ako root (cez `sudo`) |
+| `-K` | `--ask-become-pass` — opýtaj sa na heslo pre `sudo` |
+| `-u` | pripoj sa ako tento používateľ |
+| `-f` | *forks* — koľko hostov naraz (predvolene 5) |
+| `-l` | `--limit` — zúž výber hostov |
+
+Príklady zo slajdov:
+
+```bash
+ansible webs -a "echo 'Hello world'" -f 12    # príkaz na skupine webs, 12 paralelne
+ansible webs -m hostname -a "name=raspberry"  # modul hostname s parametrom name
+ansible rasp1 -m setup                        # všetko, čo Ansible o hoste zistí
+```
+
+(Na slajde je `-a "name = raspberry"` s medzerami — tak to nefunguje, `kľúč=hodnota` musí byť bez medzier.)
+
+Ad-hoc príkazy sú pomôcka na **rýchle veci**: pingnúť stroj, niečo rýchlo zistiť alebo opraviť. Riadna práca sa píše do **playbookov** — zoznamov úloh v YAML. K tým sa dostaneme na 2. deň.
+
+## Moduly a dokumentácia
+
+Modul je hotová „utilitka“ na konkrétnu vec. Plné meno má tvar `kolekcia.modul` — základné moduly sú v kolekcii **`ansible.builtin`** (`ansible.builtin.ping`, `ansible.builtin.copy`…). V ad-hoc príkazoch stačí krátke meno.
+
+Dokumentáciu nájdeš najrýchlejšie cez Google („ansible copy module“) alebo v termináli:
+
+```bash
+ansible-doc copy          # popis, parametre, príklady
+ansible-doc -l            # zoznam modulov
+```
+
+Stránka modulu má:
+
+- **Parameters** — vstupy modulu (`src`, `dest`, `state`…), pri každom typ, predvolená hodnota a možnosti,
+- **Attributes** — čo modul podporuje (napr. *check mode*),
+- **See also** — príbuzné moduly,
+- **Examples** — príklady v YAML pre playbooky,
+- **Return values** — čo modul vráti.
+
+Ako prepísať príklad z dokumentácie na ad-hoc príkaz:
+
+```yaml
+- name: Copy file with owner and permissions
+  ansible.builtin.copy:
+    src: /srv/myfiles/foo.conf
+    dest: /etc/foo.conf
+    mode: '0644'
+```
+
+```bash
+ansible ubuntu -m copy -a "src=/srv/myfiles/foo.conf dest=/etc/foo.conf mode=0644" -b
+```
+
+Lektorova rada: počas kurzu sa snaž riešenia hľadať v dokumentácii sám, nie cez chatbota. Pochopíš súvislosti a stretneš sa s chybami, ktoré v praxi vznikajú — a nabudúce ich spoznáš.
+
+## Paralelný beh
+
+Ansible predvolene pracuje na **5 hostoch naraz** (`-f` / *forks*). Pri 100 strojoch začne na piatich, a keď sa niektorý uvoľní, pustí sa do ďalšieho.
+
+Pri viacerých úlohách (v playbooku) ide Ansible **po úlohách**: úlohu 1 dokončí na všetkých hostoch, potom úlohu 2 na všetkých atď. Nestane sa, že jeden stroj je na úlohe 20 a iný na úlohe 1. Hosty, na ktorých úloha zlyhala, z ďalších úloh vypadnú.
+
+## Fakty — modul `setup`
+
+```bash
+ansible ubuntu -m setup
+```
+
+Modul `setup` zistí o hoste **všetko možné**: meno, distribúciu, architektúru, procesory, pamäť, sieťové rozhrania, domovský priečinok používateľa… Tieto **fakty** (*facts*) budú neskôr dostupné ako premenné (napr. `ansible_hostname`, `ansible_distribution`).
+
+Konkrétny fakt vyfiltruješ parametrom `filter`:
+
+```bash
+ansible ubuntu -m setup -a "filter=ansible_hostname"
+```
+
+```text
+ubuntu | SUCCESS => {
+    "ansible_facts": {
+        "ansible_hostname": "ubuntu",
+        ...
+    },
+    "changed": false
+}
+```
+
+Rada lektora: keď potrebuješ niečo o systéme zistiť, **najprv sa pozri do `setup`**. Je veľká šanca, že to tam už je. Až keď nie, zisťuj to vlastným príkazom.
+
+## Úlohy z labáku
+
+Na Ubuntu (zatiaľ iba na ňom), všetko cez ad-hoc príkazy:
+
+1. Reštartuj stroj rôznymi spôsobmi a porovnaj ich: `/sbin/reboot` bez modulu (iba `-a`), cez modul `command`, cez modul `shell`, cez modul `reboot`.
+2. Vypíš aktuálny hostname.
+3. Zmeň hostname na svoje meno a priezvisko.
+4. Vráť pôvodný hostname.
+5. Skopíruj súbor do `/tmp` na hoste.
+6. Vytvor priečinok `/tmp/test`.
+7. Presuň súbor z `/tmp` do `/tmp/test`.
+8. Zmaž súbor aj celý priečinok `/tmp/test`.
+9. Nainštaluj balík `cmatrix` (moduly `apt` a `package`).
+
+Riešenia sú v [cvičeniach](#cvičenia). Ďalej je, čo sa pri nich ukázalo.
+
+## Become a heslo pre sudo
+
+`ansible ubuntu -a "/sbin/reboot"` skončí s chybou prístupu — reštart smie iba root. Riešenia:
+
+- `-a "sudo /sbin/reboot"` — funguje, ale iba vďaka tomu, že na AWS obrazoch nepýta `sudo` heslo,
+- **`-b`** (*become*) — Ansible celú úlohu spustí cez `sudo`. Toto je správna cesta a funguje s každým modulom.
+
+```bash
+ansible ubuntu -m reboot -b
+```
+
+`sudo` bez hesla zabezpečuje súbor v `/etc/sudoers.d/` (na AWS ho vytvorí cloud-init) s pravidlom `NOPASSWD`:
+
+```text
+ubuntu ALL=(ALL) NOPASSWD:ALL
+```
+
+Na bežnom serveri to tak byť nemusí — `sudo` bude chcieť heslo. Potom:
+
+```bash
+ansible ubuntu -m reboot -b -K          # -K = --ask-become-pass, opýta sa na heslo
+```
+
+Zadané heslo sa použije pre **všetky** hosty v behu — ak má každý iné heslo, nepomôže. Heslo vieš dať aj do inventára, pre host alebo skupinu:
+
+```ini
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu  ansible_become_pass=<HESLO>
+```
+
+Heslo v čistom texte v inventári je zlá prax — ako ho zašifrovať (Ansible Vault), bude ďalší deň.
+
+## Reboot štyrmi spôsobmi
+
+```bash
+ansible ubuntu -a "/sbin/reboot" -b               # bez modulu = modul command
+ansible ubuntu -m command -a "/sbin/reboot" -b
+ansible ubuntu -m shell -a "/sbin/reboot" -b
+ansible ubuntu -m reboot -b
+```
+
+Prvé tri urobia to isté: spustia príkaz, stroj sa začne reštartovať, **spojenie sa preruší** a Ansible hlási chybu (*UNREACHABLE* alebo *FAILED*), hoci reštart prebehol. V playbooku by tu beh skončil a ďalšie úlohy by sa nevykonali.
+
+Modul **`reboot`** stroj reštartuje, **počká, kým naběhne**, a overí, že odpovedá (predvolene spustí `whoami`). Užitočné parametre:
+
+| Parameter | Predvolene | Význam |
+| --- | --- | --- |
+| `reboot_timeout` | 600 | koľko sekúnd najviac čakať, kým stroj naběhne (10 minút) |
+| `pre_reboot_delay` | 0 | koľko sekúnd počkať pred reštartom |
+| `post_reboot_delay` | 0 | koľko sekúnd počkať po reštarte pred overením |
+| `msg` | *Reboot initiated by Ansible* | správa pre prihlásených používateľov |
+| `test_command` | `whoami` | príkaz, ktorým overí, že stroj je späť |
+
+```bash
+ansible ubuntu -m reboot -a "reboot_timeout=1800 msg='Reštart o chvíľu, ulož si prácu'" -b
+```
+
+Server, ktorý štartuje dlho, dostane väčší `reboot_timeout`.
+
+> **Best practice:** keď na niečo existuje modul, použi modul. Shellom vieš urobiť všetko, ale nedostaneš návratové hodnoty a spracovanie chýb, ktoré modul má. Nevymýšľaj teplú vodu.
+
+## `command` vs. `shell`
+
+| | `command` | `shell` |
+| --- | --- | --- |
+| spúšťa | program priamo, **bez shellu** | cez shell (`/bin/sh`) |
+| rúry `\|`, presmerovania `>`, `&&`, `;`, `*` | **nie** | áno |
+| premenné prostredia (`$HOME`) | v argumentoch áno (`expand_argument_vars`, od Ansible 2.16) | áno |
+| kedy | jednoduché spustenie programu s pevnými argumentmi, bezpečnejšie pri vstupe od používateľa | keď potrebuješ možnosti shellu |
+
+```bash
+ansible ubuntu -a "echo a | tr a b"           # command: vypíše „a | tr a b“
+ansible ubuntu -m shell -a "echo a | tr a b"  # shell: vypíše „b“
+```
+
+`command` je bezpečnejší pri vstupe od používateľa: nikto doň nepripojí `; rm -rf …`, lebo `;` je preň obyčajný znak.
+
+Obidva moduly hlásia **vždy CHANGED** — Ansible nevie, čo tvoj príkaz robí, vidí iba návratový kód (0 = OK, inak FAILED).
+
+:::caution[`cmd=` v ad-hoc príkaze]
+Modul `command` má parameter `cmd`, ale v ad-hoc príkaze ho nepíš — príkaz daj do `-a` priamo:
+
+```bash
+ansible ubuntu -m command -a "uptime"        # správne
+ansible ubuntu -m command -a "cmd=uptime"    # No such file or directory: b'cmd=uptime'
+```
+
+Pri `command` a `shell` sa text v `-a` berie ako samotný príkaz, takže Ansible hľadá program `cmd=uptime`. Pri `shell` je to ešte zradnejšie: `cmd=uptime` je pre shell priradenie premennej — dobehne bez chyby a nič neurobí. `cmd:` patrí do YAML v playbooku.
+:::
+
+## Hostname
+
+Zistiť:
+
+```bash
+ansible ubuntu -a "hostname"
+ansible ubuntu -m setup -a "filter=ansible_hostname"
+```
+
+Zmeniť (modul `hostname`, parameter `name`, potrebuje root):
+
+```bash
+ansible ubuntu -m hostname -a "name=menopriezvisko" -b
+```
+
+```text
+ubuntu | CHANGED => {
+    "ansible_facts": {
+        "ansible_domain": "",
+        "ansible_fqdn": "menopriezvisko",
+        "ansible_hostname": "menopriezvisko",
+        "ansible_nodename": "menopriezvisko",
+        ...
+    },
+    "changed": true,
+    "name": "menopriezvisko"
+}
+```
+
+Druhé spustenie toho istého príkazu vráti **SUCCESS** a `"changed": false` — meno už je nastavené, nič sa nemenilo. To je výhoda modulu oproti `command`/`shell`.
+
+**Vrátenie** späť: žiadny rollback v Ansibli neexistuje. Pôvodné meno si zapamätaj a nastav ho rovnako:
+
+```bash
+ansible ubuntu -m hostname -a "name=ubuntu" -b
+```
+
+Nové meno v prompte uvidíš až v novej relácii na hoste (znova sa prihlás).
+
+## Súbory — `copy` a `file`
+
+**Kopírovanie z riadiaceho uzla na host** — modul `copy`, parametre `src` (lokálna cesta, môže byť relatívna) a `dest`:
+
+```bash
+echo "Toto je mocný test" > test.txt
+ansible ubuntu -m copy -a "src=test.txt dest=/tmp/final.txt"
+```
+
+Súbor patrí používateľovi, ktorým sa Ansible prihlásil. S `-b` by vlastník aj skupina boli `root`.
+
+`copy` porovnáva **kontrolný súbor** (`checksum`) zdroja a cieľa. Druhé spustenie vráti SUCCESS. Až keď zmeníš obsah zdroja, kopíruje znova (CHANGED).
+
+**Kopírovanie na hoste samom** — `remote_src=yes` hovorí, že `src` je na **spravovanom** hoste, nie na riadiacom uzle:
+
+```bash
+ansible ubuntu -m copy -a "src=/tmp/final.txt dest=/tmp/final-new.txt remote_src=yes" -b
+```
+
+**Priečinky a mazanie** — modul `file`, parameter `path` a `state`:
+
+| `state` | Výsledok |
+| --- | --- |
+| `directory` | priečinok existuje (vytvorí aj rodičovské) |
+| `absent` | súbor alebo priečinok neexistuje — priečinok zmaže **celý aj s obsahom** |
+| `touch` | prázdny súbor (alebo aktualizuje čas) |
+| `file` | iba overí, že súbor existuje — **nevytvorí** ho |
+
+```bash
+ansible ubuntu -m file -a "path=/tmp/test state=directory"
+ansible ubuntu -m file -a "path=/tmp/test state=absent"
+```
+
+Väčšina modulov má `state`. Predvolený býva `present` („má existovať / má byť nainštalované“), opak je `absent`.
+
+### Presun súboru
+
+Modul `move` v `ansible.builtin` **neexistuje**. Rýchla cesta je `command`:
+
+```bash
+ansible ubuntu -a "mv /tmp/final.txt /tmp/test/"
+```
+
+„Ansible cesta“ má dva kroky — skopírovať na hoste a zmazať originál:
+
+```bash
+ansible ubuntu -m copy -a "src=/tmp/final.txt dest=/tmp/test/ remote_src=yes" && \
+ansible ubuntu -m file -a "path=/tmp/final.txt state=absent"
+```
+
+Že je to v dvoch krokoch, nevadí. V Ansibli ide o to, aby každý krok mal jasný výsledok a pri chybe bolo vidieť, kde to zlyhalo. Pre jednorazový presun pokojne použi `mv`. V playbooku, ktorý má bežať spoľahlivo a opakovane, používaj moduly, kde sa dá.
+
+## Inštalácia balíka — `apt` vs. `package`
+
+```bash
+ansible ubuntu -m apt -a "name=cmatrix update_cache=yes" -b
+ansible ubuntu -m package -a "name=cmatrix" -b
+```
+
+- **`apt`** je modul pre konkrétny balíčkovací systém (Debian, Ubuntu). Má parametre, ktoré dávajú zmysel iba pre `apt`, napr. `update_cache=yes` (najprv `apt-get update`) alebo `cache_valid_time`.
+- **`package`** je všeobecný — sám zistí, aký balíčkovací systém host má (`apt`, `dnf`, `yum`…), a zavolá ho. Spoločné má iba základné parametre `name` a `state`.
+
+Na čerstvom Ubuntu `package` balík `cmatrix` nenašiel — chýbal `apt-get update`. Až po `apt` s `update_cache=yes` to išlo.
+
+Lektor v praxi používa **konkrétny modul** pre daný systém. `package` totiž veľa nevyrieši: balíky sa v rôznych distribúciách často **volajú inak** (napr. `apache2` vs. `httpd`) a každý balíčkovací systém má svoje špecifiká (`dnf` si cache obnovuje sám, `apt` nie).
+
+## Otestuj sa
+
+<Question q='Aký modul použije `ansible ubuntu -a "uptime"` a prečo v ňom nefunguje rúra `|`?'>
+`command` — predvolený modul. Spúšťa program priamo, bez shellu, takže `|` je preň obyčajný argument. Pre rúry treba `-m shell`.
+</Question>
+
+<Question q="Čo robí `-b` a kedy pridáš `-K`?">
+`-b` (*become*) spustí úlohu ako root cez `sudo`. `-K` pridáš, keď `sudo` na hoste vyžaduje heslo — Ansible sa naň opýta a použije ho pre všetky hosty v behu.
+</Question>
+
+<Question q="Prečo je na reštart lepší modul `reboot` ako `command` alebo `shell`?">
+`reboot` počká, kým sa stroj vráti, a overí ho (`test_command`, predvolene `whoami`), s nastaviteľným `reboot_timeout`. Pri `command`/`shell` sa spojenie preruší, Ansible hlási chybu a ďalšie úlohy v playbooku by sa nevykonali.
+</Question>
+
+<Question q='Prvé spustenie `-m hostname -a "name=x"` vráti CHANGED, druhé SUCCESS. Prečo?'>
+Modul najprv zistí aktuálny stav. Pri druhom behu už meno je `x`, takže nič nemení (`"changed": false`). To je idempotencia.
+</Question>
+
+<Question q="Prečo `command` a `shell` hlásia vždy CHANGED?">
+Ansible nevie, čo príkaz robí — vidí iba návratový kód. Preto predpokladá, že sa niečo zmenilo.
+</Question>
+
+<Question q="Čo urobí parameter `remote_src=yes` v module `copy`?">
+Zdrojový súbor (`src`) sa hľadá na **spravovanom hoste**, nie na riadiacom uzle — kopíruje sa v rámci hosta.
+</Question>
+
+<Question q="Ako v Ansibli presunieš súbor na hoste, keď modul `move` neexistuje?">
+Dvomi úlohami: `copy` s `remote_src=yes` do nového miesta a `file` s `state=absent` na pôvodný súbor. Alebo rýchlo `command` s `mv`.
+</Question>
+
+<Question q="Aký je rozdiel medzi modulmi `apt` a `package`?">
+`apt` je pre Debian a Ubuntu a má ich špecifické parametre (`update_cache`…). `package` je všeobecný — použije balíčkovací systém hosta, ale pozná iba spoločné parametre (`name`, `state`) a nevyrieši rozdielne mená balíkov.
+</Question>
+
+<Question q="Ako zistíš hostname bez spúšťania príkazu na hoste?">
+Z faktov: `ansible ubuntu -m setup -a "filter=ansible_hostname"`.
+</Question>
+
+<Question q="Koľko hostov naraz Ansible spracúva a ako to zmeníš?">
+Predvolene 5 (*forks*). Zmeníš to prepínačom `-f 20` (alebo `forks` v `ansible.cfg`).
+</Question>
+
+## Cvičenia
+
+### 4.1 · Reboot štyrmi spôsobmi
+
+Reštartuj Ubuntu všetkými štyrmi spôsobmi. Pri každom si všimni, čo Ansible vypíše a kedy sa vráti. Medzi pokusmi over `uptime`.
+
+<p class="practises">Precvičíš: `-a`, `command`, `shell`, `reboot`, `-b`.</p>
+
+<Solution>
+
+```bash
+ansible ubuntu -a "uptime"
+ansible ubuntu -a "/sbin/reboot" -b                 # spojenie sa preruší → UNREACHABLE/FAILED
+ansible ubuntu -a "uptime"                          # po chvíli: up 0 min
+ansible ubuntu -m command -a "/sbin/reboot" -b      # rovnaké správanie
+ansible ubuntu -m shell -a "/sbin/reboot" -b        # rovnaké správanie
+ansible ubuntu -m reboot -b                         # počká a vráti CHANGED s "rebooted": true
+```
+
+Prvé tri sa vrátia hneď s chybou (reštart prebehol, ale Ansible to nevie). `reboot` sa vráti až po naběhnutí stroja, s úspechom a s časom, ako dlho to trvalo (`elapsed`).
+
+</Solution>
+
+### 4.2 · Hostname tam a späť
+
+Zisti hostname Ubuntu, zmeň ho na svoje meno a priezvisko (spusti dvakrát a porovnaj výstup) a vráť pôvodné.
+
+<p class="practises">Precvičíš: `setup` s `filter`, `hostname`, CHANGED vs. SUCCESS.</p>
+
+<Solution>
+
+```bash
+ansible ubuntu -m setup -a "filter=ansible_hostname"     # napr. "ubuntu" alebo ip-172-…
+ansible ubuntu -m hostname -a "name=menopriezvisko" -b   # CHANGED
+ansible ubuntu -m hostname -a "name=menopriezvisko" -b   # SUCCESS, "changed": false
+ansible ubuntu -m hostname -a "name=<PÔVODNÉ_MENO>" -b   # späť
+```
+
+Na AWS má stroj pôvodne meno odvodené zo súkromnej IP (napr. `ip-172-31-…`).
+
+</Solution>
+
+### 4.3 · Súbory
+
+Vytvor na Debiane `test.txt`, skopíruj ho na Ubuntu do `/tmp`, vytvor `/tmp/test`, presuň do neho súbor a nakoniec zmaž súbor aj priečinok.
+
+<p class="practises">Precvičíš: `copy`, `remote_src`, `file` (`directory`, `absent`).</p>
+
+<Solution>
+
+```bash
+echo "Hello World" > test.txt
+ansible ubuntu -m copy -a "src=test.txt dest=/tmp/test.txt"
+ansible ubuntu -m file -a "path=/tmp/test state=directory"
+
+# presun = kópia na hoste + zmazanie originálu
+ansible ubuntu -m copy -a "src=/tmp/test.txt dest=/tmp/test/ remote_src=yes"
+ansible ubuntu -m file -a "path=/tmp/test.txt state=absent"
+ansible ubuntu -a "ls -l /tmp/test"
+
+ansible ubuntu -m file -a "path=/tmp/test/test.txt state=absent"
+ansible ubuntu -m file -a "path=/tmp/test state=absent"     # zmaže priečinok aj s obsahom
+```
+
+Každý z týchto príkazov spusti dvakrát — druhýkrát vráti SUCCESS.
+
+</Solution>
+
+### 4.4 · cmatrix
+
+Nainštaluj na Ubuntu balík `cmatrix` cez `apt` a potom ho skús „nainštalovať“ znova cez `package`. Čo vráti druhý príkaz?
+
+<p class="practises">Precvičíš: `apt`, `update_cache`, `package`, `state`.</p>
+
+<Solution>
+
+```bash
+ansible ubuntu -m apt -a "name=cmatrix update_cache=yes" -b   # CHANGED
+ansible ubuntu -m package -a "name=cmatrix" -b                # SUCCESS — už je nainštalovaný
+ansible ubuntu -m apt -a "name=cmatrix state=absent" -b       # odinštalovanie
+```
+
+`package` na Ubuntu zavolá `apt`. Bez predchádzajúceho `update_cache` by na čerstvom stroji balík nenašiel.
+
+</Solution>
+
+### 4.5 · Fakty o všetkých hostoch
+
+Zisti pre všetky hosty distribúciu a jej verziu jedným príkazom.
+
+<p class="practises">Precvičíš: `setup`, `filter` so zástupným znakom.</p>
+
+<Solution>
+
+```bash
+ansible all -m setup -a "filter=ansible_distribution*"
+```
+
+Vráti `ansible_distribution` (Debian, Ubuntu, RedHat), `ansible_distribution_version`, `ansible_distribution_major_version` a ďalšie. `filter` podporuje zástupné znaky ako v shelli.
+
+</Solution>

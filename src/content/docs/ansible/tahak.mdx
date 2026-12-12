@@ -1,0 +1,167 @@
+---
+title: Ťahák
+description: Ansible na jednej stránke — inštalácia, SSH, inventár so skupinami a premennými, ansible.cfg a poradie hľadania, ad-hoc príkazy, moduly z kurzu, výsledky úloh a pasce.
+kind: cheatsheet
+sidebar:
+  order: 90
+---
+
+## Príkazy
+
+<div class="sheet-grid">
+
+```bash title="Príprava riadiaceho uzla" wrap
+sudo apt-get update && sudo apt-get install ansible
+# alebo novšia verzia cez pip:
+sudo apt-get install python3-pip
+sudo pip3 install --break-system-packages ansible
+ansible --version            # verzia + použitý config file
+
+chmod 600 ~/.ssh/kluc.pem
+eval $(ssh-agent -s)         # spusti agenta v tejto relácii
+ssh-add ~/.ssh/kluc.pem
+ssh ubuntu@<IP_UBUNTU>       # potvrď odtlačok (known_hosts)
+```
+
+```bash title="Inventár a konfigurácia" wrap
+ansible ubuntu -i hosts -m ping       # prvý test → pong
+ansible all -m ping                   # inventár z ansible.cfg
+ansible dbservers -m ping             # skupina
+ansible-inventory --graph             # strom skupín
+ansible-inventory --host ubuntu       # výsledné premenné hosta
+
+export ANSIBLE_CONFIG=/cesta/ansible.cfg
+unset ANSIBLE_CONFIG
+```
+
+```bash title="Ad-hoc príkazy" wrap
+ansible <hosty> -m <modul> -a "k=v k2=v2" [-b] [-K] [-f 10]
+ansible ubuntu -a "uptime"                     # modul command
+ansible ubuntu -m shell -a "ps aux | grep ssh" # rúry → shell
+ansible ubuntu -m setup                        # fakty
+ansible ubuntu -m setup -a "filter=ansible_hostname"
+ansible all -m setup -a "filter=ansible_distribution*"
+ansible-doc copy                               # dokumentácia modulu
+```
+
+```bash title="Moduly z 1. dňa" wrap
+ansible ubuntu -m reboot -b
+ansible ubuntu -m reboot -a "reboot_timeout=1800" -b
+ansible ubuntu -m hostname -a "name=novemeno" -b
+ansible ubuntu -m copy -a "src=test.txt dest=/tmp/final.txt"
+ansible ubuntu -m copy -a "src=/tmp/a.txt dest=/tmp/b.txt remote_src=yes"
+ansible ubuntu -m file -a "path=/tmp/test state=directory"
+ansible ubuntu -m file -a "path=/tmp/test state=absent"
+ansible ubuntu -m apt -a "name=cmatrix update_cache=yes" -b
+ansible ubuntu -m package -a "name=cmatrix state=absent" -b
+```
+
+</div>
+
+## Súbory
+
+<div class="sheet-grid">
+
+```ini title="hosts" wrap
+debian  ansible_connection=local
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu
+redhat  ansible_host=<IP_REDHAT>  ansible_user=ec2-user  ansible_port=22
+
+[webservers]
+debian
+
+[dbservers]
+ubuntu
+redhat
+
+[servers:children]      # skupina zo skupín
+webservers
+dbservers
+
+[all:vars]              # premenné pre všetky hosty
+ansible_ssh_private_key_file=/home/admin/.ssh/kluc.pem
+```
+
+```ini title="ansible.cfg" wrap
+[defaults]
+# cesta je relatívne k ansible.cfg
+inventory=hosts
+```
+
+```text title="Kde je ansible.cfg (prvý vyhrá)" wrap
+1. $ANSIBLE_CONFIG           (súbor musí existovať)
+2. ./ansible.cfg             (aktuálny priečinok)
+3. ~/.ansible.cfg            (skrytý, s bodkou)
+4. /etc/ansible/ansible.cfg  (globálny)
+bez configu: inventár /etc/ansible/hosts
+```
+
+```text title="~/.ssh/config (VS Code Remote-SSH)" wrap
+Host ansible-debian
+    HostName <IP_DEBIAN>
+    User admin
+    IdentityFile ~/.ssh/kluc.pem
+```
+
+</div>
+
+## Prehľady
+
+| Prepínač | Význam |
+| --- | --- |
+| `-i` | inventár |
+| `-m` | modul (predvolený `command`) |
+| `-a` | argumenty modulu `k=v` bez medzier okolo `=` |
+| `-b` | become — ako root cez `sudo` |
+| `-K` | opýtaj sa na heslo pre `sudo` (jedno pre všetky hosty) |
+| `-u` | používateľ pre SSH |
+| `-f` | forks — paralelne hostov (predvolene 5) |
+| `-l` | `--limit` — zúž hosty |
+
+| Premenná v inventári | Význam |
+| --- | --- |
+| `ansible_host` | adresa |
+| `ansible_user` | používateľ SSH (AWS: `admin` / `ubuntu` / `ec2-user`) |
+| `ansible_port` | port SSH (22) |
+| `ansible_ssh_private_key_file` | kľúč (relatívne k priečinku spustenia) |
+| `ansible_connection` | `ssh` / `local` |
+| `ansible_become_pass` | heslo pre `sudo` (nie v čistom texte!) |
+| `ansible_python_interpreter` | Python na hoste (`auto_silent` = bez varovania) |
+
+| Modul | Na čo | Kľúčové parametre |
+| --- | --- | --- |
+| `ping` | test SSH + Python | — |
+| `setup` | fakty o hoste | `filter` |
+| `command` | program bez shellu | príkaz priamo v `-a` |
+| `shell` | príkaz cez shell (`\|`, `>`, `&&`) | príkaz priamo v `-a` |
+| `reboot` | reštart a čakanie | `reboot_timeout` (600 s), `msg`, `pre_reboot_delay` |
+| `hostname` | meno stroja | `name` |
+| `copy` | súbor na host / na hoste | `src`, `dest`, `remote_src`, `mode`, `owner` |
+| `file` | priečinok, mazanie, práva | `path`, `state` (`directory`, `absent`, `touch`) |
+| `apt` | balíky Debian/Ubuntu | `name`, `state`, `update_cache` |
+| `package` | balíky všeobecne | `name`, `state` |
+
+| Výsledok | Význam |
+| --- | --- |
+| `SUCCESS` + `"changed": false` | stav už sedel, nič sa nemenilo |
+| `CHANGED` | Ansible stav zmenil |
+| `FAILED` | úloha zlyhala |
+| `UNREACHABLE` | nepripojil sa (SSH, kľúč, odtlačok, stroj dole) |
+
+Priorita premenných: **host > skupina > `all`**.
+
+## Pasce
+
+- `Host key verification failed` → na host sa raz pripoj ručne cez `ssh`. Odtlačok patrí k menu (`localhost` ≠ `127.0.0.1`).
+- `Permission denied (publickey)` → kľúč nie je v agentovi / zlý `ansible_user`. `UNPROTECTED PRIVATE KEY FILE` → `chmod 600`.
+- `Unable to locate package ansible` → najprv `apt-get update`.
+- `No inventory was parsed` → v tomto priečinku nie je `ansible.cfg` → `ansible --version`.
+- `inventory=hosts  # komentár` v `ansible.cfg` → `#` za hodnotou je súčasť cesty. Komentár na samostatný riadok (alebo `;`).
+- Bez `-m` beží `command` → rúry a `&&` nefungujú, treba `-m shell`.
+- `-a "cmd=uptime"` pri `command`/`shell` → hľadá program `cmd=uptime`. Píš príkaz priamo.
+- `command`/`shell` hlásia vždy CHANGED. Ak existuje modul, použi modul.
+- Reboot cez `command`/`shell` preruší spojenie → modul `reboot`.
+- Modul `move` neexistuje → `copy remote_src=yes` + `file state=absent`.
+- `package` nevyrieši rôzne mená balíkov (`apache2` vs. `httpd`) ani `apt-get update`.
+- `file state=absent` na priečinok ho zmaže aj s obsahom.
+- Rollback neexistuje — pôvodný stav si zapamätaj.

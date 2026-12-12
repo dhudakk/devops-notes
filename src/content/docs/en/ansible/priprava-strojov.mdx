@@ -1,0 +1,280 @@
+---
+title: Preparing the Machines
+description: The course lab — three VMs in AWS (Debian, Ubuntu, RHEL), a key pair and a security group, SSH from your own computer and from VS Code, the private key on the control node with ssh-agent, and installing Ansible with apt or pip.
+kind: chapter
+day: 1
+sidebar:
+  order: 2
+  label: 02 · Preparing the Machines
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- Three machines in AWS: **Debian 13** (control node), **Ubuntu 26.04**, and **RHEL 10** (managed). Type **t3.small** (2 GB RAM), a **30 GB** disk, **one key pair**, and **one security group** (SSH 22, HTTP 80, HTTPS 443) for all three.
+- Default users in AWS: **`admin`** (Debian), **`ubuntu`** (Ubuntu), **`ec2-user`** (RHEL).
+- Copy the private key (`.pem`) to Debian as well, into `~/.ssh`, set its permissions to **600**, and add it to the agent: `eval $(ssh-agent -s)` and `ssh-add ~/.ssh/key.pem`.
+- Ansible on Debian: `sudo apt-get update && sudo apt-get install ansible`. Check: `ansible --version`.
+- If you run Linux yourself, it can be the control node directly.
+</KeyPoints>
+
+## Three machines
+
+Everyone on the course created three VMs. They must see each other on the network and be able to connect over SSH:
+
+| Machine | Distribution | AWS user | Role |
+| --- | --- | --- | --- |
+| Debian | Debian 13 | `admin` | **control node** — Ansible lives here and we write the code here |
+| Ubuntu | Ubuntu 26.04 LTS | `ubuntu` | managed host (we start with this one) |
+| RHEL | Red Hat Enterprise Linux 10 (or CentOS) | `ec2-user` | managed host |
+
+In the end we manage all three — including Debian itself (Ansible can run against the machine it runs on). Three different distributions show the differences between the Debian and Red Hat families (package managers, package names).
+
+### Creating an instance in AWS
+
+In the EC2 console → **Launch instances**:
+
+1. **Region** at the top right — Frankfurt (`eu-central-1`) on the course. Create everything in one region.
+2. **Name** — name the machine so you can find it among everyone else's (initials + distribution).
+3. **Application and OS Images** — click Ubuntu (Debian, Red Hat); the default image is fine.
+4. **Instance type** — `t3.small` (2 GB RAM). On `t3.micro` (1 GB) some things would be slow.
+5. **Key pair** → *Create new key pair*, type RSA, format `.pem`. The browser downloads the **private key** — move it to `~/.ssh`.
+6. **Network settings** — *Create security group*, tick **SSH**, **HTTP**, and **HTTPS** (source `0.0.0.0/0`), then rename the group via *Edit* (e.g. with "ansible" in the name). HTTP will be needed for a web server later in the week.
+7. **Configure storage** — **30 GB** instead of the default 8 GB (Docker and its images would fill a small disk fast).
+8. **Launch instance**.
+
+For the other two machines don't create anything new: *Key pair* → the same key, *Network settings* → **Select existing security group** and pick your group. Remember to change the type and disk again.
+
+:::caution[Pitfalls from the course]
+- **A key pair belongs to a region.** A key created in another region won't show up in Frankfurt.
+- **Security group without a source.** If a rule has no source (`0.0.0.0/0`), the launch fails with *"The security group ID or prefix list has to be specified"*.
+- **Wrong security group.** With *Select existing* you must also **pick** the group. You can change it later on the instance via *Actions → Security → Change security groups*.
+- **Changing the instance type** only works on a stopped machine (*Instance state → Stop*) and **the public IP changes**.
+- **Growing the disk afterwards** (*Volumes → Modify volume*) isn't enough — the Linux filesystem must be grown too. It's simpler to delete the instance (*Terminate*) and create it again.
+:::
+
+## SSH from your own computer
+
+Connecting from a terminal (the user depends on the distribution; the IP is the **public** IP from the EC2 console):
+
+```bash
+ssh -i ~/.ssh/key.pem admin@<IP_DEBIAN>
+```
+
+On the course we worked on Debian through **VS Code** (the Remote – SSH extension). Add an entry to `~/.ssh/config`:
+
+```text title="~/.ssh/config"
+Host ansible-debian
+    HostName <IP_DEBIAN>
+    User admin
+    IdentityFile ~/.ssh/key.pem
+```
+
+The `Host` line must start **at the very left** (no indentation). Then in VS Code *Remote Explorer* → `ansible-debian`, choose **Linux** as the platform and confirm the server fingerprint. The first connection takes a while (VS Code installs its server on the machine).
+
+On company computers a VPN or company policies may block the connection. On the course some people solved it by adding a route (`route add` in PowerShell run as administrator) or by switching to a personal computer.
+
+## From Debian to the other machines
+
+Debian must be able to connect to Ubuntu and RHEL — otherwise Ansible can't do anything there. It needs **the same private key**, which so far is only on your computer.
+
+1. **Copy the key to Debian** into `~/.ssh` (with `scp`, or drag it in VS Code):
+
+   ```bash
+   scp ~/.ssh/key.pem ansible-debian:~/.ssh/
+   ```
+
+2. **Set the permissions** — SSH refuses a key others can read (*"UNPROTECTED PRIVATE KEY FILE!"*):
+
+   ```bash
+   chmod 600 ~/.ssh/key.pem
+   ```
+
+3. **Start the agent and add the key** (valid for the current terminal session):
+
+   ```bash
+   eval $(ssh-agent -s)
+   ssh-add ~/.ssh/key.pem
+   ```
+
+4. **Try connecting** to both machines and log out (`exit`):
+
+   ```bash
+   ssh ubuntu@<IP_UBUNTU>
+   ssh ec2-user@<IP_REDHAT>
+   ```
+
+`ssh-agent` is a background process holding unlocked keys. `ssh` asks it for a suitable key when connecting. `ssh-agent -s` on its own only prints environment variables — `eval` sets them in the current shell so it knows about the agent.
+
+| Error | Cause |
+| --- | --- |
+| `Could not open a connection to your authentication agent` | no agent running → first `eval $(ssh-agent -s)` |
+| `Permission denied (publickey)` | `ssh` didn't offer the right key → `ssh-add` or `ssh -i key.pem`; also check the user |
+| `WARNING: UNPROTECTED PRIVATE KEY FILE!` | the key's permissions are too open → `chmod 600` |
+
+In a new session (e.g. the next day) you need to start the agent and add the key again. Options:
+
+- add these two lines to `~/.bashrc`,
+- rename the key to `~/.ssh/id_rsa` — `ssh` tries the default keys (`id_rsa`, `id_ecdsa`, `id_ed25519`…) on its own, without the agent,
+- tell Ansible the key path in the inventory (`ansible_ssh_private_key_file`, [chapter 3](/devops-notes/en/ansible/inventar/#variables-in-the-inventory)).
+
+## Installing Ansible
+
+Only on the **control node** (Debian):
+
+```bash
+sudo apt-get update
+sudo apt-get install ansible
+ansible --version
+```
+
+On a fresh machine without `apt-get update`, the install ends with `Unable to locate package ansible`.
+
+The fallback from the shared document — **via pip**, which gives a newer version than the distribution repository:
+
+```bash
+sudo apt-get purge ansible                  # if it's already there from apt
+sudo apt-get update && sudo apt-get install python3-pip
+sudo pip3 install --break-system-packages ansible
+```
+
+`--break-system-packages` bypasses the protection (PEP 668) that stops `pip` on Debian and Ubuntu from installing into the system Python next to `apt` packages. A cleaner way around it is `pipx install --include-deps ansible` or a virtual environment. The older version from `apt` is fine for the course — we'll work with the basic modules.
+
+`ansible --version` prints the `ansible-core` version, the configuration file in use (`config file`), and the Python version:
+
+```text
+ansible [core 2.x.y]
+  config file = None
+  configured module search path = [...]
+  ansible python module location = ...
+  executable location = /usr/bin/ansible
+  python version = 3.x.y ...
+```
+
+### Your own Linux as the control node
+
+If you run Linux on your own computer, you don't have to write code on Debian — install Ansible locally and manage Debian remotely as another host:
+
+| Distribution | Installation |
+| --- | --- |
+| Debian, Ubuntu | `sudo apt-get install ansible` |
+| Fedora, RHEL | `sudo dnf install ansible` |
+| Fedora Atomic (Silverblue, Kinoite) | `sudo rpm-ostree install ansible` (or `python3-pip` and then `pip3 install ansible`) |
+| macOS | `brew install ansible` or `pip3 install ansible` |
+
+The Fedora Kinoite from the course had no regular `dnf` — the system is immutable and packages are layered with `rpm-ostree`.
+
+### The lecturer's setup
+
+The lecturer ran his machines locally in **Vagrant** (VirtualBox). Vagrant forwarded the VMs' ports to `localhost`: Debian `10022` → 22, Ubuntu `11022` → 22, CentOS `12022` → 22 (and similarly `10080`, `11080` for port 80). That's why his examples use `localhost` and unusual ports — you will have a public IP and port 22.
+
+## Test yourself
+
+<Question q="Why must the private key also be on Debian when you connect to it from your own computer?">
+Debian is the control node — Ansible opens SSH connections from it to Ubuntu and RHEL. For that it needs the private key whose public part is on those machines (AWS put it there when creating them).
+</Question>
+
+<Question q="What are the default users on the AWS images of Debian, Ubuntu, and RHEL?">
+`admin`, `ubuntu`, and `ec2-user`.
+</Question>
+
+<Question q="`ssh-add` says “Could not open a connection to your authentication agent”. What's missing?">
+A running agent in this session. First `eval $(ssh-agent -s)`, then `ssh-add ~/.ssh/key.pem`.
+</Question>
+
+<Question q="Why does `ssh -i key.pem` complain about an “UNPROTECTED PRIVATE KEY FILE” and how do you fix it?">
+Other users can read the key file (e.g. after copying it has permissions 644). SSH refuses such a key. Fix: `chmod 600 ~/.ssh/key.pem`.
+</Question>
+
+<Question q="`apt-get install ansible` on a fresh Debian says “Unable to locate package ansible”. Why?">
+The package lists haven't been downloaded yet. Run `sudo apt-get update` first.
+</Question>
+
+<Question q="What is `--break-system-packages` for in `pip3 install`, and what is a cleaner alternative?">
+It bypasses the PEP 668 protection that stops pip from installing into the `apt`-managed system Python. Cleaner: `pipx install --include-deps ansible` or a virtual environment.
+</Question>
+
+<Question q="Why give all three machines the same security group and key pair?">
+Simpler management: one rule for SSH/HTTP/HTTPS and one key the control node uses to reach all machines.
+</Question>
+
+## Exercises
+
+### 2.1 · From Debian to Ubuntu and RHEL
+
+Copy the private key to Debian and check that you can log in from there to both other machines.
+
+<p class="practises">Practises: `scp`, `chmod`, `ssh-agent`, `ssh-add`, `ssh`.</p>
+
+<Solution>
+
+On your computer:
+
+```bash
+scp -i ~/.ssh/key.pem ~/.ssh/key.pem admin@<IP_DEBIAN>:~/.ssh/
+```
+
+On Debian:
+
+```bash
+chmod 600 ~/.ssh/key.pem
+eval $(ssh-agent -s)
+ssh-add ~/.ssh/key.pem
+ssh ubuntu@<IP_UBUNTU>       # on first connect confirm the fingerprint: yes
+exit
+ssh ec2-user@<IP_REDHAT>
+exit
+```
+
+Confirming the fingerprint writes the server into `~/.ssh/known_hosts` — Ansible then connects without asking.
+
+</Solution>
+
+### 2.2 · SSH config
+
+Write entries for all three machines into `~/.ssh/config` on your computer so that `ssh ansible-ubuntu` is enough.
+
+<p class="practises">Practises: `~/.ssh/config`.</p>
+
+<Solution>
+
+```text title="~/.ssh/config"
+Host ansible-debian
+    HostName <IP_DEBIAN>
+    User admin
+    IdentityFile ~/.ssh/key.pem
+
+Host ansible-ubuntu
+    HostName <IP_UBUNTU>
+    User ubuntu
+    IdentityFile ~/.ssh/key.pem
+
+Host ansible-redhat
+    HostName <IP_REDHAT>
+    User ec2-user
+    IdentityFile ~/.ssh/key.pem
+```
+
+After an instance restart the public IP may change — then update it here and in the inventory.
+
+</Solution>
+
+### 2.3 · Installing Ansible
+
+Install Ansible on Debian and find out which `ansible-core` version you have and which configuration file it uses.
+
+<p class="practises">Practises: `apt-get`, `ansible --version`.</p>
+
+<Solution>
+
+```bash
+sudo apt-get update
+sudo apt-get install ansible
+ansible --version
+```
+
+The first line has the version (`ansible [core 2.x.y]`), the second the `config file`. On a fresh install it is usually `None` or `/etc/ansible/ansible.cfg` — we create our own configuration file in [chapter 3](/devops-notes/en/ansible/inventar/).
+
+</Solution>

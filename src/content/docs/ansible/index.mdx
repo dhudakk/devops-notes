@@ -1,0 +1,26 @@
+---
+title: Ansible
+description: Päťdňový kurz Ansible (lektor Matej). Automatizácia a správa konfigurácie bez agentov — riadiaci uzol a spravované hosty cez SSH, inventár, ansible.cfg, ad-hoc príkazy a moduly, ďalej playbooky, roly a nasadzovanie aplikácií.
+kind: overview
+sidebar:
+  order: 0
+  label: Prehľad kurzu
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+import ChapterList from '../../../components/ChapterList.astro';
+
+## Kapitoly
+
+<ChapterList course="ansible" />
+
+## Na opakovanie
+
+<CardGrid>
+  <LinkCard title="Ťahák" description="Príkazy, inventár, ansible.cfg, moduly z kurzu a pasce na jednej stránke." href="/devops-notes/ansible/tahak/" />
+  <LinkCard title="Zdroje" description="Slajdy, zadania labákov, z čoho vznikla ktorá kapitola, čo bolo odskúšané a opravy oproti prednáške." href="/devops-notes/ansible/zdroje/" />
+</CardGrid>
+
+## Priebeh kurzu
+
+1. **Deň 1** — čo je Ansible: správa konfigurácie, Infrastructure as Code, prečo nie shell skripty, riadiaci uzol, inventár a hosty cez SSH, model bez agentov. Tri virtuálky v AWS (Debian, Ubuntu, RHEL), SSH a `ssh-agent`, inštalácia Ansiblu. Inventár a prvý `ping`, skupiny, `children` a `vars`, priorita premenných, `ansible.cfg` a poradie hľadania. Ad-hoc príkazy a moduly: `setup`, `-b`/`-K`, reboot štyrmi spôsobmi, `command` vs. `shell`, `hostname`, `copy`, `file`, `apt` vs. `package`.

@@ -1,0 +1,26 @@
+---
+title: Ansible
+description: Five-day Ansible course (lecturer Matej). Agentless automation and configuration management — a control node and managed hosts over SSH, inventory, ansible.cfg, ad-hoc commands and modules, then playbooks, roles, and deploying applications.
+kind: overview
+sidebar:
+  order: 0
+  label: Course overview
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+import ChapterList from '../../../../components/ChapterList.astro';
+
+## Chapters
+
+<ChapterList course="ansible" />
+
+## For revision
+
+<CardGrid>
+  <LinkCard title="Cheat sheet" description="Commands, inventory, ansible.cfg, the modules from the course, and pitfalls on one page." href="/devops-notes/en/ansible/tahak/" />
+  <LinkCard title="Sources" description="Slides, lab assignments, where each chapter comes from, what was tested, and corrections to the lecture." href="/devops-notes/en/ansible/zdroje/" />
+</CardGrid>
+
+## Course timeline
+
+1. **Day 1** — what Ansible is: configuration management, Infrastructure as Code, why not shell scripts, the control node, inventory and hosts over SSH, the agentless model. Three VMs in AWS (Debian, Ubuntu, RHEL), SSH and `ssh-agent`, installing Ansible. The inventory and the first `ping`, groups, `children` and `vars`, variable precedence, `ansible.cfg` and its search order. Ad-hoc commands and modules: `setup`, `-b`/`-K`, rebooting four ways, `command` vs. `shell`, `hostname`, `copy`, `file`, `apt` vs. `package`.

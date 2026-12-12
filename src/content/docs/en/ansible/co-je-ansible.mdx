@@ -1,0 +1,204 @@
+---
+title: What Is Ansible
+description: Ansible as an automation and configuration management tool — desired state instead of steps, Infrastructure as Code, why not shell scripts, the control node, inventory and hosts over SSH, the agentless model, and what Ansible is used for.
+kind: chapter
+day: 1
+sidebar:
+  order: 1
+  label: 01 · What Is Ansible
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- **Ansible** is an open-source tool for **provisioning**, **configuration management**, and **application deployment**. It is written in **Python** and has been around since 2012.
+- You write the **desired state**, not the steps: "package X version 2.1 is installed on the machine". When the script finishes without errors, the machine is in that state. Whatever is already right, Ansible leaves alone. The technical term is **Infrastructure as Code**.
+- The **control node** (*management node*) has Ansible installed, a **playbook** (list of tasks), and an **inventory** (list of hosts). It connects to the **managed hosts** over **SSH**.
+- **Agentless**: a managed host only needs an **SSH server and Python**. Ansible is not installed there.
+- Why not plain shell scripts: Ansible already has ready-made **modules** for different systems and handles **parallel runs** on many machines, **task results** (ok / changed / failed), and **variables** for you.
+</KeyPoints>
+
+## What Ansible is for
+
+From the slides: *"an open-source software provisioning, configuration management, and application-deployment tool"*. The goal is simple — **automate as much as possible**.
+
+Ansible runs on **Unix-like systems** (Linux, macOS). A Windows machine cannot be the control node. It can **manage** Linux, macOS, and Windows, though. The lecturer started with Ansible around 2014: at the university he looked after the computers in teaching labs (e.g. 20 machines in one room, each course wanting a different setup) and was "lazy enough" not to do it by hand. Back then he struggled most with Windows — today it is much more comfortable.
+
+### Configuration management
+
+> *Configuration management — way of handling changes in a system using a defined method so that the system maintains its integrity over time. Ideal state rather than its current state.* (from the slides)
+
+Changes to servers used to be **recorded after the fact**: someone installed an application, ran an upgrade, or changed the hardware, and wrote it into a document or log so everyone knew what state the machine was in.
+
+Ansible turns this around: **first you write what state the machine should be in**, then you run the script. When it finishes without errors, you know the target system is exactly as the script describes.
+
+### Infrastructure as Code
+
+From the slides:
+
+- the document is a **specification** — it declares the **expected state** of the system,
+- you can provision a dozen new servers **identically** (e.g. a test environment identical to production, including provisioning and deployment tools).
+
+Terraform, for example, works similarly. The lecturer sees Ansible as "more global": it doesn't have to be about the cloud — you can just as well manage a single server, lab notebooks, or your own home computer (after a reinstall you run one script and your setup is back).
+
+The Ansible slogan from the slides: *"Ansible does not manage one system at a time, it models IT infrastructure."*
+
+## Why not shell scripts
+
+The lecturer's opening question: the shell is closest to the operating system — I can do **everything** in it. So why another technology?
+
+The answer: in a shell script you would have to **build everything yourself**, separately for each operating system. Ansible already has:
+
+- **ready-made modules** across operating systems and tools — you write one piece of code for different systems,
+- **parallel runs** on many machines at once,
+- **an overview of what changed** — for each task you see whether it changed something, left it alone, or failed,
+- **variables** — the output of one task can be used in the next,
+- **readable YAML**.
+
+The main idea is managing **many machines at once**. It also makes sense for one machine, when you want your basic setup written down and repeatable at any time.
+
+## How it works
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/ansible/architecture.webp" alt="Diagram: Ansible Management Node, fed by a playbook and an inventory with groups (group A: host 1, group B: host 2 and host N). Dashed arrows labelled ssh lead from the control node to Host 1 (group A), Host 2 (group B), and Host N (group B)." width="1350" height="935" loading="lazy" />
+  <figcaption>The control node with a playbook and an inventory connects to the hosts over SSH. From the slides, recording 00:15:49.</figcaption>
+</figure>
+
+| Part | What it is |
+| --- | --- |
+| **control node** (*management node*) | the machine where Ansible is installed (via `apt`, `dnf`/`yum`, or `pip`) and where you run it |
+| **playbook** | a list of **tasks** to perform — covered on the following days |
+| **inventory** | a list of **hosts** the tasks run on, organised into groups |
+| **managed host** (*managed node*) | a machine Ansible configures. It connects to it (by default) over **SSH** |
+
+A managed host needs no Ansible or any other binary. It only needs:
+
+1. an **SSH server** (so you can connect),
+2. **Python** (Ansible modules run on the host in Python).
+
+Plus, of course, the tools specific tasks need — when you work with Docker, Docker must be on the host (or you install it with Ansible first).
+
+Windows is an exception: Ansible uses tools Windows already has (PowerShell), so not even Python is needed.
+
+### YAML
+
+Playbooks are written in **YAML**. It is clear and structured — a manager, tester, or developer without programming experience can quickly see what the script does (a list of tasks, each with a name). One project can therefore be used by different departments of a company: DevOps creates instances and deploys to servers, others manage applications or the basic user setup.
+
+The downside: YAML is sensitive to **indentation**. An editor with a linter that underlines mistakes helps.
+
+## Ansible in brief
+
+From the *Ansible background* slide:
+
+- released by **Michael DeHaan in 2012**,
+- used by large companies from the start (the slide names Apple and NASA),
+- files in **YAML**,
+- written entirely in **Python**,
+- runs commands over **SSH** — no server software to install,
+- **agentless** model,
+- current stable version on the slide: **ansible-core 2.21** and **ansible-community 14.6**.
+
+There are two version numbers because there are two packages:
+
+| Package | Contains |
+| --- | --- |
+| `ansible-core` | the engine itself, the `ansible`, `ansible-playbook`, `ansible-doc`… commands, and the basic `ansible.builtin.*` modules |
+| `ansible` (community) | `ansible-core` + a large bundle of community **collections** (modules for clouds, databases, network devices…) |
+
+## What it is used for
+
+From the *Usage* slide: **provisioning**, **configuration management**, **application deployment**, **continuous delivery**, **security automation**, and **orchestration**.
+
+### Use case 1: configuration management
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/ansible/use-case-config.webp" alt="Slide Configuration management, Use case 1: points consistent, reliable and secure, goal-oriented, all in one place. Diagram: an Ansible document with a list of steps goes to three servers. Server 1 runs version 2.1 and is ticked, server 2 on 2.0 is upgraded to 2.1, server 3 on 2.2 is downgraded to 2.1." width="1600" height="900" loading="lazy" />
+  <figcaption>Three servers, three application versions, one goal: version 2.1. From the slides, recording 00:22:18.</figcaption>
+</figure>
+
+You have three servers running the application in versions 2.1, 2.0, and 2.2. The script says: *the application must be at version 2.1*. Ansible goes through all machines:
+
+1. **server 1** — already on 2.1, does nothing ("it's already in that state"),
+2. **server 2** — on 2.0, runs an **upgrade** and reports a change,
+3. **server 3** — on 2.2, runs a **downgrade** and reports a change.
+
+You focus on the **goal** (*goal-oriented*). Other benefits from the slide: consistent, reliable and secure, all in one place.
+
+### Use case 2: continuous delivery
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/ansible/use-case-cd.webp" alt="Slide Continuous Delivery, Use case 2: points calling Ansible from CI system upon a successful application build and Stage and test, after testing deploy to prod. Diagram: 1 source code management, 2 continuous integration (build systems), from which an Ansible document deploys to 3 cloud or physical infrastructures (servers, virtual machines, web, app and database servers, load balancers)." width="1600" height="900" loading="lazy" />
+  <figcaption>Ansible called from CI after a successful build. From the slides, recording 00:24:12.</figcaption>
+</figure>
+
+After a successful build, the CI system (e.g. GitLab CI) calls Ansible, which deploys the application — first to staging, after tests to production. Whether this makes sense depends on the situation: a simple deployment can be done directly in the pipeline with a runner. More complex things (e.g. creating cloud instances) tend to be clearer in Ansible, and the pipeline just sends it a job and gets the result back.
+
+## Test yourself
+
+<Question q='What does it mean that Ansible is "goal-oriented", and how does it relate to Infrastructure as Code?'>
+You write the **desired state** into the script (what should be on the machine), not the steps and not an after-the-fact log of changes. Ansible compares the actual state with the desired one and changes only what doesn't match. When the script finishes without errors, the machine is in the described state. Infrastructure as Code = infrastructure described as a specification in files.
+</Question>
+
+<Question q="What must be installed on a managed Linux host?">
+An **SSH server** and **Python**. Ansible itself is not installed there (agentless model). Plus only the tools specific tasks need (e.g. Docker).
+</Question>
+
+<Question q="Which two files does the control node need to know what to do and where?">
+The **playbook** (list of tasks — what) and the **inventory** (list of hosts and groups — where).
+</Question>
+
+<Question q="Why aren't shell scripts enough when you can do everything in the shell?">
+You would have to program everything yourself, separately for each OS: parallel runs on many machines, detecting whether something changed, passing outputs between steps, differences between systems. Ansible has all this ready in its modules and engine.
+</Question>
+
+<Question q="Can a Windows computer be the control node? And a managed host?">
+Not the control node — Ansible runs only on Unix-like systems (Linux, macOS; on Windows through WSL). A managed host, yes — Ansible can manage Windows.
+</Question>
+
+<Question q="What is the difference between the `ansible-core` and `ansible` packages?">
+`ansible-core` is the engine with the commands and the basic `ansible.builtin` modules. The `ansible` (community) package contains `ansible-core` plus many community collections. That's why their version numbers differ (2.21 vs. 14.6 on the slide).
+</Question>
+
+## Exercises
+
+### 1.1 · Three servers, one version
+
+Servers A, B, and C run the application in versions 3.0, 3.2, and 3.1. The playbook says "version 3.1". What does Ansible do on each server and what does it report? What does it report on a second run right after?
+
+<p class="practises">Practises: desired state, idempotence.</p>
+
+<Solution>
+
+| Server | Before | 1st run | 2nd run |
+| --- | --- | --- | --- |
+| A | 3.0 | upgrade to 3.1 — **changed** | nothing — **ok** |
+| B | 3.2 | downgrade to 3.1 — **changed** | nothing — **ok** |
+| C | 3.1 | nothing — **ok** | nothing — **ok** |
+
+The second run changes nothing because all machines are in the desired state. This property is called **idempotence** — you can run the same script repeatedly.
+
+</Solution>
+
+### 1.2 · Steps vs. state
+
+Rewrite these steps from a shell script as a list of desired states:
+
+```bash
+apt-get install -y htop
+mkdir /opt/app
+cp app.conf /opt/app/
+```
+
+<p class="practises">Practises: declarative style.</p>
+
+<Solution>
+
+- the `htop` package is **installed**,
+- the `/opt/app` directory **exists**,
+- the file `/opt/app/app.conf` **has the same content** as the local `app.conf`.
+
+The difference: on a second run the shell script calls `mkdir` again (and fails, because the directory exists) and copies again. Ansible checks the state first and acts only when it doesn't match. In Ansible these will be three tasks with the `apt`, `file`, and `copy` modules ([chapter 4](/devops-notes/en/ansible/ad-hoc-prikazy/)).
+
+</Solution>

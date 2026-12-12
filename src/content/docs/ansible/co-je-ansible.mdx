@@ -1,0 +1,204 @@
+---
+title: Čo je Ansible
+description: Ansible ako nástroj na automatizáciu a správu konfigurácie — cieľový stav namiesto postupu, Infrastructure as Code, prečo nie shell skripty, riadiaci uzol, inventár a hosty cez SSH, model bez agentov a na čo sa Ansible používa.
+kind: chapter
+day: 1
+sidebar:
+  order: 1
+  label: 01 · Čo je Ansible
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **Ansible** je open-source nástroj na **provisioning**, **správu konfigurácie** a **nasadzovanie aplikácií**. Je napísaný v **Pythone**, existuje od roku 2012.
+- Píšeš **cieľový stav**, nie postup: „na stroji má byť nainštalované X vo verzii 2.1“. Keď skript dobehne bez chyby, stroj je v tom stave. Čo už v poriadku je, Ansible nemení. Odborne **Infrastructure as Code**.
+- **Riadiaci uzol** (*management / control node*) má nainštalovaný Ansible, **playbook** (zoznam úloh) a **inventár** (zoznam hostov). K **spravovaným hostom** sa pripája cez **SSH**.
+- **Bez agentov** (*agentless*): na spravovanom hoste stačí **SSH server a Python**. Ansible sa tam neinštaluje.
+- Prečo nie obyčajné shell skripty: Ansible už má hotové **moduly** pre rôzne systémy, sám rieši **paralelný beh** na viacerých strojoch, **výsledky úloh** (ok / changed / failed) a **premenné**.
+</KeyPoints>
+
+## Na čo je Ansible
+
+Zo slajdov: *„an open-source software provisioning, configuration management, and application-deployment tool“*. Cieľ je jednoduchý — **automatizovať čo najviac**.
+
+Ansible beží na **unixových systémoch** (Linux, macOS). Riadiaci uzol na Windowse byť nemôže. **Spravovať** ale vie Linux, macOS aj Windows. Lektor sa k Ansiblu dostal okolo roku 2014: na univerzite spravoval počítače v učebniach (napr. 20 strojov v jednej učebni, každý predmet chcel iný setup) a „bol dostatočne lenivý“, aby to robil ručne. Najviac vtedy bojoval práve s Windowsmi — dnes je to s nimi oveľa pohodlnejšie.
+
+### Správa konfigurácie
+
+> *Configuration management — way of handling changes in a system using a defined method so that the system maintains its integrity over time. Ideal state rather than its current state.* (zo slajdov)
+
+Kedysi sa zmeny na serveroch **zapisovali spätne**: na server sa doinštalovala aplikácia, urobil sa upgrade, zmenil sa hardvér — a niekto to zapísal do dokumentu alebo logu, aby bolo jasné, v akom stave stroj je.
+
+Ansible to otáča: **najprv napíšeš, v akom stave má stroj byť**, a potom skript spustíš. Keď dobehne bez chyby, vieš, že cieľový systém je presne taký, ako je napísané v skripte.
+
+### Infrastructure as Code
+
+Zo slajdov:
+
+- dokument je **špecifikácia** — deklaruje **očakávaný stav** systému,
+- tucet nových serverov vieš pripraviť **identicky** (napr. testovacie prostredie rovnaké ako produkcia, vrátane nástrojov na provisioning a nasadenie).
+
+Podobne funguje napríklad Terraform. Lektor považuje Ansible za „globálnejší“: nemusí ísť o cloud — rovnako vieš spravovať jeden server, notebooky v učebni aj vlastný domáci počítač (po preinštalovaní spustíš jeden skript a máš svoj setup späť).
+
+Slogan Ansiblu zo slajdov: *„Ansible does not manage one system at a time, it models IT infrastructure.“*
+
+## Prečo nie shell skripty
+
+Lektorova otázka na úvod: shell je k operačnému systému najbližšie — viem v ňom urobiť **všetko**. Tak načo ďalšia technológia?
+
+Odpoveď: v shell skripte by si si **všetko musel urobiť sám**, a to pre každý operačný systém zvlášť. Ansible už má:
+
+- **hotové moduly** naprieč operačnými systémami a nástrojmi — píšeš jeden kód pre rôzne systémy,
+- **paralelný beh** na viacerých strojoch naraz,
+- **prehľad, čo sa zmenilo** — pri každej úlohe vidíš, či niečo menila, nechala tak, alebo zlyhala,
+- **premenné** — výstup jednej úlohy vieš použiť v ďalšej,
+- **čitateľný zápis v YAML**.
+
+Hlavná myšlienka je spravovať **viac strojov naraz**. Zmysel to má aj pre jeden stroj, keď chceš mať svoj základný setup zapísaný a kedykoľvek zopakovateľný.
+
+## Ako to funguje
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/ansible/architecture.webp" alt="Diagram: Ansible Management Node, do ktorého vstupuje playbook a inventory so skupinami (group A: host 1, group B: host 2 a host N). Z riadiaceho uzla vedú prerušované šípky označené ssh k hostom Host 1 (group A), Host 2 (group B) a Host N (group B)." width="1350" height="935" loading="lazy" />
+  <figcaption>Riadiaci uzol s playbookom a inventárom, k hostom sa pripája cez SSH. Zo slajdov, záznam 00:15:49.</figcaption>
+</figure>
+
+| Časť | Čo to je |
+| --- | --- |
+| **riadiaci uzol** (*management node*, *control node*) | stroj, na ktorom je nainštalovaný Ansible (cez `apt`, `dnf`/`yum` alebo `pip`) a odkiaľ ho spúšťaš |
+| **playbook** | zoznam **úloh** (*tasks*), ktoré sa majú vykonať — o ňom ďalšie dni |
+| **inventár** (*inventory*) | zoznam **hostov**, na ktorých sa úlohy vykonajú, rozdelených do skupín |
+| **spravovaný host** (*managed node*) | stroj, ktorý Ansible nastavuje. Pripája sa k nemu (predvolene) cez **SSH** |
+
+Na spravovanom hoste netreba žiadny Ansible ani inú binárku. Stačí:
+
+1. **SSH server** (aby sa naň dalo pripojiť),
+2. **Python** (moduly Ansiblu sa na hoste spúšťajú v Pythone).
+
+A, samozrejme, nástroje, ktoré konkrétne úlohy potrebujú — keď robíš s Dockerom, Docker na hoste musí byť (alebo ho najprv nainštaluješ tiež Ansiblom).
+
+Pre Windows platí výnimka: Ansible tam používa nástroje, ktoré už Windows má (PowerShell), takže ani Python netreba.
+
+### YAML
+
+Playbooky sa píšu v **YAML**. Je prehľadný a štruktúrovaný — aj manažér, tester či developer bez programátorských skúseností z neho rýchlo pochopí, čo skript robí (zoznam úloh, každá má názov). Jeden projekt tak môžu používať rôzne oddelenia firmy: DevOps vytvára inštancie a nasadzuje na servery, iní spravujú aplikácie či základný setup používateľov.
+
+Nevýhoda: YAML je citlivý na **odsadenie**. Pomôže editor s linterom, ktorý chyby podčiarkne.
+
+## Ansible v skratke
+
+Zo slajdov *Ansible background*:
+
+- vydal ho **Michael DeHaan v roku 2012**,
+- od začiatku ho používali veľké firmy (na slajde Apple, NASA),
+- súbory v **YAML**,
+- napísaný celý v **Pythone**,
+- príkazy vykonáva cez **SSH** — netreba inštalovať žiadny serverový softvér,
+- model **bez agentov** (*agentless*),
+- aktuálna stabilná verzia na slajde: **ansible-core 2.21** a **ansible-community 14.6**.
+
+Dve čísla verzií sú preto, že existujú dva balíky:
+
+| Balík | Čo obsahuje |
+| --- | --- |
+| `ansible-core` | samotný engine, príkazy `ansible`, `ansible-playbook`, `ansible-doc`… a základné moduly `ansible.builtin.*` |
+| `ansible` (komunitný) | `ansible-core` + veľký balík **kolekcií** od komunity (moduly pre cloudy, databázy, sieťové zariadenia…) |
+
+## Na čo sa používa
+
+Zo slajdu *Usage*: **provisioning**, **správa konfigurácie**, **nasadzovanie aplikácií**, **continuous delivery**, **automatizácia bezpečnosti** a **orchestrácia**.
+
+### Prípad 1: správa konfigurácie
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/ansible/use-case-config.webp" alt="Slajd Configuration management, Use case 1: body consistent, reliable and secure, goal-oriented, all in one place. Diagram: dokument Ansible so zoznamom krokov ide na tri servery. Server 1 beží na verzii 2.1 a má zaškrtnutie, server 2 na 2.0 sa upgraduje na 2.1, server 3 na 2.2 sa downgraduje na 2.1." width="1600" height="900" loading="lazy" />
+  <figcaption>Tri servery, tri verzie aplikácie, jeden cieľ: verzia 2.1. Zo slajdov, záznam 00:22:18.</figcaption>
+</figure>
+
+Máš tri servery s aplikáciou vo verziách 2.1, 2.0 a 2.2. V skripte je napísané: *aplikácia má byť vo verzii 2.1*. Ansible prejde všetky stroje:
+
+1. **server 1** — už je na 2.1, nič nerobí („už je to v tom stave“),
+2. **server 2** — je na 2.0, urobí **upgrade** a hlási zmenu,
+3. **server 3** — je na 2.2, urobí **downgrade** a hlási zmenu.
+
+Orientuješ sa na **cieľ** (*goal-oriented*). Ďalšie výhody zo slajdu: konzistentné, spoľahlivé a bezpečné, všetko na jednom mieste.
+
+### Prípad 2: continuous delivery
+
+<figure class="slide-figure">
+  <img src="/devops-notes/images/ansible/use-case-cd.webp" alt="Slajd Continuous Delivery, Use case 2: body calling Ansible from CI system upon a successful application build a Stage and test, after testing deploy to prod. Diagram: 1 source code management, 2 continuous integration (build systems), z neho dokument Ansible, ktorý nasadzuje do 3 cloud or physical infrastructures (servery, virtuálky, webové, aplikačné a databázové servery, load balancery)." width="1600" height="900" loading="lazy" />
+  <figcaption>Ansible volaný z CI po úspešnom builde. Zo slajdov, záznam 00:24:12.</figcaption>
+</figure>
+
+CI systém (napr. GitLab CI) po úspešnom builde zavolá Ansible a ten aplikáciu nasadí — najprv na stage, po testoch do produkcie. Či to má zmysel, záleží od situácie: jednoduché nasadenie urobíš aj priamo v pipeline s runnerom. Zložitejšie veci (napr. vytváranie inštancií v cloude) bývajú v Ansibli prehľadnejšie a pipeline mu iba pošle úlohu a dostane späť výsledok.
+
+## Otestuj sa
+
+<Question q="Čo znamená, že Ansible je „goal-oriented“ a ako to súvisí s Infrastructure as Code?">
+Do skriptu píšeš **cieľový stav** (čo má na stroji byť), nie postup a nie spätný záznam zmien. Ansible porovná skutočný stav s cieľovým a mení iba to, čo nesedí. Keď skript dobehne bez chyby, stroj je v opísanom stave. Infrastructure as Code = infraštruktúra opísaná ako špecifikácia v súboroch.
+</Question>
+
+<Question q="Čo musí byť nainštalované na spravovanom hoste s Linuxom?">
+**SSH server** a **Python**. Ansible sa tam neinštaluje (model bez agentov). Navyše iba nástroje, ktoré konkrétne úlohy potrebujú (napr. Docker).
+</Question>
+
+<Question q="Ktoré dva súbory potrebuje riadiaci uzol, aby vedel, čo a kde má urobiť?">
+**Playbook** (zoznam úloh — čo) a **inventár** (zoznam hostov a skupín — kde).
+</Question>
+
+<Question q="Prečo nestačia shell skripty, keď v shelli vieš urobiť všetko?">
+Všetko by si si musel naprogramovať sám a pre každý OS zvlášť: paralelný beh na viacerých strojoch, zisťovanie, či sa niečo zmenilo, odovzdávanie výstupov medzi krokmi, rozdiely medzi systémami. Ansible to má hotové v moduloch a v samotnom engine.
+</Question>
+
+<Question q="Môže byť riadiacim uzlom počítač s Windowsom? A spravovaným hostom?">
+Riadiacim uzlom nie — Ansible beží iba na unixových systémoch (Linux, macOS; na Windowse cez WSL). Spravovaným hostom áno, Windows Ansible spravovať vie.
+</Question>
+
+<Question q="Aký je rozdiel medzi balíkmi `ansible-core` a `ansible`?">
+`ansible-core` je engine s príkazmi a základnými modulmi `ansible.builtin`. Balík `ansible` (komunitný) obsahuje `ansible-core` a k tomu veľa komunitných kolekcií. Preto majú rôzne čísla verzií (na slajde 2.21 vs. 14.6).
+</Question>
+
+## Cvičenia
+
+### 1.1 · Tri servery, jedna verzia
+
+Servery A, B a C majú aplikáciu vo verziách 3.0, 3.2 a 3.1. Playbook hovorí „verzia 3.1“. Čo Ansible urobí na každom serveri a čo nahlási? Čo nahlási pri druhom spustení hneď potom?
+
+<p class="practises">Precvičíš: cieľový stav, idempotencia.</p>
+
+<Solution>
+
+| Server | Pred | 1. beh | 2. beh |
+| --- | --- | --- | --- |
+| A | 3.0 | upgrade na 3.1 — **zmena** | nič — **ok** |
+| B | 3.2 | downgrade na 3.1 — **zmena** | nič — **ok** |
+| C | 3.1 | nič — **ok** | nič — **ok** |
+
+Druhý beh už nič nemení, lebo všetky stroje sú v cieľovom stave. Tejto vlastnosti sa hovorí **idempotencia** — rovnaký skript môžeš spúšťať opakovane.
+
+</Solution>
+
+### 1.2 · Postup vs. stav
+
+Prepíš tento postup zo shell skriptu na zoznam cieľových stavov:
+
+```bash
+apt-get install -y htop
+mkdir /opt/app
+cp app.conf /opt/app/
+```
+
+<p class="practises">Precvičíš: deklaratívny zápis.</p>
+
+<Solution>
+
+- balík `htop` je **nainštalovaný**,
+- priečinok `/opt/app` **existuje**,
+- súbor `/opt/app/app.conf` **má rovnaký obsah** ako lokálny `app.conf`.
+
+Rozdiel: shell skript pri druhom behu znova volá `mkdir` (a zlyhá, lebo priečinok existuje) a znova kopíruje. Ansible najprv zistí stav a koná, iba keď nesedí. V Ansibli to budú tri úlohy s modulmi `apt`, `file` a `copy` ([kapitola 4](/devops-notes/ansible/ad-hoc-prikazy/)).
+
+</Solution>

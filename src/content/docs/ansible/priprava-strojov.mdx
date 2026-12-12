@@ -1,0 +1,280 @@
+---
+title: Príprava strojov
+description: Laboratórne prostredie kurzu — tri virtuálky v AWS (Debian, Ubuntu, RHEL), key pair a security group, SSH z vlastného počítača aj z VS Code, privátny kľúč na riadiacom uzle so ssh-agent a inštalácia Ansiblu cez apt alebo pip.
+kind: chapter
+day: 1
+sidebar:
+  order: 2
+  label: 02 · Príprava strojov
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Tri stroje v AWS: **Debian 13** (riadiaci uzol), **Ubuntu 26.04** a **RHEL 10** (spravované). Typ **t3.small** (2 GB RAM), disk **30 GB**, **jeden key pair** a **jedna security group** (SSH 22, HTTP 80, HTTPS 443) pre všetky tri.
+- Predvolení používatelia v AWS: **`admin`** (Debian), **`ubuntu`** (Ubuntu), **`ec2-user`** (RHEL).
+- Privátny kľúč (`.pem`) skopíruj aj na Debian do `~/.ssh`, nastav mu práva **600** a pridaj ho do agenta: `eval $(ssh-agent -s)` a `ssh-add ~/.ssh/kluc.pem`.
+- Ansible na Debian: `sudo apt-get update && sudo apt-get install ansible`. Over: `ansible --version`.
+- Ak máš vlastný Linux, môže byť riadiacim uzlom priamo on.
+</KeyPoints>
+
+## Tri stroje
+
+Na kurze si každý vytvoril tri virtuálky. Musia sa vidieť v sieti a vedieť sa na seba pripojiť cez SSH:
+
+| Stroj | Distribúcia | Používateľ v AWS | Úloha |
+| --- | --- | --- | --- |
+| Debian | Debian 13 | `admin` | **riadiaci uzol** — tu je Ansible a tu píšeme kód |
+| Ubuntu | Ubuntu 26.04 LTS | `ubuntu` | spravovaný host (na ňom začíname) |
+| RHEL | Red Hat Enterprise Linux 10 (alebo CentOS) | `ec2-user` | spravovaný host |
+
+Spravovať budeme nakoniec všetky tri — aj samotný Debian (Ansible vie bežať aj nad strojom, na ktorom je spustený). Tri rôzne distribúcie sú preto, aby bolo vidieť rozdiely medzi rodinami Debian a Red Hat (balíčkovacie systémy, názvy balíkov).
+
+### Vytvorenie inštancie v AWS
+
+V konzole EC2 → **Launch instances**:
+
+1. **Región** vpravo hore — na kurze Frankfurt (`eu-central-1`). Všetko vytváraj v jednom regióne.
+2. **Name** — pomenuj stroj tak, aby si ho našiel medzi strojmi ostatných (iniciály + distribúcia).
+3. **Application and OS Images** — klikni na Ubuntu (Debian, Red Hat), predvolený obraz stačí.
+4. **Instance type** — `t3.small` (2 GB RAM). Na `t3.micro` (1 GB) by niektoré veci išli pomaly.
+5. **Key pair** → *Create new key pair*, typ RSA, formát `.pem`. Prehliadač stiahne **privátny kľúč** — presuň ho do `~/.ssh`.
+6. **Network settings** — *Create security group*, zaškrtni **SSH**, **HTTP** a **HTTPS** (zdroj `0.0.0.0/0`), potom cez *Edit* skupinu premenuj (napr. s „ansible“ v názve). HTTP budeme potrebovať pre webový server neskôr v týždni.
+7. **Configure storage** — **30 GB** namiesto predvolených 8 GB (Docker a jeho obrazy by malý disk rýchlo zaplnili).
+8. **Launch instance**.
+
+Pri ďalších dvoch strojoch už nič nové nevytváraj: *Key pair* → ten istý kľúč, *Network settings* → **Select existing security group** a vyber svoju skupinu. Nezabudni znova zmeniť typ a disk.
+
+:::caution[Pasce z kurzu]
+- **Key pair patrí k regiónu.** Kľúč vytvorený v inom regióne vo Frankfurte neuvidíš.
+- **Security group bez zdroja.** Ak pri pravidle chýba zdroj (`0.0.0.0/0`), spustenie zlyhá s *„The security group ID or prefix list has to be specified“*.
+- **Zlá security group.** Pri *Select existing* musíš skupinu aj **vybrať**. Dodatočne ju zmeníš v inštancii cez *Actions → Security → Change security groups*.
+- **Zmena typu inštancie** ide iba pri zastavenom stroji (*Instance state → Stop*) a **zmení sa verejná IP**.
+- **Väčší disk dodatočne** (*Volumes → Modify volume*) nestačí — súborový systém v Linuxe treba ešte zväčšiť. Jednoduchšie je inštanciu zmazať (*Terminate*) a vytvoriť znova.
+:::
+
+## SSH z vlastného počítača
+
+Pripojenie z terminálu (používateľ podľa distribúcie, IP je **verejná** IP z konzoly EC2):
+
+```bash
+ssh -i ~/.ssh/kluc.pem admin@<IP_DEBIAN>
+```
+
+Na kurze sme na Debian chodili cez **VS Code** (rozšírenie Remote – SSH). Do `~/.ssh/config` pridaj záznam:
+
+```text title="~/.ssh/config"
+Host ansible-debian
+    HostName <IP_DEBIAN>
+    User admin
+    IdentityFile ~/.ssh/kluc.pem
+```
+
+Riadok `Host` musí byť **úplne vľavo** (bez odsadenia). Potom vo VS Code *Remote Explorer* → `ansible-debian`, ako platformu vyber **Linux** a potvrď odtlačok servera. Prvé pripojenie chvíľu trvá (VS Code si na server inštaluje svoj server).
+
+Na firemných počítačoch môže pripojenie blokovať VPN alebo firemné politiky. Na kurze to niektorí riešili pridaním trasy (`route add` v PowerShelli spustenom ako správca) alebo prechodom na súkromný počítač.
+
+## Z Debianu na ostatné stroje
+
+Debian sa musí vedieť pripojiť na Ubuntu a RHEL — inak tam Ansible nič neurobí. Potrebuje na to **ten istý privátny kľúč**, ktorý máš zatiaľ iba na svojom počítači.
+
+1. **Skopíruj kľúč na Debian** do `~/.ssh` (cez `scp`, alebo ho vo VS Code pretiahni myšou):
+
+   ```bash
+   scp ~/.ssh/kluc.pem ansible-debian:~/.ssh/
+   ```
+
+2. **Nastav práva** — SSH odmietne kľúč, ktorý môžu čítať iní (*„UNPROTECTED PRIVATE KEY FILE!“*):
+
+   ```bash
+   chmod 600 ~/.ssh/kluc.pem
+   ```
+
+3. **Spusti agenta a pridaj kľúč** (platí pre aktuálnu reláciu terminálu):
+
+   ```bash
+   eval $(ssh-agent -s)
+   ssh-add ~/.ssh/kluc.pem
+   ```
+
+4. **Vyskúšaj pripojenie** na oba stroje a odhlás sa (`exit`):
+
+   ```bash
+   ssh ubuntu@<IP_UBUNTU>
+   ssh ec2-user@<IP_REDHAT>
+   ```
+
+`ssh-agent` je proces na pozadí, ktorý drží odomknuté kľúče. `ssh` sa ho pri pripájaní pýta, či má vhodný kľúč. Samotné `ssh-agent -s` iba vypíše premenné prostredia — `eval` ich nastaví v aktuálnom shelli, aby o agentovi vedel.
+
+| Chyba | Príčina |
+| --- | --- |
+| `Could not open a connection to your authentication agent` | agent nebeží → najprv `eval $(ssh-agent -s)` |
+| `Permission denied (publickey)` | `ssh` neponúkol správny kľúč → `ssh-add` alebo `ssh -i kluc.pem`; skontroluj aj používateľa |
+| `WARNING: UNPROTECTED PRIVATE KEY FILE!` | kľúč má príliš voľné práva → `chmod 600` |
+
+V novej relácii (napr. na druhý deň) treba agenta spustiť a kľúč pridať znova. Možnosti:
+
+- pridať tieto dva riadky do `~/.bashrc`,
+- kľúč premenovať na `~/.ssh/id_rsa` — `ssh` predvolené kľúče (`id_rsa`, `id_ecdsa`, `id_ed25519`…) skúša sám, bez agenta,
+- povedať Ansiblu cestu ku kľúču v inventári (`ansible_ssh_private_key_file`, [kapitola 3](/devops-notes/ansible/inventar/#premenné-v-inventári)).
+
+## Inštalácia Ansiblu
+
+Iba na **riadiaci uzol** (Debian):
+
+```bash
+sudo apt-get update
+sudo apt-get install ansible
+ansible --version
+```
+
+Na čerstvom stroji bez `apt-get update` skončí inštalácia hláškou `Unable to locate package ansible`.
+
+Záložná možnosť zo zdieľaného dokumentu — **cez pip**, ktorý dá novšiu verziu ako repozitár distribúcie:
+
+```bash
+sudo apt-get purge ansible                  # ak by tam už bol z apt
+sudo apt-get update && sudo apt-get install python3-pip
+sudo pip3 install --break-system-packages ansible
+```
+
+`--break-system-packages` obíde ochranu (PEP 668), ktorá na Debiane a Ubuntu bráni `pip`-u inštalovať do systémového Pythonu popri balíkoch z `apt`. Ak ho chceš obísť čistejšie, použi `pipx install --include-deps ansible` alebo virtuálne prostredie. Pre kurz stačí aj staršia verzia z `apt` — budeme robiť so základnými modulmi.
+
+`ansible --version` vypíše verziu `ansible-core`, použitý konfiguračný súbor (`config file`) a verziu Pythonu:
+
+```text
+ansible [core 2.x.y]
+  config file = None
+  configured module search path = [...]
+  ansible python module location = ...
+  executable location = /usr/bin/ansible
+  python version = 3.x.y ...
+```
+
+### Vlastný Linux ako riadiaci uzol
+
+Kto má Linux na vlastnom počítači, nemusí písať kód na Debiane — Ansible si nainštaluje lokálne a Debian bude spravovať na diaľku ako ďalší host:
+
+| Distribúcia | Inštalácia |
+| --- | --- |
+| Debian, Ubuntu | `sudo apt-get install ansible` |
+| Fedora, RHEL | `sudo dnf install ansible` |
+| Fedora Atomic (Silverblue, Kinoite) | `sudo rpm-ostree install ansible` (alebo `python3-pip` a potom `pip3 install ansible`) |
+| macOS | `brew install ansible` alebo `pip3 install ansible` |
+
+Na Fedore Kinoite z kurzu nebol bežný `dnf` — systém je nemenný (*immutable*) a balíky sa vrstvia cez `rpm-ostree`.
+
+### Lektorovo prostredie
+
+Lektor mal stroje lokálne vo **Vagrante** (VirtualBox). Vagrant presmeroval porty virtuálok na `localhost`: Debian `10022` → 22, Ubuntu `11022` → 22, CentOS `12022` → 22 (a podobne `10080`, `11080` pre port 80). Preto v jeho príkladoch vystupuje `localhost` a nezvyčajné porty — u teba bude verejná IP a port 22.
+
+## Otestuj sa
+
+<Question q="Prečo musí byť privátny kľúč aj na Debiane, keď sa naň pripájaš zo svojho počítača?">
+Debian je riadiaci uzol — Ansible z neho otvára SSH spojenia na Ubuntu a RHEL. Na to potrebuje privátny kľúč, ktorého verejná časť je na týchto strojoch (AWS ju tam vložil pri vytvorení).
+</Question>
+
+<Question q="Akí sú predvolení používatelia na AWS obrazoch Debianu, Ubuntu a RHEL?">
+`admin`, `ubuntu` a `ec2-user`.
+</Question>
+
+<Question q="`ssh-add` hlási „Could not open a connection to your authentication agent“. Čo chýba?">
+Bežiaci agent v tejto relácii. Najprv `eval $(ssh-agent -s)`, potom `ssh-add ~/.ssh/kluc.pem`.
+</Question>
+
+<Question q="Prečo `ssh -i kluc.pem` hlási „UNPROTECTED PRIVATE KEY FILE“ a ako to opravíš?">
+Súbor s kľúčom môžu čítať aj iní používatelia (napr. po skopírovaní má práva 644). SSH takýto kľúč odmietne. Oprava: `chmod 600 ~/.ssh/kluc.pem`.
+</Question>
+
+<Question q="`apt-get install ansible` na čerstvom Debiane hlási „Unable to locate package ansible“. Prečo?">
+Zoznam balíkov ešte nebol stiahnutý. Najprv `sudo apt-get update`.
+</Question>
+
+<Question q="Na čo slúži `--break-system-packages` pri `pip3 install` a čo je čistejšia alternatíva?">
+Obíde ochranu PEP 668, ktorá bráni pip-u inštalovať do systémového Pythonu spravovaného cez `apt`. Čistejšie je `pipx install --include-deps ansible` alebo virtuálne prostredie.
+</Question>
+
+<Question q="Prečo dať všetkým trom strojom tú istú security group a ten istý key pair?">
+Jednoduchšia správa: jedno pravidlo pre SSH/HTTP/HTTPS a jeden kľúč, ktorým sa riadiaci uzol dostane na všetky stroje.
+</Question>
+
+## Cvičenia
+
+### 2.1 · Z Debianu na Ubuntu a RHEL
+
+Skopíruj privátny kľúč na Debian a over, že sa odtiaľ prihlásiš na oba ďalšie stroje.
+
+<p class="practises">Precvičíš: `scp`, `chmod`, `ssh-agent`, `ssh-add`, `ssh`.</p>
+
+<Solution>
+
+Na svojom počítači:
+
+```bash
+scp -i ~/.ssh/kluc.pem ~/.ssh/kluc.pem admin@<IP_DEBIAN>:~/.ssh/
+```
+
+Na Debiane:
+
+```bash
+chmod 600 ~/.ssh/kluc.pem
+eval $(ssh-agent -s)
+ssh-add ~/.ssh/kluc.pem
+ssh ubuntu@<IP_UBUNTU>       # pri prvom pripojení potvrď odtlačok: yes
+exit
+ssh ec2-user@<IP_REDHAT>
+exit
+```
+
+Potvrdenie odtlačku (*fingerprint*) zapíše server do `~/.ssh/known_hosts` — Ansible sa potom na stroj pripojí bez otázky.
+
+</Solution>
+
+### 2.2 · SSH config
+
+Zapíš do `~/.ssh/config` na svojom počítači záznamy pre všetky tri stroje, aby stačilo `ssh ansible-ubuntu`.
+
+<p class="practises">Precvičíš: `~/.ssh/config`.</p>
+
+<Solution>
+
+```text title="~/.ssh/config"
+Host ansible-debian
+    HostName <IP_DEBIAN>
+    User admin
+    IdentityFile ~/.ssh/kluc.pem
+
+Host ansible-ubuntu
+    HostName <IP_UBUNTU>
+    User ubuntu
+    IdentityFile ~/.ssh/kluc.pem
+
+Host ansible-redhat
+    HostName <IP_REDHAT>
+    User ec2-user
+    IdentityFile ~/.ssh/kluc.pem
+```
+
+Po reštarte inštancie sa verejná IP môže zmeniť — potom ju treba prepísať tu aj v inventári.
+
+</Solution>
+
+### 2.3 · Inštalácia Ansiblu
+
+Nainštaluj Ansible na Debian a zisti, akú verziu `ansible-core` máš a ktorý konfiguračný súbor používa.
+
+<p class="practises">Precvičíš: `apt-get`, `ansible --version`.</p>
+
+<Solution>
+
+```bash
+sudo apt-get update
+sudo apt-get install ansible
+ansible --version
+```
+
+V prvom riadku je verzia (`ansible [core 2.x.y]`), v druhom `config file`. Na čerstvej inštalácii býva `None` alebo `/etc/ansible/ansible.cfg` — vlastný konfiguračný súbor si vytvoríme v [kapitole 3](/devops-notes/ansible/inventar/).
+
+</Solution>

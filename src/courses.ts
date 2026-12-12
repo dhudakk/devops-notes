@@ -94,6 +94,16 @@ export const courses: Course[] = [
     },
   },
   {
+    id: 'ansible',
+    abbr: 'An',
+    status: 'active',
+    label: { sk: 'Ansible', en: 'Ansible' },
+    summary: {
+      sk: 'Automatizácia a Infrastructure as Code bez agentov: riadiaci uzol a spravované hosty cez SSH, inventár a skupiny, ansible.cfg, ad-hoc príkazy a moduly.',
+      en: 'Agentless automation and Infrastructure as Code: a control node and managed hosts over SSH, inventory and groups, ansible.cfg, ad-hoc commands, and modules.',
+    },
+  },
+  {
     id: 'terraform',
     abbr: 'Tf',
     status: 'planned',

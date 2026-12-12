@@ -1,0 +1,51 @@
+---
+title: Zdroje
+description: Z čoho vznikla ktorá kapitola kurzu Ansible, čo bolo odskúšané, čo v poznámkach zámerne chýba a opravy oproti prednáške.
+kind: sources
+sidebar:
+  order: 99
+---
+
+Kurz **Ansible** (päť dní) vedie Matej. Poznámky vznikli z prepisu záznamu (Soniox), slajdov kurzu (PDF) a zdieľaného dokumentu kurzu so zadaniami labákov. Sú usporiadané podľa tém, opravené a doplnené o otázky a cvičenia. Text, ktorý bol iba na slajdoch, je označený „zo slajdov“.
+
+:::note[Čo v poznámkach zámerne chýba]
+Odkazy na videohovor a na repozitár kurzu na univerzitnom serveri, adresa a prístupové údaje k AWX zo zdieľaného dokumentu, interné označenie (tag) inštancií v AWS a mená účastníkov. Verejné IP adresy strojov sú nahradené `<IP_UBUNTU>` a pod., mená kľúčov `kluc.pem`. Obrázky sú vyrenderované priamo zo slajdov (PDF), nie zo záznamu. Slajd s diagramom od tretej strany (s vodoznakom) v poznámkach nie je.
+:::
+
+:::caution[Čo bolo a nebolo spustené]
+Pri písaní poznámok neboli k dispozícii stroje v AWS. Odskúšané je lokálne s **ansible-core 2.22.1** (z pip) proti `localhost` s `ansible_connection=local`: inventár zo [3. kapitoly](/devops-notes/ansible/inventar/) (skupiny, `children`, `vars`, priorita premenných cez `ansible-inventory --graph/--host`), poradie hľadania `ansible.cfg` a `ANSIBLE_CONFIG`, relatívna cesta `inventory=` (počíta sa od `ansible.cfg`) a `ansible_ssh_private_key_file` (posiela sa do `ssh` bez zmeny, teda relatívne k priečinku spustenia), komentáre v `ansible.cfg` a v inventári, `ping`, `setup` s `filter`, predvolený modul `command` (rúra nefunguje, `$HOME` sa rozvinie), `shell`, `-a "cmd=…"` pri `command` aj `shell`, `-a "name = x"` s medzerami (chyba), `copy` (aj opakovane — SUCCESS, aj `remote_src`), `file` (`directory`, `absent`), presun dvomi príkazmi, predvolené hodnoty (`forks` 5, modul `command`) a parametre modulov cez `ansible-doc` (`reboot`, `apt`, `copy`, `file`, `command`).
+
+**Nespustené:** vytváranie inštancií v AWS, SSH medzi strojmi a `ssh-agent`, inštalácia Ansiblu na Debian, `reboot`, `hostname`, `apt`/`package`, `-b`/`-K` a `sudo` — tie by menili systém počítača, na ktorom poznámky vznikali. Výstupy týchto príkazov sú prepísané zo záznamu.
+:::
+
+## Materiály
+
+| Materiál | Obsah |
+| --- | --- |
+| záznam 1. dňa (6 h 49 min; obed 02:52–04:01) | prepis zvuku (Soniox), snímky obrazovky na kontrolu príkazov |
+| slajdy *Ansible — IT Automation* (PDF, 65 strán) | teória, konfigurácia, inventár, ad-hoc príkazy; ďalej playbooky, roly, premenné, cykly, bloky, ladenie |
+| zdieľaný dokument kurzu (*Tasks*) | príprava strojov v AWS, inštalácia riadiaceho uzla, zadanie *Ad-hoc commands*; ďalej zadania na ďalšie dni |
+| [docs.ansible.com ↗](https://docs.ansible.com/) | dokumentácia modulov, na ktorú sa lektor odvolával |
+
+## Z čoho je ktorá kapitola
+
+| Kapitola | Zdroj |
+| --- | --- |
+| [01 · Čo je Ansible](/devops-notes/ansible/co-je-ansible/) | deň 1 — záznam 00:01–00:25 (spojenie lektora vypadlo 00:08–00:11); slajdy *Ansible*, *Configuration Management*, *Infrastructure as Code*, *How does it work*, *Ansible background*, *Usage*, *Use case 1, 2* |
+| [02 · Príprava strojov](/devops-notes/ansible/priprava-strojov/) | deň 1 — záznam 00:26–01:45 (AWS: inštancie, kľúč, security group, disk), 01:14–01:41 (SSH z VS Code), 01:57–02:36 (kľúč na Debian, `ssh-agent`, inštalácia, Fedora Kinoite), 02:37–02:41 (Vagrant), 04:02–04:08 (kľúč `id_rsa` vs. agent); zdieľaný dokument (*Machine preparation*, *Install master node*) |
+| [03 · Inventár a ansible.cfg](/devops-notes/ansible/inventar/) | deň 1 — záznam 02:41–02:52 (`/tmp/hosts`, prvý `ping`, `Host key verification failed`), 04:08 (`ansible_ssh_private_key_file`), 04:09–04:19 (`ansible.cfg`, priorita, `ANSIBLE_CONFIG`), 04:19–04:31 (skupiny, `all`, `children`, `vars`, vlastné premenné), 04:40 (priorita premennej hosta); slajdy *Configuration*, *Inventory*; inventár zo snímky 04:26 |
+| [04 · Ad-hoc príkazy](/devops-notes/ansible/ad-hoc-prikazy/) | deň 1 — záznam 04:31–04:47 (moduly, dokumentácia, `-a`, `-f`, `setup`, zadanie), 05:26–05:53 (konzultácie: presun, `-b`, `cmd=`, `command` vs. `shell`), 06:11–06:48 (spoločné riešenie: reboot, become, hostname, copy, file, presun, apt vs. package); slajdy *Shell commands*, *Modules*, *Facts about node*; zdieľaný dokument (*Ad-hoc commands*); príkazy overené na snímkach 06:24–06:45 |
+
+## Opravy
+
+**Deň 1**
+
+- **Predvolený modul** — lektor povedal, že príkaz bez `-m` sa spustí „v Bashi, v defaultnom shelli“. Predvolený modul je `command`, ktorý shell **nepoužíva** — rúry, presmerovania a `&&` bez `-m shell` nefungujú.
+- **`command` a premenné prostredia** — zaznelo, že v `command` nemáš premenné prostredia ako `$HOME`. Od ansible-core 2.16 ich `command` v argumentoch rozvinie (parameter `expand_argument_vars`, predvolene zapnutý). Bez shellu ostávajú rúry, presmerovania, `;`, `&&` a zástupné znaky.
+- **`cmd=` v ad-hoc príkaze** — na konzultácii nebolo jasné, prečo `-m command -a "cmd=/sbin/reboot"` nefunguje. Pri `command` a `shell` sa celý text `-a` berie ako príkaz, takže Ansible hľadá program `cmd=/sbin/reboot`. Parameter `cmd` sa používa v YAML v playbooku.
+- **`reboot_timeout`** — „default 600, nejakých 5 minút“. 600 sekúnd je **10 minút**.
+- **Kľúč `id_rsa` a agent** — zaznelo, že systém automaticky načítava kľúče `id_rsa` (a „všetko, čo sa týmto stringom začína“) do agenta. V skutočnosti klient `ssh` sám skúša predvolené súbory `~/.ssh/id_rsa`, `id_ecdsa`, `id_ed25519` a ich varianty (presný zoznam závisí od verzie OpenSSH, `man ssh_config` → *IdentityFile*) — bez agenta. Iné mená (napr. `kluc.pem`) treba zadať cez `-i`, `ssh-add`, `IdentityFile` alebo `ansible_ssh_private_key_file`.
+- **`127.0.0.1` vs. `localhost`** — lektorovi ping s `ansible_host=127.0.0.1` zlyhával na *Host key verification failed* a s `localhost` prešiel. Lektor to pripísal internému smerovaniu. Pravdepodobnejšie vysvetlenie: odtlačok potvrdil cez `ssh vagrant@localhost -p 11022`, takže v `known_hosts` bol záznam `[localhost]:11022`, kým pre `[127.0.0.1]:11022` záznam chýbal.
+- **Slajd *Modules*** — `-a "name = raspberry"` s medzerami okolo `=` skončí chybou. Správne `-a "name=raspberry"`.
+- **Verzie na slajde** — *ansible-core 2.21*. V decembri 2026 bola na PyPI najnovšia 2.22.1.
+- **Zdieľaný dokument** — v príkaze `pip3 install -–break-system-packages` je pomlčka a spojovník (`-–`). Správne sú dva spojovníky: `--break-system-packages`.

@@ -1,0 +1,425 @@
+---
+title: Inventory and Configuration
+description: The INI host inventory, the ansible_host, ansible_user, ansible_port, and key variables, the first ping, groups and the built-in all group, groups of groups with children, group variables with vars and their precedence, ansible.cfg, and the order Ansible searches for it.
+kind: chapter
+day: 1
+sidebar:
+  order: 3
+  label: 03 · Inventory and ansible.cfg
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- The **inventory** is a file listing hosts. One line = one host: first the **host name in Ansible** (an alias), then the variables `ansible_host`, `ansible_user`, `ansible_port` (default 22)…
+- First test: `ansible ubuntu -i hosts -m ping` → `"ping": "pong"` means SSH and Python on the host work.
+- **Groups**: `[webservers]`. Every host is also in the built-in group **`all`**. **Group of groups**: `[servers:children]`. **Group variables**: `[all:vars]`, `[dbservers:vars]`.
+- When the same variable is set in several places, the **more specific** wins: host > specific group > `all`.
+- **`ansible.cfg`** — Ansible uses **the first one found**: `ANSIBLE_CONFIG` → `./ansible.cfg` → `~/.ansible.cfg` → `/etc/ansible/ansible.cfg`. `ansible --version` shows which.
+</KeyPoints>
+
+## The first inventory
+
+Ansible needs to know **which hosts** to run on. This list is called the **inventory**. The simplest form is a text file in INI format. To start, the lecturer created it in `/tmp/hosts`:
+
+```ini title="/tmp/hosts"
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu
+```
+
+| Part | Meaning |
+| --- | --- |
+| `ubuntu` | the **host name in Ansible** — a kind of "internal DNS". You always refer to the machine by this name |
+| `ansible_host` | where to connect — an IP address or DNS name (on the course the **public IP** from AWS) |
+| `ansible_user` | the SSH user |
+| `ansible_port` | the SSH port — the default is **22**, so you don't need to write it |
+
+Default values don't need to be listed. The lecturer needed the port too, because his Vagrant had SSH on a different port:
+
+```ini
+ubuntu  ansible_host=localhost  ansible_user=vagrant  ansible_port=11022
+```
+
+### Ping
+
+```bash
+ansible ubuntu -i /tmp/hosts -m ping
+```
+
+- `ubuntu` — on which host (or group),
+- `-i /tmp/hosts` — which inventory,
+- `-m ping` — which **module**.
+
+```text
+ubuntu | SUCCESS => {
+    "ansible_facts": {
+        "discovered_interpreter_python": "/usr/bin/python3"
+    },
+    "changed": false,
+    "ping": "pong"
+}
+```
+
+This is **not** an ordinary ICMP ping to an IP address. The `ping` module **connects to the host over SSH**, runs there in Python, and returns `pong`. Success therefore means: SSH works, login works, Python is on the host. This is our first **ad-hoc command** — a one-line command without a playbook ([chapter 4](/devops-notes/en/ansible/ad-hoc-prikazy/)).
+
+The warning `Host 'ubuntu' is using the discovered Python interpreter at '/usr/bin/python3…'` only tells you that Ansible found Python on the host by itself. Silence it with `ansible_python_interpreter=auto_silent` (or by giving the path, e.g. `/usr/bin/python3`).
+
+:::caution[Host key verification failed]
+By default Ansible checks the server fingerprint in `~/.ssh/known_hosts`. If you have never connected to the machine, ping fails with `Host key verification failed`. Connect once by hand with `ssh` and confirm the fingerprint. The `known_hosts` entry belongs to the **name** you connected with — `localhost` and `127.0.0.1` are two different entries.
+:::
+
+## Variables in the inventory
+
+Variables starting with **`ansible_`** are the "official" ones — Ansible looks at them by itself. The most common:
+
+| Variable | Meaning |
+| --- | --- |
+| `ansible_host` | host address |
+| `ansible_user` | SSH user |
+| `ansible_port` | SSH port (default 22) |
+| `ansible_ssh_private_key_file` | path to the private key |
+| `ansible_connection` | how to connect: `ssh` (default), `local` (no SSH, on this machine) |
+| `ansible_become_pass` | password for `sudo` ([chapter 4](/devops-notes/en/ansible/ad-hoc-prikazy/#become-and-the-sudo-password)) |
+| `ansible_python_interpreter` | Python on the host |
+
+With `ansible_ssh_private_key_file` you need neither `ssh-agent` nor renaming the key to `id_rsa` — and each host can have a different key. The lecturer had a commented-out line ready in the inventory for AWS:
+
+```ini
+#ubuntu ansible_host=<public_ip> ansible_user=ubuntu ansible_port=22 ansible_ssh_private_key_file=/cesta/k/vasmu-klucu.pem
+```
+
+A relative key path is resolved from the directory **you run** `ansible` **from** — an absolute path is safer.
+
+You can also put **your own variables** into the inventory — you'll use them later in tasks and templates:
+
+```ini
+debian  ansible_host=<IP_DEBIAN>  ansible_user=admin  var1=Jozo
+```
+
+## Groups
+
+Let's add the other two machines. All hosts in the file automatically form the group **`all`**:
+
+```ini title="hosts"
+debian  ansible_host=<IP_DEBIAN>  ansible_user=admin
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu
+redhat  ansible_host=<IP_REDHAT>  ansible_user=ec2-user
+```
+
+```bash
+ansible all -m ping          # on all three
+```
+
+The result comes per host — when one fails (e.g. because of the key or an unknown fingerprint), the others still finish.
+
+Your own groups go in square brackets. A host can be in several groups:
+
+```ini title="hosts"
+debian  ansible_host=<IP_DEBIAN>  ansible_user=admin
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu
+redhat  ansible_host=<IP_REDHAT>  ansible_user=ec2-user
+
+[webservers]
+debian
+
+[dbservers]
+ubuntu
+redhat
+```
+
+```bash
+ansible dbservers -m ping    # only ubuntu and redhat
+```
+
+Hosts not in any group of your own belong to the built-in group `ungrouped`.
+
+### Group of groups — `children`
+
+You can build a larger group out of groups. Write `:children` after the name and list **groups** (not hosts) below it:
+
+```ini
+[servers:children]
+webservers
+dbservers
+```
+
+`ansible servers -m ping` runs on all hosts from both `webservers` and `dbservers` — "make a group from the children of these groups". The example from the slides:
+
+```ini
+[webservers]
+server1
+vm3
+
+[dbservers]
+vm4
+
+[lamp:children]
+webservers
+dbservers
+```
+
+`ansible-inventory --graph` prints the inventory structure:
+
+```text
+@all:
+  |--@ungrouped:
+  |--@servers:
+  |  |--@webservers:
+  |  |  |--debian
+  |  |--@dbservers:
+  |  |  |--ubuntu
+  |  |  |--redhat
+```
+
+### Group variables — `vars`
+
+When a variable repeats for every host, move it into a `[group:vars]` section, one per line:
+
+```ini
+[all:vars]
+ansible_ssh_private_key_file=~/.ssh/key.pem
+
+[dbservers:vars]
+ansible_user=server_user
+```
+
+From the slides:
+
+```ini
+[webservers:vars]
+ansible_connection=ssh
+ansible_user=matt
+ansible_ssh_pass=vagrant
+```
+
+(`ansible_ssh_pass` is the SSH password in plain text — only for practice machines. Storing passwords safely comes later.)
+
+### Which value wins
+
+When the same variable is set in several places, the **more specific** wins:
+
+1. a variable directly on the **host**,
+2. a variable of the **group** the host is in (e.g. `[dbservers:vars]`),
+3. a variable of the **`all`** group.
+
+The lecturer showed this by accident: after adding `ansible_user=server_user` to `[servers:vars]`, pinging Ubuntu started to fail — Ansible tried to log in as `server_user`. Adding `ansible_user=vagrant` directly to the `ubuntu` host helped, because a host variable takes precedence over a group variable.
+
+The resulting set of variables for a host is shown by:
+
+```bash
+ansible-inventory --host ubuntu
+```
+
+## Configuration — `ansible.cfg`
+
+Typing `-i /tmp/hosts` every time is tedious. The default inventory (and many other settings) go into the configuration file `ansible.cfg`:
+
+```ini title="ansible.cfg"
+[defaults]
+inventory=hosts
+```
+
+The lecturer created a project directory, put `ansible.cfg` in it, and moved `hosts` there too. From then on, in this directory this is enough:
+
+```bash
+ansible ubuntu -m ping
+```
+
+The relative path `inventory=hosts` is resolved from the directory containing `ansible.cfg`.
+
+Put comments in `ansible.cfg` on **their own line** (`#` or `;`). Ansible reads `inventory=hosts  # my inventory` as the path `hosts  # my inventory` and doesn't find the inventory (after a value only `;` works).
+
+### Where Ansible looks for it
+
+From the *Configuration* slide — in this order, **the first one found wins** and the rest are ignored (they are not merged):
+
+1. `ANSIBLE_CONFIG` — an environment variable with the file path,
+2. `ansible.cfg` — in the **current directory** (project configuration),
+3. `~/.ansible.cfg` — in the home directory, **a hidden file with a dot**,
+4. `/etc/ansible/ansible.cfg` — global (doesn't exist on some systems).
+
+`ansible --version` prints the file in use on the `config file` line:
+
+```bash
+cd ~/project && ansible --version | grep 'config file'
+#   config file = /home/admin/project/ansible.cfg
+cd ~ && ansible --version | grep 'config file'
+#   config file = None                       ← no ansible.cfg, no inventory
+ansible ubuntu -m ping
+# [WARNING]: No inventory was parsed, only implicit localhost is available
+# [WARNING]: Could not match supplied host pattern, ignoring: ubuntu
+```
+
+`ANSIBLE_CONFIG` must point to an **existing** file — otherwise Ansible carries on as if it weren't set:
+
+```bash
+export ANSIBLE_CONFIG=/tmp/my.cfg        # file doesn't exist yet → config file = None
+cp ~/project/ansible.cfg /tmp/my.cfg     # now it's used in any directory
+unset ANSIBLE_CONFIG                     # back to searching by directory
+```
+
+:::tip[What to watch out for]
+Ansible may behave differently in every directory — depending on which `ansible.cfg` it does (or doesn't) find there. When "nothing works" all of a sudden, start with `ansible --version`. The lecturer's advice: make the project's default inventory the development one. For production give the inventory explicitly with `-i`, so you don't run something on production machines by mistake.
+:::
+
+If no `ansible.cfg` is found at all, the default inventory is `/etc/ansible/hosts`.
+
+## Test yourself
+
+<Question q="What is the first word on an inventory line (`ubuntu ansible_host=…`) and what is it for?">
+The host name in Ansible (an alias). You refer to the machine by this name in commands and playbooks. The real address is given by `ansible_host`. Without `ansible_host`, Ansible would use this name as the address.
+</Question>
+
+<Question q="What does `ansible ubuntu -m ping` check, and how is it different from the `ping` command?">
+It checks that Ansible can connect to the host over SSH, log in, and run a Python module there — it returns `pong`. The ordinary `ping` only sends ICMP packets to an IP address.
+</Question>
+
+<Question q="Which group is every host in, even if you haven't created any?">
+The `all` group. Hosts without a group of their own are also in `ungrouped`.
+</Question>
+
+<Question q="What does a `[servers:children]` section mean?">
+The `servers` group consists of other **groups** (the lines below it are group names). All hosts from those groups belong to it.
+</Question>
+
+<Question q="`[all:vars]` has `ansible_user=admin`, `[dbservers:vars]` has `ansible_user=ec2-user`, and the host `ubuntu` (in `dbservers`) has `ansible_user=ubuntu`. As whom does Ansible log in to `ubuntu`?">
+As `ubuntu` — the host variable is the most specific. Without it, the `dbservers` group (`ec2-user`) would win over `all`.
+</Question>
+
+<Question q="In what order does Ansible look for `ansible.cfg`, and what if there are several?">
+`ANSIBLE_CONFIG` → `./ansible.cfg` → `~/.ansible.cfg` → `/etc/ansible/ansible.cfg`. It uses **only the first** one found and ignores the rest.
+</Question>
+
+<Question q="How do you find out which configuration file Ansible is using right now?">
+`ansible --version` — the `config file` line.
+</Question>
+
+<Question q="Why is it a bad idea to make the production inventory the default in a project's `ansible.cfg`?">
+Every command run in the project directory without `-i` would go to production. Make development the default and give production deliberately with `-i`.
+</Question>
+
+## Exercises
+
+### 3.1 · A project with an inventory
+
+On the control node, create a project directory with `ansible.cfg` and a `hosts` inventory containing all three machines. Ping all hosts at once.
+
+<p class="practises">Practises: inventory, `ansible.cfg`, the `all` group.</p>
+
+<Solution>
+
+```bash
+mkdir ~/ansible && cd ~/ansible
+```
+
+```ini title="ansible.cfg"
+[defaults]
+inventory=hosts
+```
+
+```ini title="hosts"
+debian  ansible_connection=local
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu
+redhat  ansible_host=<IP_REDHAT>  ansible_user=ec2-user
+```
+
+```bash
+ansible --version | grep 'config file'   # …/ansible/ansible.cfg
+ansible all -m ping
+```
+
+Debian is the control node, so it needs no SSH — `ansible_connection=local` runs modules directly. (Alternative: `ansible_host=localhost ansible_user=admin` over SSH to itself; then the public key must be in Debian's `~/.ssh/authorized_keys`.)
+
+</Solution>
+
+### 3.2 · Where is my config?
+
+Try every location for `ansible.cfg`: run `ansible --version` in the project, in your home directory, with `~/.ansible.cfg`, and with `ANSIBLE_CONFIG`. For each, note which file was used and try `ansible ubuntu -m ping`.
+
+<p class="practises">Practises: configuration precedence, error messages.</p>
+
+<Solution>
+
+```bash
+cd ~/ansible && ansible --version | grep 'config file'   # ~/ansible/ansible.cfg
+cd ~ && ansible --version | grep 'config file'           # None
+ansible ubuntu -m ping                                   # No inventory was parsed…
+
+cp ~/ansible/ansible.cfg ~/.ansible.cfg                  # careful: inventory=hosts is relative
+ansible --version | grep 'config file'                   # /home/admin/.ansible.cfg
+
+export ANSIBLE_CONFIG=~/ansible/ansible.cfg
+cd /tmp && ansible --version | grep 'config file'        # ~/ansible/ansible.cfg from anywhere
+ansible ubuntu -m ping                                   # works from /tmp too
+
+unset ANSIBLE_CONFIG && rm ~/.ansible.cfg
+```
+
+`inventory=hosts` in `~/.ansible.cfg` looks for `~/hosts` (next to the configuration file), so ping from the home directory doesn't find the `ubuntu` host without a copy of the inventory.
+
+</Solution>
+
+### 3.3 · Groups and variables
+
+Split the hosts into the groups `webservers` (debian) and `dbservers` (ubuntu, redhat) and create a `servers` group above them. Put the shared key path into `[all:vars]`. Check the structure and ping the `dbservers` group.
+
+<p class="practises">Practises: `[group]`, `:children`, `:vars`, `ansible-inventory`.</p>
+
+<Solution>
+
+```ini title="hosts"
+debian  ansible_connection=local
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu
+redhat  ansible_host=<IP_REDHAT>  ansible_user=ec2-user
+
+[webservers]
+debian
+
+[dbservers]
+ubuntu
+redhat
+
+[servers:children]
+webservers
+dbservers
+
+[all:vars]
+ansible_ssh_private_key_file=/home/admin/.ssh/key.pem
+```
+
+```bash
+ansible-inventory --graph
+ansible-inventory --host redhat     # ansible_user=ec2-user + key from [all:vars]
+ansible dbservers -m ping
+ansible servers -m ping             # all three
+```
+
+</Solution>
+
+### 3.4 · Variable precedence
+
+Add `[dbservers:vars]` with `ansible_user=nobody`. Which hosts stop working and why? Fix it without deleting this section.
+
+<p class="practises">Practises: precedence host > group > all.</p>
+
+<Solution>
+
+With the inventory from 3.3 (where `ansible_user` is set directly on the hosts) **nothing fails** — the host variable overrides the group variable. It fails only once you remove the user from the hosts:
+
+```ini
+ubuntu  ansible_host=<IP_UBUNTU>
+redhat  ansible_host=<IP_REDHAT>
+
+[dbservers:vars]
+ansible_user=nobody
+```
+
+```bash
+ansible-inventory --host ubuntu    # "ansible_user": "nobody"
+ansible dbservers -m ping          # UNREACHABLE … Permission denied
+```
+
+Fix: put `ansible_user=ubuntu` and `ansible_user=ec2-user` back on the hosts — they are more specific and win.
+
+</Solution>
