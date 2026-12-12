@@ -1,0 +1,373 @@
+---
+title: Provisioners — remote-exec and local-exec
+description: null_resource with triggers and timestamp(), why the provisioner doesn't belong in the instance (taint), terraform_data, the connection block and remote-exec, local-exec waiting for SSH, an inventory via printf and an Ansible playbook, the echo -e and ssh-without--i bugs, the HTTP rule, and checking with links.
+kind: chapter
+day: 2
+sidebar:
+  order: 7
+  label: 07 · Provisioners
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- Put a provisioner in a **`null_resource`** (or `terraform_data`), not in the VM. A changed command then replaces only the empty "null" resource, not the whole VM.
+- **`triggers`** decide when the null_resource is replaced (and the provisioner runs). `timestamp()` = **on every apply**.
+- **`remote-exec`** runs commands **on the VM** over SSH — it needs a **`connection`** block (`user`, `private_key`, `host`). **`local-exec`** runs a command **on the machine running Terraform** (the bastion) — e.g. `ansible-playbook`.
+- The Ansible command: wait for SSH (`until ssh … true; do sleep 2; done`), write the inventory with **`printf`** (not `echo -e`), and run the playbook. Give `ssh` the key with `-i`.
+- A new provider (`hashicorp/null`) = **`terraform init`** again — Terraform reminds you on `plan`.
+</KeyPoints>
+
+## Why null_resource
+
+A provisioner can go straight into `openstack_compute_instance_v2` (with a `connection` block). But then it belongs to the **VM's lifecycle**: when you change the command, or when the provisioner fails, Terraform marks the VM as **tainted** = to be deleted and created again. You don't want to lose a VM over one changed command.
+
+That's why the provisioner goes into a **`null_resource`** — a resource that does nothing itself. It *decouples* the script from the VM's lifecycle. When something changes, only the null_resource is replaced and its provisioner runs. The VM stays.
+
+```hcl
+resource "null_resource" "provision" {
+  triggers = {
+    build_number = timestamp()
+  }
+
+  provisioner "remote-exec" {
+    # …
+  }
+}
+```
+
+- **`triggers`** — a map of values. When any of them changes, the null_resource is replaced. A typical trigger is the instance ID (new VM → provision again).
+- **`timestamp()`** returns the current UTC time (`"2026-12-08T10:45:17Z"`), so a different value on every plan → the null_resource is **replaced on every apply**. In the course that's intentional, so the provisioner can be tried repeatedly. That's why the plan always shows:
+
+```text
+  # null_resource.provision must be replaced
+-/+ resource "null_resource" "provision" {
+      ~ id       = "…" -> (known after apply)
+      ~ triggers = { # forces replacement
+          ~ "build_number" = "2026-12-08T10:45:17Z" -> (known after apply)
+        }
+    }
+```
+
+`null_resource` comes from the **`hashicorp/null`** provider — after adding it you need `terraform init` (it downloads it; no `required_providers` needed, it finds `hashicorp/*` itself).
+
+### Taint and -replace
+
+*Tainted* = Terraform replaces the resource on the next `apply`. By hand:
+
+```bash
+terraform taint null_resource.provision      # the older way
+terraform apply -replace=null_resource.provision   # recommended since Terraform 0.15.2
+```
+
+### terraform_data
+
+During the course the lecturer asked AI whether there's a newer replacement. Since Terraform 1.4 there's the built-in **`terraform_data`** — no `hashicorp/null` provider needed. Instead of `triggers` it has `triggers_replace`:
+
+```hcl
+resource "terraform_data" "provision" {
+  triggers_replace = [timestamp()]
+
+  provisioner "local-exec" {
+    command = "echo Hello Team!"
+  }
+}
+```
+
+The course stayed with `null_resource`. It works the same and you'll meet it often in existing projects.
+
+## remote-exec
+
+A new directory following [the steps from chapter 6](/devops-notes/en/terraform/state-a-premenne/#copying-a-directory): first `terraform destroy` in `01` (frees the IP), then copy.
+
+```bash
+mkdir ~/03-single-instance_remote-exec && cd $_
+cp ../01-single-instance/*.tf ../01-single-instance/mount_VM.sh .
+uuidgen          # → a new key in backend.tf!
+```
+
+Into `instance.tf`, below the instance:
+
+```hcl title="03-single-instance_remote-exec/instance.tf"
+resource "null_resource" "provision" {
+  triggers = {
+    build_number = timestamp()
+  }
+
+  connection {
+    user        = "ubuntu"
+    private_key = file("/home/<USER>/.ssh/id_ed25519")
+    host        = openstack_compute_instance_v2.student-vm.network[0].fixed_ip_v4
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "echo Hello Team!",
+      "date",
+      "ls -la",
+    ]
+  }
+}
+
+output "mac_address" {
+  value = openstack_compute_instance_v2.student-vm.network[0].mac
+}
+
+output "ip_address" {
+  value = openstack_compute_instance_v2.student-vm.network[0].fixed_ip_v4
+}
+```
+
+- **`connection`** — how to connect: `user`, the private key's **content** via `file()`, and `host`. The host could be `local.ip_address` too, but the instance attribute is more reliable and the same expression works for outputs ([chapter 6](/devops-notes/en/terraform/state-a-premenne/#outputs)). Referring to the instance also makes sure the null_resource runs only after it.
+- **`remote-exec`** with **`inline`** — a list of commands run **on the VM**. Instead of `inline` there can be `script` (the path to a local script that's uploaded and run).
+- The key path must match exactly — for one participant it failed on a **capital letter** in the file name. If unsure, copy the path from `ls -l ~/.ssh` or give an absolute path.
+
+```bash
+terraform init      # new directory + new provider hashicorp/null
+terraform plan      # 5 to add: disk, VM, attachment, port, null_resource
+terraform apply tfplan
+```
+
+```text
+null_resource.provision (remote-exec): Connecting to remote host via SSH...
+null_resource.provision (remote-exec):   Host: <IP_VM1>
+null_resource.provision (remote-exec):   User: ubuntu
+null_resource.provision (remote-exec):   Password: false
+null_resource.provision (remote-exec):   Private key: true
+…
+null_resource.provision: Still creating... [40s elapsed]
+null_resource.provision (remote-exec): Connected!
+null_resource.provision (remote-exec): Hello Team!
+null_resource.provision (remote-exec): Tue Dec  8 10:45:17 UTC 2026
+null_resource.provision (remote-exec): total 40
+null_resource.provision (remote-exec): drwxr-x--- 4 ubuntu ubuntu 4096 Dec  8 10:45 .
+…
+null_resource.provision: Creation complete after 47s [id=…]
+
+Apply complete! Resources: 5 added, 0 changed, 0 destroyed.
+```
+
+The provisioner keeps retrying until the VM has booted (up to 5 minutes by default), then runs the commands. With `remote-exec` you can already configure things — install a package, run a script.
+
+## local-exec and Ansible
+
+**`local-exec`** runs a command **locally** — on the bastion where Terraform runs. Ansible is installed there, so after creating the VM Terraform can run a playbook that configures it. This is the hand-over to configuration management from [chapter 1](/devops-notes/en/terraform/co-je-terraform/#provisioners), and the lecturer's team uses it this way.
+
+Steps: `terraform destroy` in `03`, a new directory `04-single-instance_local-exec` with a copy of `*.tf` and `mount_VM.sh`, a new UUID in `backend.tf`.
+
+### The playbook
+
+```yaml title="04-single-instance_local-exec/install-httpd-ubuntu.yml"
+- hosts: server
+  remote_user: ubuntu
+  become: true
+  tasks:
+  - name: Configure proxy
+    blockinfile:
+      path: /etc/environment
+      block: |
+        http_proxy="http://<PROXY>:3128"
+        https_proxy="http://<PROXY>:3128"
+    ignore_errors: true
+  - name: Install Apache2 Webserver
+    apt: name=apache2 state=latest
+  - name: Enable Apache on system reboot
+    service: name=apache2 enabled=yes
+    notify: restart apache
+
+  handlers:
+  - name: restart apache
+    service: name=apache2 state=restarted
+```
+
+It sets the proxy (VMs in the course network go out through a proxy), installs Apache, enables it at boot, and the handler restarts it. More on playbooks: the [Ansible](/devops-notes/en/ansible/playbook/) course.
+
+### null_resource with local-exec
+
+It replaces the `null_resource` with `remote-exec`:
+
+```hcl title="04-single-instance_local-exec/instance.tf"
+resource "null_resource" "provision" {
+  triggers = {
+    build_number = timestamp()
+  }
+
+  provisioner "local-exec" {
+    command = "until ssh -i \"$HOME/.ssh/id_ed25519\" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no ubuntu@${local.ip_address} true; do sleep 2; done && printf '[server]\n%s ansible_ssh_private_key_file=~/.ssh/id_ed25519 ansible_ssh_common_args=\"-o StrictHostKeyChecking=no\" ansible_ssh_user=ubuntu\n' '${local.ip_address}' > inventory-test && ansible-playbook -i inventory-test install-httpd-ubuntu.yml"
+  }
+}
+```
+
+`command` is one string — three commands joined with `&&`:
+
+1. **Wait for SSH** — `until ssh … ubuntu@IP true; do sleep 2; done` tries every 2 seconds to run `true` on the VM. The loop ends the first time SSH works (the VM has booted, cloud-init has finished).
+2. **The inventory** — `printf '[server]\n%s …\n' 'IP' > inventory-test` writes the file:
+
+   ```ini title="inventory-test"
+   [server]
+   <IP_VM1> ansible_ssh_private_key_file=~/.ssh/id_ed25519 ansible_ssh_common_args="-o StrictHostKeyChecking=no" ansible_ssh_user=ubuntu
+   ```
+
+3. **The playbook** — `ansible-playbook -i inventory-test install-httpd-ubuntu.yml`. Ansible runs from the bastion but configures the VM over SSH.
+
+Escaping in HCL: quotes inside the string are `\"`, `\n` is a newline. Terraform substitutes `${local.ip_address}`. It leaves `$HOME` alone (interpolation is only `${…}`) and the shell expands it.
+
+```bash
+terraform init && terraform plan -out=tfplan && terraform apply tfplan
+```
+
+The playbook output (tasks, PLAY RECAP) appears right in the `apply` output under `null_resource.provision (local-exec):`. The VM then runs `apache2` (on Ubuntu the package is `apache2`, not `httpd` as on RHEL).
+
+### Bugs from the course
+
+The lecturer's original command from last year didn't work. AI helped find the fixes:
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| Ansible: *Failed to parse* the inventory | the command was `echo -e '[server]\n…'`. `local-exec` runs the command through `/bin/sh -c`, and on Ubuntu `sh` = **dash**, whose `echo` doesn't know `-e` — the file got `-e [server]` | **`printf`** — behaves the same in every shell |
+| `until ssh` loops forever, *Permission denied (publickey)* | `ssh` without `-i` tries only the default key names. Anyone whose key had another name never connected (it worked for the lecturer with `id_rsa`) | `ssh -i "$HOME/.ssh/<key>" -o IdentitiesOnly=yes` |
+| *Empty playbook, nothing to do* | the playbook file was empty — not saved in the editor | `ls -l`, save again |
+| an HCL syntax error at `null_resource` | a missing `}` after copying | vim highlights matching brackets; `terraform fmt` + `validate` |
+
+`IdentitiesOnly=yes` tells `ssh` to use **only** the key from `-i`. Without it, it first tries the agent's keys, and with many keys the server may refuse before the right one gets its turn.
+
+:::tip[Order: VM first, then provisioning]
+The lecturer noticed the `null_resource` started trying SSH before the VM was done. `until` handles that by waiting. Cleaner is to add a dependency so the null_resource starts only after the VM:
+
+```hcl
+  depends_on = [openstack_compute_instance_v2.student-vm]
+```
+
+Or put `instance_id = openstack_compute_instance_v2.student-vm.id` into `triggers` — an implicit dependency plus re-provisioning on a new VM.
+:::
+
+### apply without a plan
+
+`terraform apply` without a saved plan makes its own plan and asks:
+
+```text
+Do you want to perform these actions?
+  Terraform will perform the actions described above.
+  Only 'yes' will be accepted to approve.
+
+  Enter a value: yes
+```
+
+In scripts (and CI) the question is skipped with `terraform apply -auto-approve`. In the course people often went without a plan — a frequent mistake was then running `terraform apply tfplan` with an old plan.
+
+## The HTTP rule and checking
+
+Apache runs, but you can't reach it from the bastion — the security group only lets port 22 in. `00-tenant-base` gets `sg-http.tf` with rules for 80, 443, and 8080 ([chapter 8](/devops-notes/en/terraform/count/#rules-with-count)). An `apply` in `00` is enough — the VM in `04` gets the rules immediately, because they're in the same group and the VM doesn't need to re-read anything.
+
+Check from the bastion (your laptop's browser may not get through the VPN/proxy):
+
+```bash
+curl http://<IP_VM1>          # the Apache default page HTML
+links http://<IP_VM1>         # a text browser — "It works!"
+```
+
+## Test yourself
+
+<Question q="Why put a provisioner in a `null_resource` and not directly in `openstack_compute_instance_v2`?">
+A provisioner in the instance belongs to the VM's lifecycle — a change or failure marks the VM as tainted and Terraform replaces it. In a `null_resource` only that empty resource is replaced and the VM stays.
+</Question>
+
+<Question q="What does `build_number = timestamp()` in `triggers` cause?">
+`timestamp()` returns a different time on every plan, so the trigger always changes → the null_resource is replaced and the provisioner runs on **every** apply. The plan always shows `must be replaced`.
+</Question>
+
+<Question q="What is the difference between `remote-exec` and `local-exec`?">
+`remote-exec` runs commands on the remote machine over SSH (WinRM) and needs a `connection` block. `local-exec` runs a command on the machine where Terraform runs — e.g. `ansible-playbook`, which then connects to the VM itself.
+</Question>
+
+<Question q="Why did the command with `echo -e` produce a broken inventory?">
+`local-exec` runs the command through `/bin/sh -c`. On Ubuntu that's dash, and its `echo` doesn't know `-e`, so it writes `-e` into the file. `printf` works the same in all shells.
+</Question>
+
+<Question q="What's `until ssh … true; do sleep 2; done` for in the command?">
+It waits until the VM can be reached over SSH (it has booted and cloud-init has finished). Only then does Ansible run — otherwise the playbook would fail with *connection refused*.
+</Question>
+
+<Question q="You added a `null_resource` and `terraform plan` reports a provider error. Why?">
+`null_resource` comes from the `hashicorp/null` provider, which isn't downloaded yet. Run `terraform init`.
+</Question>
+
+## Exercises
+
+### 7.1 · local-exec, locally
+
+Without a cloud: create a `null_resource` with a `timestamp()` trigger and a `local-exec` that appends the date to `beh.log`. Run `apply` three times. How many lines does `beh.log` have, and what does `plan` show?
+
+<p class="practises">Practises: `null_resource`, `triggers`, `local-exec`.</p>
+
+<Solution>
+
+```hcl
+resource "null_resource" "beh" {
+  triggers = {
+    build_number = timestamp()
+  }
+
+  provisioner "local-exec" {
+    command = "date >> beh.log"
+  }
+}
+```
+
+```bash
+terraform init                         # downloads hashicorp/null
+terraform apply -auto-approve          # 3×
+wc -l beh.log                          # 3
+terraform plan                         # null_resource.beh must be replaced
+```
+
+`timestamp()` changes on every plan, so the provisioner runs on every apply.
+
+</Solution>
+
+### 7.2 · A trigger by content
+
+Change exercise 7.1 so the provisioner runs only when the file `skript.sh` that `local-exec` runs changes.
+
+<p class="practises">Practises: `triggers` with a file hash, the `filemd5`/`file` functions.</p>
+
+<Solution>
+
+```hcl
+resource "null_resource" "beh" {
+  triggers = {
+    skript = filemd5("${path.module}/skript.sh")
+  }
+
+  provisioner "local-exec" {
+    command = "sh skript.sh"
+  }
+}
+```
+
+As long as `skript.sh` doesn't change, `plan` reports *No changes*. After editing the script the hash changes and the null_resource is replaced. You can tie it to a VM the same way: `instance_id = openstack_compute_instance_v2.student-vm.id`.
+
+</Solution>
+
+### 7.3 · An inventory for two IPs
+
+Write a `printf` that writes a `[server]` group with two hosts `<IP_VM1>` and `<IP_VM2>` into `inventory-test`, each on its own line with `ansible_ssh_user=ubuntu`. Check it in a shell.
+
+<p class="practises">Practises: `printf` with several arguments.</p>
+
+<Solution>
+
+```bash
+printf '[server]\n' > inventory-test
+printf '%s ansible_ssh_user=ubuntu\n' '<IP_VM1>' '<IP_VM2>' >> inventory-test
+cat inventory-test
+# [server]
+# <IP_VM1> ansible_ssh_user=ubuntu
+# <IP_VM2> ansible_ssh_user=ubuntu
+```
+
+`printf` repeats the format for each extra argument. In the course, two VMs got two separate inventories instead ([chapter 8](/devops-notes/en/terraform/count/#two-vms-with-count)).
+
+</Solution>

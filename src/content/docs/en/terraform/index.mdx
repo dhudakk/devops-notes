@@ -1,6 +1,6 @@
 ---
 title: Terraform
-description: Four-day Terraform course (lecturer Ľubo). Infrastructure as Code on Open Telekom Cloud (OpenStack) — providers, resources and data sources, the plan/apply workflow, state, security groups, virtual machines.
+description: Four-day Terraform course (lecturer Ľubo). Infrastructure as Code on Open Telekom Cloud (OpenStack) — providers, resources and data sources, the plan/apply workflow, remote state, security groups, VMs and disks, variables and outputs, provisioners with Ansible, count.
 kind: overview
 sidebar:
   order: 0
@@ -24,3 +24,4 @@ import ChapterList from '../../../../components/ChapterList.astro';
 ## Course timeline
 
 1. **Day 1** — Infrastructure as Code, Open Telekom Cloud, Terraform as a declarative provisioning tool, comparison with Ansible, architecture (core, providers, provisioners), single and team workflow, `init`/`plan`/`apply`/`destroy`, the state file. On the bastion server: project layout with `00-tenant-base`, the OpenStack provider, `terraform init`, the `resource` block, a keypair, `plan -out` and `apply`, `state list`, a security group and rules, `type.label.id` references, update in place, `validate` and `fmt`. The `01-single-instance` directory: data sources, `locals`, a networking port, a compute instance, flavors, SSH, and `terraform destroy` (the VM didn't boot; fixed on day 2).
+2. **Day 2** — the boot fix (`sg-otcservice.tf`), changing the flavor (update in-place with a reboot), data outside Terraform, a data disk (`openstack_blockstorage_volume_v3`, `volume_attach`), `user_data` with a disk-mount script and replacing the VM, no rollback. Remote state in S3 (OBS) with a key from `uuidgen`, the `AWS_*` keys, migrating the state with `init`, copying directories, `terraform show -json`. Input variables, `locals`, outputs. `null_resource` with `triggers` and `timestamp()`, `remote-exec` with `connection`, `local-exec` with an Ansible playbook (waiting for SSH, a `printf` inventory), `terraform_data`. `count` with `length`, `element`, `format`: rules for HTTP and a health check, two VMs in parallel, deleting by commenting out, and index shifting.

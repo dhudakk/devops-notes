@@ -1,0 +1,391 @@
+---
+title: Remote state, variables, and outputs
+description: What's in terraform.tfstate, remote state in S3 (OBS) with a unique key from uuidgen, the AWS_* access keys, migrating the state with terraform init, copying directories, terraform show -json, input variables, locals, and output values.
+kind: chapter
+day: 2
+sidebar:
+  order: 6
+  label: 06 · Remote state and variables
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- **`terraform.tfstate`** is JSON mapping the code to real resources (IDs, attributes, `serial`, `lineage`). It's written after every `apply`. Without it Terraform doesn't know what already exists.
+- **Remote state**: a `terraform { backend "s3" { … } }` block in `backend.tf`. The `key` must be **unique** for every working directory — in the course `<prefix>-$(uuidgen)/terraform.tfstate`.
+- S3 access through **`AWS_ACCESS_KEY_ID`** and **`AWS_SECRET_ACCESS_KEY`**. After adding the backend, **`terraform init`** offers to copy the local state (`yes`).
+- When copying a directory, **always a new `key`** in the backend, and delete the copied `.terraform/` and `terraform.tfstate*`. Otherwise you overwrite someone else's state.
+- **`variable`** = input from outside (`var.name`), **`locals`** = internal constants (`local.name`), **`output`** = values after apply (`terraform output`).
+</KeyPoints>
+
+## What's in the state
+
+After the first `apply` the directory has `terraform.tfstate` — JSON:
+
+```json
+{
+  "version": 4,
+  "terraform_version": "1.5.7",
+  "serial": 12,
+  "lineage": "ccda73f0-f112-21d2-bac0-e386b88852a6",
+  "outputs": {},
+  "resources": [
+    {
+      "mode": "data",
+      "type": "openstack_networking_secgroup_v2",
+      "name": "sg-student",
+      …
+```
+
+- `version` — the file format, `terraform_version` — the version that last wrote it,
+- `serial` — increases with every change, `lineage` — the ID of this state's "lineage",
+- `resources` — every resource **and data source** with arguments and attributes (ID, IP, …).
+
+Terraform writes it **after every `apply`** and leaves `terraform.tfstate.backup` next to it. You don't touch the state — you set up the backend and from then on deal with it only through Terraform. If you lose it, you still have the manifests but don't know which of them are deployed. You'd have to dig through the console by hand (which VM, which disks, which security groups…).
+
+It prints readably with:
+
+```bash
+terraform show                       # for humans
+terraform show -json | jq .          # for machines
+terraform show -json | jq -r '.values.root_module.resources[].address'
+```
+
+The JSON also shows the attribute structure — e.g. an instance's `network` is a **list**, which is why the IP is `network[0].fixed_ip_v4`.
+
+## Remote state in S3
+
+A local state isn't enough: in a team everyone would have their own, and in GitLab every job would create a new, empty one. So the state goes to a **remote backend**. In the course that's **OBS** (Object Storage in OTC), compatible with AWS **S3**.
+
+```hcl title="01-single-instance/backend.tf"
+terraform {
+  backend "s3" {
+    bucket                      = "<BUCKET>"
+    key                         = "student-6489b2f1-3c0e-4a7d-9b8e-2f1d5c7a9e03/terraform.tfstate"
+    region                      = "eu-de"
+    endpoint                    = "obs.eu-de.otc.t-systems.com"
+    encrypt                     = false
+    skip_credentials_validation = true
+    skip_region_validation      = true
+    skip_metadata_api_check     = true
+  }
+}
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `bucket` | the bucket the state is stored in |
+| `key` | the path in the bucket — **prefix-UUID/terraform.tfstate**. The file name is always `terraform.tfstate`; the folder must be unique |
+| `region`, `endpoint` | the region and address of the S3 service (OBS, not AWS) |
+| `encrypt` | server-side encryption — off in the course |
+| `skip_*` | turn off checks that only make sense in AWS (key validation via AWS STS, the region name, the metadata API) |
+
+### A unique key with uuidgen
+
+```bash
+uuidgen
+# 6489b2f1-3c0e-4a7d-9b8e-2f1d5c7a9e03
+```
+
+`uuidgen` creates a **UUID** — a string that won't repeat on this or any other machine, now or in the future. Put a prefix in front of it (in the course your username) so the lecturer knows whose state is whose.
+
+Why not a readable name like `01-single-instance`? During a refactoring a year later someone may reuse the same name — and the new project **overwrites the state** of the old one. Without the right state Terraform reports an inconsistency and there's nothing you can do. In the lecturer's team every backend has its own UUID. (If you don't have `uuidgen`: `sudo apt install uuid-runtime`.)
+
+### Access keys
+
+```bash
+terraform init
+# Error: … no valid credential sources for S3 Backend found.
+```
+
+S3 needs an **access key** and a **secret key**. The `s3` backend reads them from environment variables, just like AWS:
+
+```bash title="~/.bashrc (at the end)"
+# S3 credentials
+export AWS_ACCESS_KEY_ID=<ACCESS_KEY>
+export AWS_SECRET_ACCESS_KEY=<SECRET_KEY>
+```
+
+```bash
+source ~/.bashrc          # or: . ~/.bashrc — no need to log out
+env | grep AWS            # both must be there
+```
+
+### Migrating the state
+
+```bash
+terraform init
+```
+
+```text
+Initializing the backend...
+Do you want to copy existing state to the new backend?
+  Pre-existing state was found while migrating the previous "local" backend to the
+  newly configured "s3" backend. No existing state was found in the newly
+  configured "s3" backend. Do you want to copy this state to the new "s3"
+  backend? Enter "yes" to copy and "no" to start with an empty state.
+
+  Enter a value: yes
+
+Successfully configured the backend "s3"! Terraform will automatically
+use this backend unless the backend configuration changes.
+…
+Terraform has been successfully initialized!
+```
+
+- **Only `init`** changes the backend — `plan` without it fails with *Backend initialization required*.
+- `yes` = copy the existing state. `no` would start empty and Terraform would think nothing exists.
+- The local `terraform.tfstate` then has **0 bytes** (a `.backup` stays next to it). From now on only the remote one is used.
+- `terraform plan` → *No changes* — only the state moved, not the infrastructure. No `apply` needed.
+- The bucket now has `student-…/terraform.tfstate` (~10 kB). A bucket can hold thousands of such files. Backing the bucket up (e.g. daily at 6:00) is up to you.
+
+:::note[Newer Terraform versions]
+The course ran on **Terraform 1.5.7**. Since 1.6, `endpoint` is deprecated (warning *The parameter "endpoint" is deprecated*) and the backend also tries to look up the AWS account. For S3-compatible storage:
+
+```hcl
+    endpoints                  = { s3 = "https://obs.eu-de.otc.t-systems.com" }
+    skip_requesting_account_id = true
+```
+:::
+
+### Copying a directory
+
+A new directory (e.g. `03-…`) is created by copying an old one. When doing so:
+
+1. **Generate a new UUID** and change `key` in `backend.tf`. If it stayed the same, the new project would overwrite the old project's state on `apply`. That state may be 50 kB with dozens of resources.
+2. Don't copy (or delete) `terraform.tfstate*` and above all **`.terraform/`**. It remembers the old backend and `init` then reports:
+
+```text
+Error: Backend configuration changed
+
+A change in the backend configuration has been detected, which may require
+migrating existing state.
+
+If you wish to attempt automatic migration of the state, run "terraform init
+-migrate-state".
+If you wish to store the current configuration with no changes to the state,
+run "terraform init -reconfigure".
+```
+
+In a new directory you don't want to migrate anything — `rm -rf .terraform` and `terraform init` again.
+
+The lecturer's practice: a new server = copy an existing directory, change the IP, flavor, image… and **don't forget the new backend**. That's exactly what's easiest to forget when copying in a hurry.
+
+## Variables
+
+### Input variables
+
+Values that come into the configuration **from outside**:
+
+```hcl title="variables.tf"
+variable "image_name" {
+  type    = string
+  default = "Standard_Ubuntu_22.04_latest"
+}
+
+variable "users" {
+  type    = list(string)
+  default = ["root", "user1", "user2"]
+}
+
+variable "plans" {
+  type = map(string)
+  default = {
+    small  = "1xCPU-1GB"
+    medium = "1xCPU-2GB"
+  }
+}
+
+variable "enabled" {
+  type    = bool
+  default = false
+}
+```
+
+| Type | Usage |
+| --- | --- |
+| `string` | `var.image_name` |
+| `list` — indexed from 0 | `var.users[0]` → `"root"` |
+| `map` — key → value | `var.plans["small"]` → `"1xCPU-1GB"` |
+| `bool` | `var.enabled` |
+
+Both `type` and `default` are optional. Without a `default` Terraform asks for the value. You override a value at run time (`terraform apply -var="enabled=true"`) or in a `terraform.tfvars` file, which is loaded automatically. The lecturer's team combines them with `locals` in production; the course doesn't use them.
+
+### locals
+
+**Local values** are a project's internal constants — they can't be set from outside, but they can be computed from other values, functions, and resources. The course uses `locals.tf` instead of `variables.tf`. Refactoring `01-single-instance` — the values hard-coded in `instance.tf` move here:
+
+```hcl title="01-single-instance/locals.tf"
+locals {
+  ip_address = "<IP_VM1>"
+  subnet_id  = "<SUBNET_ID>"
+  network_id = "<NETWORK_ID>"
+}
+```
+
+```hcl title="instance.tf"
+  network_id = local.network_id
+  …
+    subnet_id  = local.subnet_id
+    ip_address = local.ip_address
+```
+
+- The block is `locals` (plural), the reference `local.` (**singular**).
+- No quotes — `"local.ip_address"` would be plain text.
+- `plan` after the refactoring: *No changes* — the code changed, the infrastructure didn't.
+
+| | `variable` | `locals` |
+| --- | --- | --- |
+| where the value comes from | outside (`-var`, `.tfvars`, environment, default) | the code |
+| reference | `var.name` | `local.name` |
+| can be computed from resources | no | yes |
+
+### Outputs
+
+**Output** values print information after `apply` — e.g. an IP assigned by the cloud (DHCP) that Ansible then needs:
+
+```hcl title="at the end of instance.tf (or outputs.tf)"
+output "mac_address" {
+  value = openstack_compute_instance_v2.student-vm.network[0].mac
+}
+
+output "ip_address" {
+  value = openstack_compute_instance_v2.student-vm.network[0].fixed_ip_v4
+}
+```
+
+The plan gets a new section:
+
+```text
+Changes to Outputs:
+  + ip_address  = "<IP_VM1>"
+  + mac_address = "fa:16:3e:…"
+```
+
+For a new VM they'd be `(known after apply)`. After `apply` they're printed by `apply` and by a separate command:
+
+```bash
+terraform output
+terraform output ip_address
+terraform output -json
+```
+
+Which attributes, and with which index (`network[0]`) — see `terraform show -json` or the *Attribute Reference*. AI helps with more complex paths too.
+
+## Test yourself
+
+<Question q="What does `terraform.tfstate` contain, and when does it change?">
+JSON mapping resources in the code to real objects — IDs and all attributes, data sources too, plus `serial` and `lineage`. It changes after every `apply` (and on refresh/migration).
+</Question>
+
+<Question q="Why is the backend `key` `prefix-UUID/terraform.tfstate` and not e.g. `01-single-instance/terraform.tfstate`?">
+The `key` must stay unique forever. Someone may reuse a readable name during a refactoring and the new project overwrites the old one's state. A UUID from `uuidgen` doesn't repeat.
+</Question>
+
+<Question q="What does `terraform init` do after you add `backend.tf` to a directory that already has a local state?">
+It offers to copy the existing state to the new backend. After `yes` the state is in the remote storage and the local file has 0 bytes. `plan` then reports *No changes*.
+</Question>
+
+<Question q="You copied a directory including `.terraform/` and changed the `key`. What does `init` report and what do you do?">
+*Backend configuration changed*, offering `-migrate-state` or `-reconfigure`. In a new project you don't want to migrate — delete `.terraform/` (and the copied `terraform.tfstate*`) and run `terraform init` again.
+</Question>
+
+<Question q="How do you refer to the value `ip_address` from a `locals` block, and to a variable `ip_address` from a `variable` block?">
+`local.ip_address` (singular) and `var.ip_address`. Both without quotes.
+</Question>
+
+<Question q="What are output values for and how do you print them?">
+To expose values known only after apply (IP, MAC, ID) — for people and for other tools (Ansible, another Terraform project). `apply` and `terraform output` (also `-json`) print them.
+</Question>
+
+## Exercises
+
+### 6.1 · Migrating the state locally
+
+With the directory from exercise 2.1 (already applied, local state), add a `local` backend that stores the state in `../states/pozdrav.tfstate`. Migrate and check where the state is.
+
+<p class="practises">Practises: the `backend` block, `terraform init` with migration.</p>
+
+<Solution>
+
+```hcl title="backend.tf"
+terraform {
+  backend "local" {
+    path = "../states/pozdrav.tfstate"
+  }
+}
+```
+
+```bash
+mkdir -p ../states
+terraform plan        # Error: Backend initialization required
+terraform init        # Do you want to copy existing state to the new backend? → yes
+ls -la terraform.tfstate ../states/
+# terraform.tfstate          0 B
+# ../states/pozdrav.tfstate  ~2 kB
+terraform state list  # local_file.pozdrav — the state is read from the new path
+```
+
+The principle is the same as with S3 — only the backend type changes.
+
+</Solution>
+
+### 6.2 · A variable, a local, and an output
+
+In the same directory: take the file content from a variable `pozdrav` (default `"Ahoj"`) and the file name from `local.subor`. Add an output with the file path. Run `apply -var="pozdrav=Servus"` and print the output.
+
+<p class="practises">Practises: `variable`, `locals`, `output`, `-var`, `terraform output`.</p>
+
+<Solution>
+
+```hcl
+variable "pozdrav" {
+  type    = string
+  default = "Ahoj"
+}
+
+locals {
+  subor = "${path.module}/pozdrav.txt"
+}
+
+resource "local_file" "pozdrav" {
+  filename = local.subor
+  content  = "${var.pozdrav}, Terraform!\n"
+}
+
+output "cesta" {
+  value = local_file.pozdrav.filename
+}
+```
+
+```bash
+terraform apply -var="pozdrav=Servus"
+cat pozdrav.txt          # Servus, Terraform!
+terraform output cesta   # "./pozdrav.txt"
+```
+
+</Solution>
+
+### 6.3 · A new project from a copy
+
+You're copying `01-single-instance` to `05-test`. Write down the exact steps so the new project can't damage the old one's state.
+
+<p class="practises">Practises: copying a directory, a unique `key`.</p>
+
+<Solution>
+
+```bash
+mkdir ~/05-test && cd ~/05-test
+cp ../01-single-instance/*.tf ../01-single-instance/mount_VM.sh .
+uuidgen                                  # a new UUID
+vim backend.tf                           # key = "student-<NEW-UUID>/terraform.tfstate"
+vim locals.tf instance.tf                # a different IP, resource names…
+terraform init                           # a fresh, empty initialisation
+terraform plan                           # must show only additions, nothing "to destroy"
+```
+
+Copy only `*.tf` (and scripts), not `.terraform/` and `terraform.tfstate*`. If after changing the `key` the `plan` shows *destroy* or *No changes*, the `key` points to an existing state — stop.
+
+</Solution>

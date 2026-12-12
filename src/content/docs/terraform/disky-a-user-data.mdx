@@ -1,0 +1,313 @@
+---
+title: Zmeny VM, disk a user_data
+description: Zmena flavoru (update in-place s reštartom), dáta mimo Terraformu, dátový disk cez openstack_blockstorage_volume_v3 a openstack_compute_volume_attach_v2, lsblk, user_data so skriptom na pripojenie disku, nahradenie VM v pláne, prečo nerušiť apply a zmenený odtlačok hosta.
+kind: chapter
+day: 2
+sidebar:
+  order: 5
+  label: 05 · Disk a user_data
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **Update in-place** neznamená „bez výpadku“ — zmena `flavor_name` VM **reštartovala** (súbor v `/tmp` zmizol). Čo argument spôsobí, hovorí dokumentácia (*Changing this resizes / rebuilds / creates a new server*).
+- Terraform spravuje **infraštruktúru, nie dáta**. Dôležité dáta patria na **samostatný disk** a do záloh.
+- Dátový disk = dva resourcy: **`openstack_blockstorage_volume_v3`** (disk) a **`openstack_compute_volume_attach_v2`** (`instance_id` + `volume_id`). Pridanie disku bežiacej VM neublíži.
+- **`user_data`** (napr. `file("mount_VM.sh")`) sa spustí cez cloud-init **pri prvom štarte**. Jeho zmena **vynúti novú VM** (`-/+ … # forces replacement`). Disk ostane, nahradí sa len pripojenie.
+- `apply` **nemá rollback**. Neprerušuj ho (Ctrl+C, cancel jobu) — state môže ostať nekonzistentný. Radšej ho nechaj dobehnúť.
+</KeyPoints>
+
+## Ráno: oprava a SSH
+
+Deň začal dokončením 1. dňa. Do `00-tenant-base` pribudli egress pravidlá `sg-otcservice.tf` ([3. kapitola](/devops-notes/terraform/security-groupy/#egress-na-služby-otc)) a v `01-single-instance` sa VM vytvorila znova. Po 30–80 sekundách (cloud-init) prešlo SSH:
+
+```bash
+ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no ubuntu@<IP_VM1>
+```
+
+Používateľ je vždy `ubuntu` — nie tvoje meno z bastionu.
+
+:::tip[V neistote plan]
+Lektorova rada na celý kurz: *„Nevieš, čo robiť? Daj `plan`.“* Je nedeštruktívny a povie ti, v akom stave si. A čítaj ho — na incident calle už ťažko vysvetlíš, že si si `destroy` v pláne nevšimol.
+:::
+
+## Zmena flavoru
+
+Pokus: na VM vytvor súbor v `/tmp` aj v domovskom priečinku a potom zmeň flavor zo `s3.medium.4` na `s3.medium.8` (1 vCPU, 8 GB):
+
+```bash
+touch /tmp/test ~/test     # na VM
+```
+
+```hcl
+flavor_name = "s3.medium.8"
+```
+
+```text
+  # openstack_compute_instance_v2.student-vm will be updated in-place
+  ~ resource "openstack_compute_instance_v2" "student-vm" {
+      ~ flavor_name = "s3.medium.4" -> "s3.medium.8"
+…
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+Plán hlási **update in-place**, ale počas `apply` SSH hlásilo *connection refused* a `uptime` potom ukázal 1 minútu — **VM sa reštartovala**. Súbor `/tmp/test` zmizol, `~/test` ostal. Dokumentácia `flavor_name` hovorí *Changing this resizes the existing server* — zmena veľkosti VM bez reštartu nejde.
+
+Z toho dve ponaučenia:
+
+- Pri každom argumente si v dokumentácii prečítaj, **čo jeho zmena spraví** — nič, reštart, rebuild (zmena obrazu, [4. kapitola](/devops-notes/terraform/prva-instancia/#vm-nenabootovala)) alebo nová VM.
+- **Dáta sú mimo Terraformu.** Terraform sa hrá s infraštruktúrou. O dáta sa musíš postarať sám — samostatný disk, zálohy. Keď ti plán nahradí VM s 20 TB dát, je neskoro.
+
+## Dátový disk
+
+```hcl title="01-single-instance/instance.tf (pod inštanciu)"
+resource "openstack_blockstorage_volume_v3" "data0" {
+  name                 = "data0"
+  size                 = 20
+  enable_online_resize = true
+  volume_type          = "SSD"
+  availability_zone    = openstack_compute_instance_v2.student-vm.availability_zone
+}
+
+resource "openstack_compute_volume_attach_v2" "data0" {
+  instance_id = openstack_compute_instance_v2.student-vm.id
+  volume_id   = openstack_blockstorage_volume_v3.data0.id
+}
+```
+
+- **`openstack_blockstorage_volume_v3`** — disk (*volume*). Verzia `v3` kvôli `enable_online_resize` — po zmene `size` sa disk zväčší za behu.
+- `size` v GB, `volume_type` — typ disku. Je voliteľný a hodnoty (`SSD`, …) dokumentácia providera neuvádza, sú špecifické pre cloud — zistíš ich v konzole alebo dokumentácii cloudu.
+- `availability_zone` — disk musí byť v rovnakej zóne ako VM. Tu sa berie z inštancie, dá sa zadať aj natvrdo.
+- Disk sám o sebe len „visí vo vzduchu“ — v konzole má stav *available*, nie *in-use*.
+- **`openstack_compute_volume_attach_v2`** ho pripojí. Potrebuje **ID inštancie** a **ID disku**.
+
+Disk, inštancia a pripojenie sú „trojica“. Plán:
+
+```text
+Plan: 2 to add, 0 to change, 0 to destroy.
+```
+
+Ostatné resourcy sú nedotknuté — VM beží ďalej a disk pribudne online. `apply` vytvorí najprv disk, potom pripojenie.
+
+:::caution[Plán prešiel, apply nie]
+`plan` overí syntax a logiku, ale nie všetko, čo povie API cloudu. Neexistujúci `volume_type` prejde plánom a chyba príde až pri `apply`. Plán a apply nie sú 1:1.
+:::
+
+### Disk na VM
+
+```bash
+lsblk
+```
+
+```text
+NAME    MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS
+vda     252:0    0   …G  0 disk
+└─vda1  …
+vdb     252:16   0   20G  0 disk
+```
+
+Nový disk je **`/dev/vdb`**. `df -h` ho neukáže — nie je naformátovaný ani pripojený. Ako keď do počítača vložíš nový disk: je tam, ale systém ho ešte nevidí ako `D:`. Terraform pracuje na úrovni infraštruktúry, formátovanie a pripojenie je už vec OS.
+
+## user_data
+
+**`user_data`** je argument `openstack_compute_instance_v2`. Obsah sa odovzdá VM a **cloud-init ho spustí pri prvom štarte**. Môže byť inline alebo zo súboru. Dokumentácia:
+
+> *The user data to provide when launching the instance. Changing this creates a new server.*
+
+Skript, ktorý naformátuje a pripojí `vdb`:
+
+```bash title="01-single-instance/mount_VM.sh"
+#!/bin/bash
+#
+mkfs -t ext4 /dev/vdb
+mkdir -p /mnt/data
+mount /dev/vdb /mnt/data
+echo /dev/vdb /mnt/data ext4 defaults,nofail 0 2 >> /etc/fstab
+```
+
+- `mkfs -t ext4` — súborový systém ext4 na `vdb`,
+- `mount` do `/mnt/data`,
+- riadok v `/etc/fstab`, aby sa disk pripojil aj po reštarte (`nofail` — VM nabootuje aj bez disku).
+
+Do inštancie (pod `key_pair`):
+
+```hcl
+resource "openstack_compute_instance_v2" "student-vm" {
+  # …
+  key_pair          = data.openstack_compute_keypair_v2.student-keypair.name
+  user_data         = file("mount_VM.sh")
+
+  network {
+    port = openstack_networking_port_v2.primary_port.id
+  }
+}
+```
+
+`file("mount_VM.sh")` načíta súbor s cestou relatívnou k pracovnému priečinku. Lektor kázal dať skriptu `chmod +x`. Pre `user_data` to netreba (Terraform posiela obsah súboru, nie spustiteľný súbor), ale neuškodí.
+
+V praxi lektorov tím `user_data` nepoužíva — konfiguráciu robí Ansible ([7. kapitola](/devops-notes/terraform/provisionery/)). Na kurze slúži na ukážku.
+
+### Plán: nahradenie VM
+
+```text
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+-/+ destroy and then create replacement
+
+Terraform will perform the following actions:
+
+  # openstack_compute_instance_v2.student-vm must be replaced
+-/+ resource "openstack_compute_instance_v2" "student-vm" {
+      ~ access_ip_v4        = "<IP_VM1>" -> (known after apply)
+      ~ id                  = "…" -> (known after apply)
+        name                = "student-vm"
+      + user_data           = "83827b70…" # forces replacement
+        # (7 unchanged attributes hidden)
+…
+    }
+
+  # openstack_compute_volume_attach_v2.data0 must be replaced
+-/+ resource "openstack_compute_volume_attach_v2" "data0" {
+      ~ device      = "/dev/vdb" -> (known after apply)
+      ~ id          = "…" -> (known after apply)
+      ~ instance_id = "…" # forces replacement -> (known after apply) # forces replacement
+…
+    }
+
+Plan: 2 to add, 0 to change, 2 to destroy.
+```
+
+- **`-/+` / `must be replaced`** — zmaže a vytvorí znova. **`# forces replacement`** ukazuje, ktorý argument za to môže — tu `user_data`. (V state je uložený len odtlačok — hash — obsahu.)
+- Nová VM = nové `id` → nahradí sa aj **pripojenie disku** (`instance_id` *forces replacement*).
+- **Disk sám ostane** — dáta na ňom prežijú. Keby boli disk a pripojenie jeden resource, Terraform by musel nahradiť aj disk. Tak jemne je Terraform granulovaný.
+
+Po `apply` je na VM disk pripojený:
+
+```bash
+lsblk              # vdb … /mnt/data
+df -h /mnt/data
+sudo touch /mnt/data/test     # /mnt/data patrí rootovi
+```
+
+### Zmenený odtlačok hosta
+
+VM na tej istej IP je nová, s novým kľúčom hosta. `ssh` bez `-o StrictHostKeyChecking=no` skončí varovaním:
+
+```text
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+```
+
+Riešenie: `ssh-keygen -R <IP_VM1>` (zmaže starý záznam z `~/.ssh/known_hosts`), alebo pri testovacích VM `-o StrictHostKeyChecking=no`.
+
+## Žiadny rollback, nerušiť apply
+
+Na otázku, či má `apply` zálohu alebo rollback: **nie**. Čo sa vykoná, je vykonané.
+
+- **Neprerušuj bežiaci `apply`** (Ctrl+C, *cancel* jobu v GitLabe). Výstup jobu v GitLabe navyše zaostáva za tým, čo sa v skutočnosti deje. Terraform zapisuje do state priebežne, a keď ho zastavíš uprostred *Still creating…*, state nemusí zodpovedať realite. Ďalší `plan` potom hlási nekonzistenciu a opravovať state ručne je to posledné, čo chceš. Radšej nechaj `apply` dobehnúť a opravu urob ďalším plánom — ale vyhodnoť, čo je menšia škoda.
+- **`terraform.tfstate.backup`** je záloha state, nie rollback infraštruktúry.
+- Starý uložený plán ti nepomôže. Plán je porovnanie manifestov so skutočnosťou v jednom okamihu. Na návrat musíš vrátiť **manifesty** (v Gite) a urobiť nový plán.
+
+Lektorova skúsenosť: *„Však bola pipeline zelená, tak som klikol na apply“* — na produkcii sa už stalo, že ľudia zmazali VM (aj na OpenShifte), lebo si plán neprečítali.
+
+## Otestuj sa
+
+<Question q="Plán pri zmene `flavor_name` ukázal update in-place. Je zmena bez výpadku?">
+Nie. VM sa pri zmene flavoru reštartuje (*Changing this resizes the existing server*). Na kurze zmizol súbor z `/tmp`. Update in-place znamená „tá istá VM“, nie „bez reštartu“.
+</Question>
+
+<Question q="Prečo sú disk a jeho pripojenie dva resourcy?">
+`openstack_blockstorage_volume_v3` je disk, `openstack_compute_volume_attach_v2` je väzba VM ↔ disk (`instance_id` + `volume_id`). Keď sa VM nahradí, nahradí sa len väzba a disk s dátami ostane.
+</Question>
+
+<Question q="Čo sa stane, keď inštancii pridáš alebo zmeníš `user_data`?">
+VM sa nahradí (`-/+`, `user_data … # forces replacement`) — dokumentácia: *Changing this creates a new server*. S ňou aj pripojenie disku. Skript sa spustí cez cloud-init pri prvom štarte novej VM.
+</Question>
+
+<Question q="Prečo nový disk neuvidíš v `df -h`, ale v `lsblk` áno?">
+`lsblk` vypisuje blokové zariadenia — disk je pripojený k VM (`/dev/vdb`). `df` ukazuje pripojené súborové systémy a disk ešte nie je naformátovaný ani pripojený (`mkfs`, `mount`).
+</Question>
+
+<Question q="Plán prešiel, ale `apply` zlyhal. Ako je to možné?">
+`plan` nekontroluje všetko, čo kontroluje API cloudu — napr. či existuje `volume_type` alebo či je hodnota povolená. Takéto chyby prídu až pri `apply`.
+</Question>
+
+<Question q="Prečo neprerušiť bežiaci `apply`?">
+Terraform zapisuje state priebežne. Pri prerušení uprostred vytvárania nemusí state zodpovedať skutočnosti a ďalší plán hlási nekonzistenciu. Rollback neexistuje — lepšie je nechať apply dobehnúť a opraviť stav ďalšou zmenou.
+</Question>
+
+## Cvičenia
+
+### 5.1 · Disk 50 GB
+
+Do priečinka s VM pridaj druhý disk `data1` s veľkosťou 50 GB a pripoj ho. Čo ukáže plán? Ako sa bude disk volať vo VM?
+
+<p class="practises">Precvičíš: `openstack_blockstorage_volume_v3`, `openstack_compute_volume_attach_v2`, čítanie plánu.</p>
+
+<Solution>
+
+```hcl
+resource "openstack_blockstorage_volume_v3" "data1" {
+  name                 = "data1"
+  size                 = 50
+  enable_online_resize = true
+  volume_type          = "SSD"
+  availability_zone    = openstack_compute_instance_v2.student-vm.availability_zone
+}
+
+resource "openstack_compute_volume_attach_v2" "data1" {
+  instance_id = openstack_compute_instance_v2.student-vm.id
+  volume_id   = openstack_blockstorage_volume_v3.data1.id
+}
+```
+
+`Plan: 2 to add, 0 to change, 0 to destroy.` — VM sa nemení. Vo VM bude disk ďalší v poradí, zvyčajne `/dev/vdc` (over cez `lsblk`). Skript `mount_VM.sh` ho nepripojí, ten pozná len `vdb`.
+
+</Solution>
+
+### 5.2 · Čo spraví zmena?
+
+Pri každej zmene odhadni, čo ukáže plán (`~` alebo `-/+`), a over v dokumentácii `openstack_compute_instance_v2` a `openstack_blockstorage_volume_v3`:
+
+1. `size = 20` → `size = 30` pri disku s `enable_online_resize = true`
+2. zmena textu v `mount_VM.sh`
+3. `image_name` na iný obraz
+4. `name` VM
+
+<p class="practises">Precvičíš: čítanie dokumentácie, update in-place vs. replace.</p>
+
+<Solution>
+
+1. `~` update in-place — disk sa zväčší online (filesystem vo VM treba zväčšiť zvlášť, napr. `resize2fs`).
+2. `-/+` — zmení sa obsah `user_data` → nová VM (a nové pripojenie disku).
+3. `~` update in-place, ale VM sa **preinštaluje** (rebuild) — na systémovom disku prídeš o všetko.
+4. `~` update in-place — premenovanie.
+
+Presné správanie sa môže líšiť podľa verzie providera — vždy rozhoduje plán a dokumentácia tvojej verzie.
+
+</Solution>
+
+### 5.3 · Skript pre user_data
+
+Uprav `mount_VM.sh` tak, aby disk pripojil do `/data` a nastavil vlastníka na `ubuntu`, aby sa dalo zapisovať bez `sudo`.
+
+<p class="practises">Precvičíš: `user_data`, cloud-init skript.</p>
+
+<Solution>
+
+```bash title="mount_VM.sh"
+#!/bin/bash
+mkfs -t ext4 /dev/vdb
+mkdir -p /data
+mount /dev/vdb /data
+chown ubuntu:ubuntu /data
+echo /dev/vdb /data ext4 defaults,nofail 0 2 >> /etc/fstab
+```
+
+Skript beží ako root, takže `sudo` netreba. Zmena obsahu znamená novú VM — v pláne `user_data … # forces replacement`.
+
+</Solution>

@@ -1,0 +1,373 @@
+---
+title: Provisionery — remote-exec a local-exec
+description: null_resource s triggers a timestamp(), prečo provisioner nepatrí do inštancie (taint), terraform_data, blok connection a remote-exec, local-exec s čakaním na SSH, inventárom cez printf a Ansible playbookom, chyby echo -e a ssh bez -i, HTTP pravidlo a overenie cez links.
+kind: chapter
+day: 2
+sidebar:
+  order: 7
+  label: 07 · Provisionery
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Provisioner dávaj do **`null_resource`** (alebo `terraform_data`), nie do VM. Zmena príkazu potom nahradí len prázdny „null“ resource, nie celú VM.
+- **`triggers`** rozhodujú, kedy sa null_resource nahradí (a provisioner spustí). `timestamp()` = **pri každom apply**.
+- **`remote-exec`** spúšťa príkazy **na VM** cez SSH — potrebuje blok **`connection`** (`user`, `private_key`, `host`). **`local-exec`** spúšťa príkaz **na stroji s Terraformom** (bastion) — napr. `ansible-playbook`.
+- Príkaz pre Ansible: počkaj na SSH (`until ssh … true; do sleep 2; done`), vytvor inventár cez **`printf`** (nie `echo -e`) a spusti playbook. V `ssh` uveď kľúč cez `-i`.
+- Nový provider (`hashicorp/null`) = znova **`terraform init`** — Terraform to pri `plan` sám pripomenie.
+</KeyPoints>
+
+## Prečo null_resource
+
+Provisioner sa dá dať priamo do `openstack_compute_instance_v2` (aj s blokom `connection`). Lenže potom patrí do **lifecycle VM**: keď zmeníš príkaz, alebo keď provisioner zlyhá, Terraform označí VM ako **tainted** = na zmazanie a nové vytvorenie. Kvôli zmene jedného príkazu nechceš prísť o VM.
+
+Preto sa provisioner dáva do **`null_resource`** — resourcu, ktorý sám nerobí nič. Odpojí (*decouple*) skript od lifecycle VM. Keď sa niečo zmení, nahradí sa len null_resource a spustí sa jeho provisioner. VM ostane.
+
+```hcl
+resource "null_resource" "provision" {
+  triggers = {
+    build_number = timestamp()
+  }
+
+  provisioner "remote-exec" {
+    # …
+  }
+}
+```
+
+- **`triggers`** — mapa hodnôt. Keď sa ktorákoľvek zmení, null_resource sa nahradí. Typický trigger je ID inštancie (nová VM → znova provisioning).
+- **`timestamp()`** vráti aktuálny čas v UTC (`"2026-12-08T10:45:17Z"`), teda pri každom pláne inú hodnotu → null_resource sa **nahradí pri každom apply**. Na kurze je to zámer, aby sa provisioner dal skúšať opakovane. V pláne preto vždy uvidíš:
+
+```text
+  # null_resource.provision must be replaced
+-/+ resource "null_resource" "provision" {
+      ~ id       = "…" -> (known after apply)
+      ~ triggers = { # forces replacement
+          ~ "build_number" = "2026-12-08T10:45:17Z" -> (known after apply)
+        }
+    }
+```
+
+`null_resource` je z providera **`hashicorp/null`** — po jeho pridaní treba `terraform init` (stiahne ho, `required_providers` netreba, `hashicorp/*` nájde sám).
+
+### Taint a -replace
+
+*Tainted* = Terraform resource pri ďalšom `apply` nahradí. Ručne:
+
+```bash
+terraform taint null_resource.provision      # starší spôsob
+terraform apply -replace=null_resource.provision   # odporúčaný od Terraformu 0.15.2
+```
+
+### terraform_data
+
+Lektor sa počas kurzu spýtal AI, či existuje novšia náhrada. Od Terraformu 1.4 je vstavaný **`terraform_data`** — netreba provider `hashicorp/null`. Namiesto `triggers` má `triggers_replace`:
+
+```hcl
+resource "terraform_data" "provision" {
+  triggers_replace = [timestamp()]
+
+  provisioner "local-exec" {
+    command = "echo Hello Team!"
+  }
+}
+```
+
+Kurz ostal pri `null_resource`. Funguje rovnako a v existujúcich projektoch ho stretneš často.
+
+## remote-exec
+
+Nový priečinok podľa [postupu z 6. kapitoly](/devops-notes/terraform/state-a-premenne/#kopírovanie-priečinka): najprv v `01` `terraform destroy` (uvoľní IP), potom kopírovanie.
+
+```bash
+mkdir ~/03-single-instance_remote-exec && cd $_
+cp ../01-single-instance/*.tf ../01-single-instance/mount_VM.sh .
+uuidgen          # → nový key v backend.tf!
+```
+
+Do `instance.tf` pod inštanciu:
+
+```hcl title="03-single-instance_remote-exec/instance.tf"
+resource "null_resource" "provision" {
+  triggers = {
+    build_number = timestamp()
+  }
+
+  connection {
+    user        = "ubuntu"
+    private_key = file("/home/<USER>/.ssh/id_ed25519")
+    host        = openstack_compute_instance_v2.student-vm.network[0].fixed_ip_v4
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "echo Hello Team!",
+      "date",
+      "ls -la",
+    ]
+  }
+}
+
+output "mac_address" {
+  value = openstack_compute_instance_v2.student-vm.network[0].mac
+}
+
+output "ip_address" {
+  value = openstack_compute_instance_v2.student-vm.network[0].fixed_ip_v4
+}
+```
+
+- **`connection`** — ako sa pripojiť: `user`, **obsah** súkromného kľúča cez `file()` a `host`. Host by mohol byť aj `local.ip_address`. Atribút inštancie je však spoľahlivejší a rovnaký zápis sa hodí do outputov ([6. kapitola](/devops-notes/terraform/state-a-premenne/#output)). Odkaz na inštanciu zároveň zaručí, že sa null_resource spustí až po nej.
+- **`remote-exec`** s **`inline`** — zoznam príkazov, ktoré sa spustia **na VM**. Namiesto `inline` môže byť `script` (cesta k lokálnemu skriptu, ktorý sa nahrá a spustí).
+- Cesta ku kľúču musí presne sedieť — jednej účastníčke to padalo na **veľkom písmene** v mene súboru. Ak si nie si istý, skopíruj cestu z `ls -l ~/.ssh` alebo zadaj absolútnu.
+
+```bash
+terraform init      # nový priečinok + nový provider hashicorp/null
+terraform plan      # 5 to add: disk, VM, pripojenie, port, null_resource
+terraform apply tfplan
+```
+
+```text
+null_resource.provision (remote-exec): Connecting to remote host via SSH...
+null_resource.provision (remote-exec):   Host: <IP_VM1>
+null_resource.provision (remote-exec):   User: ubuntu
+null_resource.provision (remote-exec):   Password: false
+null_resource.provision (remote-exec):   Private key: true
+…
+null_resource.provision: Still creating... [40s elapsed]
+null_resource.provision (remote-exec): Connected!
+null_resource.provision (remote-exec): Hello Team!
+null_resource.provision (remote-exec): Tue Dec  8 10:45:17 UTC 2026
+null_resource.provision (remote-exec): total 40
+null_resource.provision (remote-exec): drwxr-x--- 4 ubuntu ubuntu 4096 Dec  8 10:45 .
+…
+null_resource.provision: Creation complete after 47s [id=…]
+
+Apply complete! Resources: 5 added, 0 changed, 0 destroyed.
+```
+
+Provisioner opakuje pripojenie, kým VM nenabootuje (predvolene až 5 minút), potom spustí príkazy. Cez `remote-exec` sa dá už aj konfigurovať — nainštalovať balík, spustiť skript.
+
+## local-exec a Ansible
+
+**`local-exec`** spustí príkaz **lokálne** — na bastione, kde beží Terraform. Ansible je tam nainštalovaný, takže Terraform môže po vytvorení VM spustiť playbook, ktorý ju nakonfiguruje. Toto je to odovzdanie práce configuration managementu z [1. kapitoly](/devops-notes/terraform/co-je-terraform/#provisionery) a lektorov tím ho tak používa.
+
+Postup: v `03` `terraform destroy`, nový priečinok `04-single-instance_local-exec` s kópiou `*.tf` a `mount_VM.sh`, nové UUID v `backend.tf`.
+
+### Playbook
+
+```yaml title="04-single-instance_local-exec/install-httpd-ubuntu.yml"
+- hosts: server
+  remote_user: ubuntu
+  become: true
+  tasks:
+  - name: Configure proxy
+    blockinfile:
+      path: /etc/environment
+      block: |
+        http_proxy="http://<PROXY>:3128"
+        https_proxy="http://<PROXY>:3128"
+    ignore_errors: true
+  - name: Install Apache2 Webserver
+    apt: name=apache2 state=latest
+  - name: Enable Apache on system reboot
+    service: name=apache2 enabled=yes
+    notify: restart apache
+
+  handlers:
+  - name: restart apache
+    service: name=apache2 state=restarted
+```
+
+Nastaví proxy (VM v sieti kurzu ide von cez proxy), nainštaluje Apache, zapne ho po štarte a handler ho reštartuje. Viac o playbookoch: kurz [Ansible](/devops-notes/ansible/playbook/).
+
+### null_resource s local-exec
+
+Nahradí `null_resource` s `remote-exec`:
+
+```hcl title="04-single-instance_local-exec/instance.tf"
+resource "null_resource" "provision" {
+  triggers = {
+    build_number = timestamp()
+  }
+
+  provisioner "local-exec" {
+    command = "until ssh -i \"$HOME/.ssh/id_ed25519\" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no ubuntu@${local.ip_address} true; do sleep 2; done && printf '[server]\n%s ansible_ssh_private_key_file=~/.ssh/id_ed25519 ansible_ssh_common_args=\"-o StrictHostKeyChecking=no\" ansible_ssh_user=ubuntu\n' '${local.ip_address}' > inventory-test && ansible-playbook -i inventory-test install-httpd-ubuntu.yml"
+  }
+}
+```
+
+`command` je jeden reťazec — tri príkazy spojené `&&`:
+
+1. **Čakanie na SSH** — `until ssh … ubuntu@IP true; do sleep 2; done` skúša každé 2 sekundy spustiť na VM príkaz `true`. Cyklus skončí, keď SSH prvýkrát prejde (VM nabootovala, cloud-init dobehol).
+2. **Inventár** — `printf '[server]\n%s …\n' 'IP' > inventory-test` vytvorí súbor:
+
+   ```ini title="inventory-test"
+   [server]
+   <IP_VM1> ansible_ssh_private_key_file=~/.ssh/id_ed25519 ansible_ssh_common_args="-o StrictHostKeyChecking=no" ansible_ssh_user=ubuntu
+   ```
+
+3. **Playbook** — `ansible-playbook -i inventory-test install-httpd-ubuntu.yml`. Ansible beží z bastionu, ale konfiguruje VM cez SSH.
+
+Escapovanie v HCL: úvodzovky vo vnútri reťazca sú `\"`, `\n` je nový riadok. `${local.ip_address}` dosadí Terraform. `$HOME` nechá tak (interpolácia je len `${…}`) a rozvinie ho shell.
+
+```bash
+terraform init && terraform plan -out=tfplan && terraform apply tfplan
+```
+
+Výstup playbooku (tasky, PLAY RECAP) sa vypíše priamo v `apply` pod `null_resource.provision (local-exec):`. Na VM potom beží `apache2` (na Ubuntu sa balík volá `apache2`, nie `httpd` ako na RHEL).
+
+### Chyby z kurzu
+
+Lektorov pôvodný príkaz z minulého roka nefungoval. Opravy pomohla nájsť AI:
+
+| Príznak | Príčina | Oprava |
+| --- | --- | --- |
+| Ansible: *Failed to parse* inventár | príkaz bol `echo -e '[server]\n…'`. `local-exec` spúšťa príkaz cez `/bin/sh -c` a na Ubuntu je `sh` = **dash**, ktorého `echo` nepozná `-e` — do súboru sa zapísalo `-e [server]` | **`printf`** — správa sa rovnako v každom shelli |
+| `until ssh` sa točí donekonečna, *Permission denied (publickey)* | `ssh` bez `-i` skúša len predvolené mená kľúčov. Kto mal kľúč s iným menom, nikdy sa nepripojil (lektorovi s `id_rsa` to išlo) | `ssh -i "$HOME/.ssh/<kľúč>" -o IdentitiesOnly=yes` |
+| *Empty playbook, nothing to do* | súbor s playbookom bol prázdny — neuložený v editore | `ls -l`, uložiť znova |
+| syntaktická chyba v HCL pri `null_resource` | chýbajúca `}` po kopírovaní | vim ukazuje párové zátvorky, `terraform fmt` + `validate` |
+
+`IdentitiesOnly=yes` povie `ssh`, aby použil **iba** kľúč z `-i`. Bez neho skúša najprv kľúče z agenta a pri veľa kľúčoch ho server odmietne skôr, ako príde na rad ten správny.
+
+:::tip[Poradie: najprv VM, potom provisioning]
+Lektor si všimol, že `null_resource` začal skúšať SSH skôr, ako bola VM hotová. `until` to vyrieši čakaním. Čistejšie je pridať závislosť, aby null_resource začal až po VM:
+
+```hcl
+  depends_on = [openstack_compute_instance_v2.student-vm]
+```
+
+Alebo do `triggers` dať `instance_id = openstack_compute_instance_v2.student-vm.id` — implicitná závislosť plus nový provisioning pri novej VM.
+:::
+
+### apply bez plánu
+
+`terraform apply` bez uloženého plánu si plán urobí sám a spýta sa:
+
+```text
+Do you want to perform these actions?
+  Terraform will perform the actions described above.
+  Only 'yes' will be accepted to approve.
+
+  Enter a value: yes
+```
+
+V skriptoch (a v CI) sa otázka preskočí cez `terraform apply -auto-approve`. Na kurze sa často išlo bez plánu — častá chyba bola potom spustiť `terraform apply tfplan` so starým plánom.
+
+## HTTP pravidlo a overenie
+
+Apache beží, ale z bastionu sa naň nedostaneš — security groupa púšťa len port 22. V `00-tenant-base` pribudne `sg-http.tf` s pravidlami pre 80, 443 a 8080 ([8. kapitola](/devops-notes/terraform/count/#pravidlá-cez-count)). Po `apply` v `00` stačí — VM v `04` dostane pravidlá hneď, lebo sú v tej istej groupe a VM ich nemusí znova načítavať.
+
+Kontrola z bastionu (do prehliadača na notebooku sa cez VPN/proxy nemusíš dostať):
+
+```bash
+curl http://<IP_VM1>          # HTML Apache default page
+links http://<IP_VM1>         # textový prehliadač — "It works!"
+```
+
+## Otestuj sa
+
+<Question q="Prečo dať provisioner do `null_resource` a nie priamo do `openstack_compute_instance_v2`?">
+Provisioner v inštancii patrí do lifecycle VM — zmena alebo zlyhanie označí VM ako tainted a Terraform ju nahradí. V `null_resource` sa nahradí len ten prázdny resource a VM ostane.
+</Question>
+
+<Question q="Čo spôsobí `build_number = timestamp()` v `triggers`?">
+`timestamp()` vráti pri každom pláne iný čas, takže trigger sa vždy zmení → null_resource sa nahradí a provisioner sa spustí pri **každom** apply. V pláne je vždy `must be replaced`.
+</Question>
+
+<Question q="Aký je rozdiel medzi `remote-exec` a `local-exec`?">
+`remote-exec` spúšťa príkazy na vzdialenom stroji cez SSH (WinRM) a potrebuje blok `connection`. `local-exec` spúšťa príkaz na stroji, kde beží Terraform — napr. `ansible-playbook`, ktorý sa potom k VM pripojí sám.
+</Question>
+
+<Question q="Prečo príkaz s `echo -e` vytvoril pokazený inventár?">
+`local-exec` spúšťa príkaz cez `/bin/sh -c`. Na Ubuntu je to dash a jeho `echo` nepozná `-e`, takže zapíše `-e` do súboru. `printf` funguje rovnako vo všetkých shelloch.
+</Question>
+
+<Question q="Na čo je v príkaze `until ssh … true; do sleep 2; done`?">
+Čaká, kým sa VM dá pripojiť cez SSH (nabootuje a dobehne cloud-init). Až potom sa spustí Ansible — inak by playbook skončil na *connection refused*.
+</Question>
+
+<Question q="Pridal si `null_resource` a `terraform plan` hlási chybu o provideri. Prečo?">
+`null_resource` je z providera `hashicorp/null`, ktorý ešte nie je stiahnutý. Treba `terraform init`.
+</Question>
+
+## Cvičenia
+
+### 7.1 · local-exec lokálne
+
+Bez cloudu: vytvor `null_resource` s triggerom `timestamp()` a `local-exec`, ktorý zapíše dátum do `beh.log` (pripisovaním). Spusti `apply` trikrát. Koľko riadkov má `beh.log` a čo ukáže `plan`?
+
+<p class="practises">Precvičíš: `null_resource`, `triggers`, `local-exec`.</p>
+
+<Solution>
+
+```hcl
+resource "null_resource" "beh" {
+  triggers = {
+    build_number = timestamp()
+  }
+
+  provisioner "local-exec" {
+    command = "date >> beh.log"
+  }
+}
+```
+
+```bash
+terraform init                         # stiahne hashicorp/null
+terraform apply -auto-approve          # 3×
+wc -l beh.log                          # 3
+terraform plan                         # null_resource.beh must be replaced
+```
+
+`timestamp()` sa mení pri každom pláne, takže provisioner sa spustí pri každom apply.
+
+</Solution>
+
+### 7.2 · Trigger podľa obsahu
+
+Uprav cvičenie 7.1 tak, aby sa provisioner spustil len vtedy, keď sa zmení súbor `skript.sh`, ktorý `local-exec` spúšťa.
+
+<p class="practises">Precvičíš: `triggers` s hashom súboru, funkcie `filemd5`/`file`.</p>
+
+<Solution>
+
+```hcl
+resource "null_resource" "beh" {
+  triggers = {
+    skript = filemd5("${path.module}/skript.sh")
+  }
+
+  provisioner "local-exec" {
+    command = "sh skript.sh"
+  }
+}
+```
+
+Kým sa `skript.sh` nezmení, `plan` hlási *No changes*. Po úprave skriptu sa hash zmení a null_resource sa nahradí. Rovnako sa dá viazať na VM: `instance_id = openstack_compute_instance_v2.student-vm.id`.
+
+</Solution>
+
+### 7.3 · Inventár pre dve IP
+
+Napíš `printf`, ktorý do `inventory-test` zapíše skupinu `[server]` s dvomi hostami `<IP_VM1>` a `<IP_VM2>`, každý na samostatnom riadku s `ansible_ssh_user=ubuntu`. Over v shelli.
+
+<p class="practises">Precvičíš: `printf` s viacerými argumentmi.</p>
+
+<Solution>
+
+```bash
+printf '[server]\n' > inventory-test
+printf '%s ansible_ssh_user=ubuntu\n' '<IP_VM1>' '<IP_VM2>' >> inventory-test
+cat inventory-test
+# [server]
+# <IP_VM1> ansible_ssh_user=ubuntu
+# <IP_VM2> ansible_ssh_user=ubuntu
+```
+
+`printf` zopakuje formát pre každý ďalší argument. Na kurze sa pri dvoch VM robili radšej dva samostatné inventáre ([8. kapitola](/devops-notes/terraform/count/#dve-vm-cez-count)).
+
+</Solution>

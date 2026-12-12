@@ -1,0 +1,329 @@
+---
+title: count a viac VM
+description: Meta-argument count s funkciami length, element a format, pravidlá pre viac portov a health check, dve rovnaké VM so všetkými resourcami cez count.index, paralelné vytváranie, dva inventáre pre Ansible, mazanie zakomentovaním a posun indexov.
+kind: chapter
+day: 2
+sidebar:
+  order: 8
+  label: 08 · count a viac VM
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **`count`** je meta-argument — Terraform z jedného bloku vytvorí toľko resourcov, koľko je `count`. Adresy sú `typ.label[0]`, `typ.label[1]`… Aktuálny index je **`count.index`** (od 0).
+- **`count = length(local.zoznam)`** — počet podľa zoznamu. Pridáš položku do zoznamu, pribudne resource, kód sa nemení.
+- Funkcie: **`length()`** (dĺžka zoznamu), **`element(zoznam, index)`** (prvok, za koncom začína odznova), **`format("vm-%02d", count.index + 1)`** (`vm-01`, `vm-02`).
+- Pri viacerých VM má `count` **každý** súvisiaci resource (port, VM, disk, pripojenie, null_resource) a odkazy idú cez `[count.index]`. Terraform ich vytvára **paralelne**.
+- **Posun indexov**: zmaž prvú položku zoznamu a všetky ďalšie sa posunú — Terraform zmení alebo nahradí aj VM, ktoré si mazať nechcel. Riešenie je `for_each` (3. deň).
+</KeyPoints>
+
+## Pravidlá cez count
+
+Apache potrebuje porty 80, 443 a 8080 — z vnútornej siete a z rozsahu, odkiaľ bude robiť health check load balancer (ELB). Bez cyklu by to bolo **šesť** takmer rovnakých resourcov. S `count` stačia dva bloky:
+
+```hcl title="00-tenant-base/sg-http.tf"
+locals {
+  default_to_apache = [80, 443, 8080]
+}
+
+resource "openstack_networking_secgroup_rule_v2" "default_to_apache" {
+  count             = length(local.default_to_apache)
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = element(local.default_to_apache, count.index)
+  port_range_max    = element(local.default_to_apache, count.index)
+  remote_ip_prefix  = "10.0.0.0/8"
+  security_group_id = openstack_networking_secgroup_v2.sg-student.id
+}
+
+resource "openstack_networking_secgroup_rule_v2" "healthcheck_http_apache" {
+  count             = length(local.default_to_apache)
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = element(local.default_to_apache, count.index)
+  port_range_max    = element(local.default_to_apache, count.index)
+  remote_ip_prefix  = "100.125.0.0/16"
+  security_group_id = openstack_networking_secgroup_v2.sg-student.id
+}
+```
+
+- `locals` môže byť aj priamo v súbore, kde sa používa — Terraform aj tak spojí všetky `.tf`. Zoznam (list) sa v `locals` zapisuje rovnako ako v premennej.
+- **`count = length(local.default_to_apache)`** → 3. Terraform blok „vykoná“ trikrát s `count.index` = 0, 1, 2.
+- **`element(local.default_to_apache, count.index)`** → 80, 443, 8080.
+- `100.125.0.0/16` — odtiaľ v OTC prichádzajú health checky load balancera (ELB príde na 3. deň).
+
+```text
+  # openstack_networking_secgroup_rule_v2.default_to_apache[0] will be created
+      + port_range_min    = 80
+  # openstack_networking_secgroup_rule_v2.default_to_apache[1] will be created
+      + port_range_min    = 443
+  # openstack_networking_secgroup_rule_v2.default_to_apache[2] will be created
+      + port_range_min    = 8080
+  # openstack_networking_secgroup_rule_v2.healthcheck_http_apache[0] will be created
+…
+Plan: 6 to add, 0 to change, 0 to destroy.
+```
+
+Šesť resourcov z dvoch blokov. Pridáš port do zoznamu → pribudnú dve pravidlá, bez zmeny kódu.
+
+Na otázku, ako sa nové pravidlo dostane na VM v inom priečinku: VM má priradenú **groupu** (cez data source). Pravidlá pribúdajú do groupy, takže platia hneď po `apply` v `00`. V priečinku s VM netreba nič robiť.
+
+### Funkcie
+
+Terraform má [veľa vstavaných funkcií ↗](https://developer.hashicorp.com/terraform/language/functions) — `length` a `element` sú *collection functions*, `format` je *string function*. Vyskúšaš ich v `terraform console`:
+
+```text
+> length([80, 443, 8080])
+3
+> element([80, 443, 8080], 1)
+443
+> element([80, 443, 8080], 3)
+80
+> format("port-%02d", 0 + 1)
+"port-01"
+> timestamp()
+"2026-12-12T21:56:24Z"
+```
+
+- `element` za koncom zoznamu **pokračuje od začiatku** (index 3 → 80). Záporný index (`-1` = posledný) vie až novší Terraform — 1.5.7 hlási chybu.
+- Pri `count` stačí aj `local.default_to_apache[count.index]`. `element` sa hodí, keď chceš, aby index „pretiekol“ dokola.
+- **`%02d`** = celé číslo (`d`) aspoň na **2** miesta, doplnené **nulou** vpredu (`0`): 1 → `01`, 12 → `12`.
+
+## Dve VM cez count
+
+Cieľ: dve rovnaké VM s Apache (neskôr za load balancerom). Najprv v `04` `terraform destroy` (uvoľní IP), potom nový priečinok `02-multiple-instances` s kópiou `*.tf`, `mount_VM.sh` a playbooku a s novým UUID v `backend.tf`.
+
+```hcl title="02-multiple-instances/locals.tf"
+locals {
+  ip_address = [
+    "<IP_VM1>",
+    "<IP_VM2>",
+  ]
+
+  subnet_id  = "<SUBNET_ID>"
+  network_id = "<NETWORK_ID>"
+}
+```
+
+Každá IP na samostatnom riadku — neskôr sa dá jednoducho zakomentovať. `instance.tf` sa premenuje na `instances.tf` (na mene nezáleží):
+
+```hcl title="02-multiple-instances/instances.tf"
+# data sources ako v 01 (sg-student, sg-academy-default, student-keypair)
+
+resource "openstack_blockstorage_volume_v3" "data0" {
+  count                = length(local.ip_address)
+  name                 = "data0"
+  size                 = 20
+  enable_online_resize = true
+  volume_type          = "SSD"
+  availability_zone    = openstack_compute_instance_v2.student-vm[count.index].availability_zone
+}
+
+resource "openstack_networking_port_v2" "primary_port" {
+  count      = length(local.ip_address)
+  name       = format("port-%02d", count.index + 1)
+  network_id = local.network_id
+  security_group_ids = [
+    data.openstack_networking_secgroup_v2.sg-student.id,
+    data.openstack_networking_secgroup_v2.sg-academy-default.id,
+  ]
+  admin_state_up = "true"
+  fixed_ip {
+    subnet_id  = local.subnet_id
+    ip_address = local.ip_address[count.index]
+  }
+}
+
+resource "openstack_compute_instance_v2" "student-vm" {
+  count             = length(local.ip_address)
+  name              = format("student-vm-%02d", count.index + 1)
+  image_name        = "Standard_Ubuntu_22.04_latest"
+  flavor_name       = "s3.medium.4"
+  availability_zone = "eu-de-03"
+  key_pair          = data.openstack_compute_keypair_v2.student-keypair.name
+  user_data         = file("mount_VM.sh")
+
+  network {
+    port = openstack_networking_port_v2.primary_port[count.index].id
+  }
+}
+
+resource "null_resource" "provision" {
+  count = length(local.ip_address)
+
+  triggers = {
+    build_number = timestamp()
+  }
+
+  provisioner "local-exec" {
+    command = "until ssh -i \"$HOME/.ssh/id_ed25519\" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no ubuntu@${local.ip_address[count.index]} true; do sleep 2; done && printf '[server]\n%s ansible_ssh_private_key_file=~/.ssh/id_ed25519 ansible_ssh_common_args=\"-o StrictHostKeyChecking=no\" ansible_ssh_user=ubuntu\n' '${local.ip_address[count.index]}' > inventory-test-${openstack_compute_instance_v2.student-vm[count.index].name} && ansible-playbook -i inventory-test-${openstack_compute_instance_v2.student-vm[count.index].name} install-httpd-ubuntu.yml"
+  }
+}
+
+resource "openstack_compute_volume_attach_v2" "data0" {
+  count       = length(local.ip_address)
+  instance_id = openstack_compute_instance_v2.student-vm[count.index].id
+  volume_id   = openstack_blockstorage_volume_v3.data0[count.index].id
+}
+```
+
+Čo sa zmenilo oproti jednej VM:
+
+- **`count = length(local.ip_address)` v každom resource.** Dve VM = dva porty, dva disky, dve pripojenia, dva null_resource.
+- **IP podľa indexu**: `local.ip_address[count.index]` — v prvej iterácii prvá IP, v druhej druhá.
+- **Mená cez `format`**: `port-01`, `port-02`, `student-vm-01`, `student-vm-02` (`count.index + 1`, aby čísla začínali od 1).
+- **Odkazy s indexom**: `openstack_networking_port_v2.primary_port[count.index].id` — VM číslo *n* dostane port číslo *n*. Rovnako disk a pripojenie. Chýbajúci `[count.index]` je najčastejšia chyba (Terraform hlási, že resource má `count` a treba zadať index).
+- **Dva inventáre**: každý null_resource zapíše `inventory-test-<meno VM>` a spustí playbook len s ním. Keby oba písali do jedného `inventory-test`, prepisovali by si ho navzájom. (Dalo by sa aj jedným inventárom s oboma hostami, ale v jednom riadku príkazu je to zložitejšie.)
+
+Na kurze sa `instances.tf` rozdal hotový a príkaz v `local-exec` mal každý poskladať sám z verzie v `04`.
+
+```bash
+terraform init
+terraform plan -out=tfplan      # Plan: 10 to add — 5 resourcov × 2 VM
+terraform apply tfplan
+```
+
+Kódu je skoro rovnako ako pri jednej VM, resourcov dvakrát toľko. S treťou IP v zozname by ich bolo 15 — **bez zmeny kódu**. Terraform ich vytvára **paralelne**: `[0]` a `[1]` naraz (predvolene až 10 operácií súčasne, `-parallelism=n`), aj oba playbooky bežia súčasne.
+
+## Zakomentovanie IP a posun indexov
+
+Údržba na druhej VM — stačí zakomentovať jej IP:
+
+```hcl
+  ip_address = [
+    "<IP_VM1>",
+    # "<IP_VM2>",
+  ]
+```
+
+```text
+  # openstack_blockstorage_volume_v3.data0[1] will be destroyed
+  # (because index [1] is out of range for count)
+…
+Plan: 1 to add, 0 to change, 6 to destroy.
+```
+
+Zmažú sa port, VM, disk, pripojenie a null_resource druhej VM (index `[1]`). Šiesty „destroy“ a jediný „add“ je null_resource prvej VM, ktorý sa kvôli `timestamp()` nahrádza vždy. Terraform sám vie, čo od čoho závisí: bez IP nie je port, bez portu VM, bez VM pripojenie disku.
+
+:::danger[Posun indexov pri count]
+Lektor zakomentoval **poslednú** IP — preto to dopadlo dobre. Keby si zakomentoval **prvú**, zoznam sa posunie: index `[0]` dostane druhú IP a index `[1]` zmizne. Terraform potom **zmení prvú VM** (nový port s inou IP, nové meno) a **zmaže druhú** — hoci si chcel zmazať len prvú:
+
+```text
+  # terraform_data.vm[0] will be updated in-place
+      ~ ip   = "10.0.0.11" -> "10.0.0.12"
+  # terraform_data.vm[1] will be destroyed
+  # (because index [1] is out of range for count)
+```
+
+(Odskúšané lokálne s `terraform_data`. Pri VM to znamená nahradenie oboch strojov.) Stopy po tom ostali aj v súboroch z kurzu: inventáre `-vm-01` a `-vm-02` mali po zakomentovaní prvej IP rovnakú adresu. Riešením je **`for_each`**, ktorý resourcy kľúčuje hodnotou, nie poradím. Na otázku účastníka to lektor odložil na ďalší deň.
+:::
+
+Zakomentovanie je pohodlnejšie ako mazanie — o pol roka sa riadok môže zísť. Rovnako sa dá zakomentovať celý resource (napr. disk a jeho pripojenie) a Terraform ho zmaže. Pri každom takom zásahu **čítaj plán**: VM, ktorú vidíš v *destroy*, môže byť produkčná.
+
+Na konci dňa: `terraform destroy` v `02`, aby resourcy nebežali cez noc. Účty na bastione ostali účastníkom pol roka na ďalšie skúšanie.
+
+## Otestuj sa
+
+<Question q="Čo je `count.index` a od koľko začína?">
+Index aktuálnej kópie resourcu pri `count` — 0, 1, 2… Používa sa na výber hodnoty zo zoznamu (`local.ip_address[count.index]`) a na odkazy na zodpovedajúce kópie iných resourcov.
+</Question>
+
+<Question q='Čo vráti `element([80, 443, 8080], 3)` a čo `format("vm-%02d", 2)`?'>
+`80` — `element` za koncom pokračuje od začiatku (3 mod 3 = 0). `"vm-02"` — `%02d` doplní číslo nulou na dve miesta.
+</Question>
+
+<Question q="Prečo má `count` každý resource pri viacerých VM, aj disk a pripojenie?">
+Každá VM potrebuje vlastný port, disk, pripojenie disku a provisioning. Bez `count` by vznikol jeden disk, ktorý by sa dal pripojiť len k jednej VM. Odkazy cez `[count.index]` spárujú n-tú VM s n-tým portom, diskom…
+</Question>
+
+<Question q="Prečo sú pri dvoch VM dva súbory `inventory-test-…`?">
+Oba null_resource bežia paralelne. Keby zapisovali do jedného súboru, prepisovali by si ho a playbook by mohol ísť na nesprávnu IP. Meno podľa VM (`inventory-test-student-vm-01`) ich oddelí.
+</Question>
+
+<Question q="Zo zoznamu `[IP1, IP2, IP3]` zmažeš `IP1`. Čo urobí Terraform pri `count`?">
+Indexy sa posunú: `[0]` dostane IP2, `[1]` IP3 a `[2]` zmizne. Terraform zmení (pri VM nahradí) prvé dve a zmaže tretiu — hoci si chcel zmazať len prvú. Preto pri zoznamoch, z ktorých sa maže, použi `for_each`.
+</Question>
+
+<Question q="Pridal si pravidlo pre port 80 v `00-tenant-base`. Treba niečo spraviť v priečinku s VM?">
+Nie. VM má priradenú security groupu a pravidlá patria groupe — platia hneď po `apply` v `00`.
+</Question>
+
+## Cvičenia
+
+### 8.1 · Tri súbory cez count
+
+Lokálne: zo zoznamu `["dev", "test", "prod"]` vytvor cez `count` tri súbory `env-01.txt` … `env-03.txt`, každý s menom prostredia vo vnútri.
+
+<p class="practises">Precvičíš: `count`, `length`, `count.index`, `format`.</p>
+
+<Solution>
+
+```hcl
+locals {
+  prostredia = ["dev", "test", "prod"]
+}
+
+resource "local_file" "env" {
+  count    = length(local.prostredia)
+  filename = format("${path.module}/env-%02d.txt", count.index + 1)
+  content  = "${local.prostredia[count.index]}\n"
+}
+```
+
+```bash
+terraform apply
+terraform state list
+# local_file.env[0]
+# local_file.env[1]
+# local_file.env[2]
+cat env-02.txt     # test
+```
+
+</Solution>
+
+### 8.2 · Vyskúšaj posun indexov
+
+V cvičení 8.1 zmaž `"dev"` zo zoznamu a pozri plán. Ktoré súbory sa zmenia a čo bude v `env-01.txt`?
+
+<p class="practises">Precvičíš: posun indexov pri `count`, čítanie plánu.</p>
+
+<Solution>
+
+```text
+  # local_file.env[0] must be replaced     (content "dev" → "test")
+  # local_file.env[1] must be replaced     (content "test" → "prod")
+  # local_file.env[2] will be destroyed
+  # (because index [2] is out of range for count)
+Plan: 2 to add, 0 to change, 3 to destroy.
+```
+
+Chcel si zmazať jedno prostredie, ale menia sa všetky tri súbory. `env-01.txt` bude obsahovať `test`, `env-03.txt` zmizne. S VM by to znamenalo nahradiť dve bežiace VM — preto `for_each`.
+
+</Solution>
+
+### 8.3 · Tretia VM
+
+V `02-multiple-instances` pridaj tretiu VM. Čo všetko musíš zmeniť a koľko resourcov pridá plán?
+
+<p class="practises">Precvičíš: `count` so zoznamom IP.</p>
+
+<Solution>
+
+Len `locals.tf`:
+
+```hcl
+  ip_address = [
+    "<IP_VM1>",
+    "<IP_VM2>",
+    "<IP_VM3>",
+  ]
+```
+
+Plán pridá **5** resourcov s indexom `[2]` (port, VM, disk, pripojenie, null_resource) — plus nahradí null_resource prvých dvoch VM kvôli `timestamp()`. `instances.tf` sa nemení. Pridávanie na **koniec** zoznamu je pri `count` bezpečné, problém je len mazanie zo stredu alebo začiatku.
+
+</Solution>

@@ -39,6 +39,30 @@ ssh-keygen -R <IP>                   # remove an old fingerprint
 # after apply wait 30–80 s (cloud-init)
 ```
 
+```bash title="State and backend" wrap
+uuidgen                          # a unique key for the backend
+export AWS_ACCESS_KEY_ID=<ACCESS_KEY>        # into ~/.bashrc
+export AWS_SECRET_ACCESS_KEY=<SECRET_KEY>
+source ~/.bashrc && env | grep AWS
+terraform init                   # new backend → copy state? yes
+terraform init -migrate-state    # changed backend, move the state
+terraform init -reconfigure      # changed backend, no migration
+terraform show -json | jq .      # the state as JSON
+terraform output [name] [-json]
+terraform console                # try out functions
+terraform apply -auto-approve    # no yes prompt
+terraform apply -replace=ADDRESS # force replacement (taint)
+terraform apply -var="name=value"
+```
+
+```bash title="Copying a directory" wrap
+mkdir ~/03-x && cd $_
+cp ../01-single-instance/*.tf ../01-single-instance/mount_VM.sh .
+# NOT .terraform/ or terraform.tfstate*
+uuidgen && vim backend.tf        # a NEW key!
+terraform init
+```
+
 ```text title="Vim: renaming" wrap
 :%s/lektor/<your-name>/g
 sed -i 's/lektor/<name>/g' *.tf
@@ -142,6 +166,93 @@ resource "openstack_compute_instance_v2" "student-vm" {
 }
 ```
 
+```hcl title="backend.tf (S3 / OBS, Terraform 1.5)" wrap
+terraform {
+  backend "s3" {
+    bucket                      = "<BUCKET>"
+    key                         = "student-<UUID>/terraform.tfstate"
+    region                      = "eu-de"
+    endpoint                    = "obs.eu-de.otc.t-systems.com"
+    encrypt                     = false
+    skip_credentials_validation = true
+    skip_region_validation      = true
+    skip_metadata_api_check     = true
+  }
+}
+# 1.6+: endpoints = { s3 = "https://…" }
+#       skip_requesting_account_id = true
+```
+
+```hcl title="Variables, locals, outputs" wrap
+variable "image_name" {          # var.image_name
+  type    = string               # list(string), map(string), bool
+  default = "Standard_Ubuntu_22.04_latest"
+}
+locals {                         # local.ip_address (no s!)
+  ip_address = ["<IP_VM1>", "<IP_VM2>"]
+}
+output "ip_address" {            # terraform output ip_address
+  value = openstack_compute_instance_v2.student-vm.network[0].fixed_ip_v4
+}
+```
+
+```hcl title="Disk + user_data" wrap
+resource "openstack_blockstorage_volume_v3" "data0" {
+  name                 = "data0"
+  size                 = 20
+  enable_online_resize = true
+  volume_type          = "SSD"
+  availability_zone    = openstack_compute_instance_v2.student-vm.availability_zone
+}
+resource "openstack_compute_volume_attach_v2" "data0" {
+  instance_id = openstack_compute_instance_v2.student-vm.id
+  volume_id   = openstack_blockstorage_volume_v3.data0.id
+}
+# in the instance: user_data = file("mount_VM.sh")
+# changing user_data → a NEW VM (forces replacement)
+```
+
+```hcl title="null_resource: remote-exec" wrap
+resource "null_resource" "provision" {
+  triggers = {
+    build_number = timestamp()   # replaced on every apply
+  }
+  connection {
+    user        = "ubuntu"
+    private_key = file("~/.ssh/id_ed25519")
+    host        = openstack_compute_instance_v2.student-vm.network[0].fixed_ip_v4
+  }
+  provisioner "remote-exec" {
+    inline = ["echo Hello Team!", "date"]
+  }
+}
+```
+
+```text title="local-exec → Ansible" wrap
+command = "until ssh -i \"$HOME/.ssh/<key>\" -o IdentitiesOnly=yes
+  -o StrictHostKeyChecking=no ubuntu@${local.ip_address} true;
+  do sleep 2; done
+  && printf '[server]\n%s ansible_ssh_user=ubuntu …\n'
+     '${local.ip_address}' > inventory-test
+  && ansible-playbook -i inventory-test install-httpd-ubuntu.yml"
+# (one line in the .tf; printf, not echo -e)
+```
+
+```hcl title="count" wrap
+locals { default_to_apache = [80, 443, 8080] }
+
+resource "openstack_networking_secgroup_rule_v2" "default_to_apache" {
+  count          = length(local.default_to_apache)
+  port_range_min = element(local.default_to_apache, count.index)
+  port_range_max = element(local.default_to_apache, count.index)
+  # …
+}
+# VM: name = format("student-vm-%02d", count.index + 1)
+#     ip   = local.ip_address[count.index]
+#     port = openstack_networking_port_v2.primary_port[count.index].id
+# addresses: type.label[0], type.label[1] …
+```
+
 </div>
 
 ## Pitfalls
@@ -155,3 +266,11 @@ resource "openstack_compute_instance_v2" "student-vm" {
 - A file in the wrong directory (e.g. `sg-otcservice.tf` in `01` too) is loaded as well — every `.tf` in the directory. Here it fails with *Reference to undeclared resource* (the group isn't a resource in `01`).
 - `delete_default_rules = true` deletes outgoing traffic too — the VM then needs egress rules to the cloud's services.
 - A private key on a shared server: a new pair, `chmod 600`, not your personal key.
+- **Update in-place ≠ no outage** — a flavor change reboots the VM. The docs say what an argument does.
+- **Data isn't in Terraform** — it belongs on a separate disk and in backups. There's no rollback.
+- Don't interrupt a running `apply` (Ctrl+C, cancelling the job) — the state may end up inconsistent.
+- **A copied directory = a new backend `key`**, and no `.terraform/`. Otherwise you overwrite someone else's state or `init` reports *Backend configuration changed*.
+- `locals` → `local.name`, `variable` → `var.name`. References without quotes.
+- A new provider (e.g. `null_resource`) → `terraform init` again.
+- `local-exec` runs through `/bin/sh` (dash on Ubuntu) — `echo -e` doesn't work, use `printf`. Give `ssh` the key with `-i`.
+- `count`: deleting from the **start/middle** of the list shifts the indexes and changes the other resources. Appending to the end is safe.

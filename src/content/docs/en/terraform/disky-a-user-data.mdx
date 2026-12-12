@@ -1,0 +1,313 @@
+---
+title: VM changes, a disk, and user_data
+description: Changing the flavor (update in-place with a reboot), data outside Terraform, a data disk with openstack_blockstorage_volume_v3 and openstack_compute_volume_attach_v2, lsblk, user_data with a disk-mount script, replacing the VM in the plan, why not to interrupt apply, and a changed host fingerprint.
+kind: chapter
+day: 2
+sidebar:
+  order: 5
+  label: 05 · Disk and user_data
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- **Update in-place** doesn't mean "no outage" — changing `flavor_name` **rebooted** the VM (a file in `/tmp` disappeared). The docs say what a change does (*Changing this resizes / rebuilds / creates a new server*).
+- Terraform manages **infrastructure, not data**. Important data belongs on a **separate disk** and in backups.
+- A data disk = two resources: **`openstack_blockstorage_volume_v3`** (the disk) and **`openstack_compute_volume_attach_v2`** (`instance_id` + `volume_id`). Adding a disk to a running VM does no harm.
+- **`user_data`** (e.g. `file("mount_VM.sh")`) is run by cloud-init **on first boot**. Changing it **forces a new VM** (`-/+ … # forces replacement`). The disk stays; only the attachment is replaced.
+- `apply` **has no rollback**. Don't interrupt it (Ctrl+C, cancelling the job) — the state may end up inconsistent. Let it finish.
+</KeyPoints>
+
+## Morning: the fix and SSH
+
+The day started by finishing day 1. The egress rules `sg-otcservice.tf` went into `00-tenant-base` ([chapter 3](/devops-notes/en/terraform/security-groupy/#egress-to-otc-services)) and the VM in `01-single-instance` was created again. After 30–80 seconds (cloud-init) SSH worked:
+
+```bash
+ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no ubuntu@<IP_VM1>
+```
+
+The user is always `ubuntu` — not your bastion username.
+
+:::tip[When unsure, plan]
+The lecturer's advice for the whole course: *"Don't know what to do? Run `plan`."* It's non-destructive and tells you what state you're in. And read it — on an incident call it's hard to explain that you didn't notice the `destroy` in the plan.
+:::
+
+## Changing the flavor
+
+An experiment: on the VM create a file in `/tmp` and in the home directory, then change the flavor from `s3.medium.4` to `s3.medium.8` (1 vCPU, 8 GB):
+
+```bash
+touch /tmp/test ~/test     # on the VM
+```
+
+```hcl
+flavor_name = "s3.medium.8"
+```
+
+```text
+  # openstack_compute_instance_v2.student-vm will be updated in-place
+  ~ resource "openstack_compute_instance_v2" "student-vm" {
+      ~ flavor_name = "s3.medium.4" -> "s3.medium.8"
+…
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+The plan says **update in-place**, but during `apply` SSH reported *connection refused* and afterwards `uptime` showed 1 minute — **the VM rebooted**. `/tmp/test` was gone, `~/test` survived. The `flavor_name` docs say *Changing this resizes the existing server* — resizing a VM doesn't work without a reboot.
+
+Two lessons:
+
+- For every argument read in the docs **what changing it does** — nothing, a reboot, a rebuild (an image change, [chapter 4](/devops-notes/en/terraform/prva-instancia/#the-vm-didnt-boot)), or a new VM.
+- **Data is outside Terraform.** Terraform plays with infrastructure. The data is your job — a separate disk, backups. When the plan replaces a VM with 20 TB of data on it, it's too late.
+
+## A data disk
+
+```hcl title="01-single-instance/instance.tf (below the instance)"
+resource "openstack_blockstorage_volume_v3" "data0" {
+  name                 = "data0"
+  size                 = 20
+  enable_online_resize = true
+  volume_type          = "SSD"
+  availability_zone    = openstack_compute_instance_v2.student-vm.availability_zone
+}
+
+resource "openstack_compute_volume_attach_v2" "data0" {
+  instance_id = openstack_compute_instance_v2.student-vm.id
+  volume_id   = openstack_blockstorage_volume_v3.data0.id
+}
+```
+
+- **`openstack_blockstorage_volume_v3`** — the disk (*volume*). Version `v3` because of `enable_online_resize` — after changing `size` the disk grows while running.
+- `size` in GB, `volume_type` — the disk type. It's optional, and the provider docs don't list the values (`SSD`, …); they're cloud-specific — look them up in the console or the cloud's docs.
+- `availability_zone` — the disk must be in the same zone as the VM. Here it's taken from the instance; it could be hard-coded too.
+- On its own the disk just "hangs in the air" — the console shows it as *available*, not *in-use*.
+- **`openstack_compute_volume_attach_v2`** attaches it. It needs the **instance ID** and the **disk ID**.
+
+Disk, instance, and attachment are a "trio". The plan:
+
+```text
+Plan: 2 to add, 0 to change, 0 to destroy.
+```
+
+The other resources are untouched — the VM keeps running and the disk is added online. `apply` creates the disk first, then the attachment.
+
+:::caution[The plan passed, apply didn't]
+`plan` checks syntax and logic, but not everything the cloud API checks. A non-existent `volume_type` gets through the plan and the error only comes at `apply`. Plan and apply aren't 1:1.
+:::
+
+### The disk on the VM
+
+```bash
+lsblk
+```
+
+```text
+NAME    MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS
+vda     252:0    0   …G  0 disk
+└─vda1  …
+vdb     252:16   0   20G  0 disk
+```
+
+The new disk is **`/dev/vdb`**. `df -h` doesn't show it — it's neither formatted nor mounted. Like putting a new disk into a PC: it's there, but the system doesn't see it as `D:` yet. Terraform works at the infrastructure level; formatting and mounting is the OS's business.
+
+## user_data
+
+**`user_data`** is an argument of `openstack_compute_instance_v2`. Its content is handed to the VM and **cloud-init runs it on first boot**. It can be inline or from a file. The docs:
+
+> *The user data to provide when launching the instance. Changing this creates a new server.*
+
+A script that formats and mounts `vdb`:
+
+```bash title="01-single-instance/mount_VM.sh"
+#!/bin/bash
+#
+mkfs -t ext4 /dev/vdb
+mkdir -p /mnt/data
+mount /dev/vdb /mnt/data
+echo /dev/vdb /mnt/data ext4 defaults,nofail 0 2 >> /etc/fstab
+```
+
+- `mkfs -t ext4` — an ext4 file system on `vdb`,
+- `mount` into `/mnt/data`,
+- a line in `/etc/fstab` so the disk is mounted after a reboot too (`nofail` — the VM boots even without the disk).
+
+Into the instance (below `key_pair`):
+
+```hcl
+resource "openstack_compute_instance_v2" "student-vm" {
+  # …
+  key_pair          = data.openstack_compute_keypair_v2.student-keypair.name
+  user_data         = file("mount_VM.sh")
+
+  network {
+    port = openstack_networking_port_v2.primary_port.id
+  }
+}
+```
+
+`file("mount_VM.sh")` reads the file with a path relative to the working directory. The lecturer had everyone `chmod +x` the script. For `user_data` that's not needed (Terraform sends the file's content, not an executable), but it does no harm.
+
+In practice the lecturer's team doesn't use `user_data` — Ansible does the configuration ([chapter 7](/devops-notes/en/terraform/provisionery/)). In the course it serves as a demo.
+
+### The plan: replacing the VM
+
+```text
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+-/+ destroy and then create replacement
+
+Terraform will perform the following actions:
+
+  # openstack_compute_instance_v2.student-vm must be replaced
+-/+ resource "openstack_compute_instance_v2" "student-vm" {
+      ~ access_ip_v4        = "<IP_VM1>" -> (known after apply)
+      ~ id                  = "…" -> (known after apply)
+        name                = "student-vm"
+      + user_data           = "83827b70…" # forces replacement
+        # (7 unchanged attributes hidden)
+…
+    }
+
+  # openstack_compute_volume_attach_v2.data0 must be replaced
+-/+ resource "openstack_compute_volume_attach_v2" "data0" {
+      ~ device      = "/dev/vdb" -> (known after apply)
+      ~ id          = "…" -> (known after apply)
+      ~ instance_id = "…" # forces replacement -> (known after apply) # forces replacement
+…
+    }
+
+Plan: 2 to add, 0 to change, 2 to destroy.
+```
+
+- **`-/+` / `must be replaced`** — delete and create again. **`# forces replacement`** shows which argument is to blame — here `user_data`. (The state only stores a fingerprint — a hash — of the content.)
+- A new VM = a new `id` → the **disk attachment** is replaced too (`instance_id` *forces replacement*).
+- **The disk itself stays** — the data on it survives. If disk and attachment were one resource, Terraform would have to replace the disk too. That's how fine-grained Terraform is.
+
+After `apply` the disk is mounted on the VM:
+
+```bash
+lsblk              # vdb … /mnt/data
+df -h /mnt/data
+sudo touch /mnt/data/test     # /mnt/data belongs to root
+```
+
+### A changed host fingerprint
+
+The VM on the same IP is new, with a new host key. `ssh` without `-o StrictHostKeyChecking=no` ends with a warning:
+
+```text
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+```
+
+Fix: `ssh-keygen -R <IP_VM1>` (removes the old entry from `~/.ssh/known_hosts`), or for test VMs `-o StrictHostKeyChecking=no`.
+
+## No rollback; don't interrupt apply
+
+Asked whether `apply` has a backup or rollback: **no**. What's done is done.
+
+- **Don't interrupt a running `apply`** (Ctrl+C, *cancel* on a GitLab job). The GitLab job output also lags behind what's really happening. Terraform writes the state as it goes, and if you stop it in the middle of *Still creating…* the state may not match reality. The next `plan` then reports an inconsistency, and fixing the state by hand is the last thing you want. Let `apply` finish and fix things with another plan — but weigh which is the smaller damage.
+- **`terraform.tfstate.backup`** is a backup of the state, not a rollback of the infrastructure.
+- An old saved plan won't help you either. A plan compares the manifests with reality at one moment. To go back you must revert the **manifests** (in Git) and make a new plan.
+
+The lecturer's experience: *"The pipeline was green, so I clicked apply"* — in production people have deleted VMs (on OpenShift too) because they didn't read the plan.
+
+## Test yourself
+
+<Question q="The plan for a `flavor_name` change showed update in-place. Is the change outage-free?">
+No. The VM reboots on a flavor change (*Changing this resizes the existing server*). In the course a file in `/tmp` disappeared. Update in-place means "the same VM", not "without a reboot".
+</Question>
+
+<Question q="Why are the disk and its attachment two resources?">
+`openstack_blockstorage_volume_v3` is the disk, `openstack_compute_volume_attach_v2` is the VM ↔ disk link (`instance_id` + `volume_id`). When the VM is replaced, only the link is replaced and the disk with the data stays.
+</Question>
+
+<Question q="What happens when you add or change an instance's `user_data`?">
+The VM is replaced (`-/+`, `user_data … # forces replacement`) — the docs: *Changing this creates a new server*. The disk attachment with it. cloud-init runs the script on the new VM's first boot.
+</Question>
+
+<Question q="Why don't you see the new disk in `df -h`, but do in `lsblk`?">
+`lsblk` lists block devices — the disk is attached to the VM (`/dev/vdb`). `df` shows mounted file systems, and the disk isn't formatted or mounted yet (`mkfs`, `mount`).
+</Question>
+
+<Question q="The plan passed but `apply` failed. How is that possible?">
+`plan` doesn't check everything the cloud API checks — e.g. whether a `volume_type` exists or a value is allowed. Such errors only come at `apply`.
+</Question>
+
+<Question q="Why not interrupt a running `apply`?">
+Terraform writes the state as it goes. Interrupted mid-creation, the state may not match reality and the next plan reports an inconsistency. There's no rollback — better let apply finish and fix the state with the next change.
+</Question>
+
+## Exercises
+
+### 5.1 · A 50 GB disk
+
+Add a second disk `data1` of 50 GB to the VM directory and attach it. What does the plan show? What will the disk be called in the VM?
+
+<p class="practises">Practises: `openstack_blockstorage_volume_v3`, `openstack_compute_volume_attach_v2`, reading a plan.</p>
+
+<Solution>
+
+```hcl
+resource "openstack_blockstorage_volume_v3" "data1" {
+  name                 = "data1"
+  size                 = 50
+  enable_online_resize = true
+  volume_type          = "SSD"
+  availability_zone    = openstack_compute_instance_v2.student-vm.availability_zone
+}
+
+resource "openstack_compute_volume_attach_v2" "data1" {
+  instance_id = openstack_compute_instance_v2.student-vm.id
+  volume_id   = openstack_blockstorage_volume_v3.data1.id
+}
+```
+
+`Plan: 2 to add, 0 to change, 0 to destroy.` — the VM doesn't change. In the VM the disk will be the next one, usually `/dev/vdc` (check with `lsblk`). `mount_VM.sh` won't mount it; it only knows `vdb`.
+
+</Solution>
+
+### 5.2 · What will the change do?
+
+For each change guess what the plan shows (`~` or `-/+`), then check the `openstack_compute_instance_v2` and `openstack_blockstorage_volume_v3` docs:
+
+1. `size = 20` → `size = 30` on a disk with `enable_online_resize = true`
+2. changing the text in `mount_VM.sh`
+3. `image_name` to another image
+4. the VM's `name`
+
+<p class="practises">Practises: reading the docs, update in-place vs. replace.</p>
+
+<Solution>
+
+1. `~` update in-place — the disk grows online (the file system inside the VM must be grown separately, e.g. `resize2fs`).
+2. `-/+` — the `user_data` content changes → a new VM (and a new disk attachment).
+3. `~` update in-place, but the VM is **reinstalled** (rebuild) — you lose everything on the system disk.
+4. `~` update in-place — a rename.
+
+The exact behaviour may vary with the provider version — the plan and the docs for your version decide.
+
+</Solution>
+
+### 5.3 · A user_data script
+
+Change `mount_VM.sh` so it mounts the disk at `/data` and sets the owner to `ubuntu`, so you can write without `sudo`.
+
+<p class="practises">Practises: `user_data`, a cloud-init script.</p>
+
+<Solution>
+
+```bash title="mount_VM.sh"
+#!/bin/bash
+mkfs -t ext4 /dev/vdb
+mkdir -p /data
+mount /dev/vdb /data
+chown ubuntu:ubuntu /data
+echo /dev/vdb /data ext4 defaults,nofail 0 2 >> /etc/fstab
+```
+
+The script runs as root, so no `sudo` is needed. Changing the content means a new VM — the plan shows `user_data … # forces replacement`.
+
+</Solution>

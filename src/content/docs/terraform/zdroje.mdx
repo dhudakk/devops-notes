@@ -15,6 +15,10 @@ Prihlasovacie údaje do cloudu (meno, heslo, doména a ID projektu sú `<USER>`,
 :::caution[Čo bolo a nebolo spustené]
 Prístup do OTC pri písaní poznámok nebol. Odskúšané je lokálne s **Terraform 1.17.3** a **1.5.7** (verzia z kurzu) a OpenStack providerom **1.48.0**: `init` (aj výstup a vzniknuté `.terraform/`, `.terraform.lock.hcl`), `validate` a `fmt -check` pre kód z 2.–4. kapitoly, `graph` pre 4. kapitolu, `fmt` na rozhádzanom súbore, `plan` a `plan -out` + `show` pre kód z 2. a 3. kapitoly (OpenStack provider sa pri pláne nových resourcov do cloudu neprihlasuje, takže plán vyšiel aj bez prístupu; výstup v 2. kapitole je z neho — data sources zo 4. kapitoly už prístup potrebujú). Ďalej chyby: `init` bez `provider.tf` (*hashicorp/openstack*), riadok navyše v súbore (*Argument or block definition required*), odkaz bez `_v2` (*Reference to undeclared resource*), IP bez prefixu a `direction = "inbound"` (`validate` aj `plan` ich prepustia). Zo schémy providera: povinné argumenty, `admin_state_up`, premenné prostredia `OS_*`, rebuild pri zmene obrazu. Cvičenia s `hashicorp/local` 2.9.1 a `terraform_data` (create, update in-place, replace, drift, data source, destroy) prebehli celé.
 
+**Deň 2:** s Terraform 1.17.3 a 1.5.7 `validate` a `fmt -check` pre všetok kód z 5.–8. kapitoly (disk, `user_data`, `remote-exec` s `connection` a `file("~/…")`, `local-exec`, dve VM cez `count`, `sg-http.tf`), `plan` pre `sg-http.tf` (6 pravidiel). Lokálne: `count`, `length`, `element` (aj pretečenie; záporný index ide v 1.17, v 1.5.7 nie), `format("%02d")`, `timestamp()` v `triggers` (nahradenie pri každom pláne), `null_resource` s `local-exec` (aj trigger cez `filemd5`), `taint`/`untaint` a `-replace`, outputy a *Changes to Outputs*, `terraform output`, `-var`, `show -json | jq`, migrácia state do nového backendu (výzva *Do you want to copy existing state*, lokálny súbor 0 B), *Backend configuration changed* po kopírovaní `.terraform/`, posun indexov pri `count` (s `terraform_data` a `local_file`). Logika príkazu v `local-exec` s náhradnými `ssh` a `ansible-playbook` (dva inventáre, obsah inventára). Backend `s3` s endpointom na `127.0.0.1` v 1.5.7 (bez kľúčov chyba *no valid credential sources*) a 1.17.3 (varovanie o `endpoint`, potreba `skip_requesting_account_id` a `endpoints`).
+
+**Nespustené (deň 2):** všetko v OTC — zmena flavoru, disk a `lsblk`, `user_data` a cloud-init, OBS bucket, SSH do VM, `remote-exec` proti VM, Ansible playbook proti VM, Apache a `links`. Výstupy sú zo záznamu (plán s `user_data` a výstup `remote-exec` zo snímok), správanie `echo -e` v dash je z dokumentácie dash, nie odskúšané.
+
 **Nespustené (deň 1):** `apply` a `destroy` v OTC (keypair, security groupy, port, VM), chyba *failed to generate fingerprint*, SSH na VM, boot a cloud-init, konzola cloudu. Výstupy `apply` a plánu VM sú zo záznamu.
 :::
 
@@ -23,6 +27,7 @@ Prístup do OTC pri písaní poznámok nebol. Odskúšané je lokálne s **Terra
 | Materiál | Obsah |
 | --- | --- |
 | záznam 1. dňa (4 h 41 min; prestávka 00:40–01:00, obed 02:22–03:45; koniec skôr — VM nenabootovali) | prepis zvuku (Soniox), slajdy (00:01–00:28), snímky terminálu na kontrolu výstupov |
+| záznam 2. dňa (6 h 32 min; prestávky 01:00–01:19 a 05:14–05:28, obed 02:46–03:53) | prepis zvuku (Soniox), snímky terminálu (plán s `user_data`, výstup `remote-exec`) |
 | súbory z bastion servera (vlastné) | `00-tenant-base`, `01-single-instance`, `02-multiple-instances` (+ `-refactored`), `03-single-instance_remote-exec`, `04-single-instance_local-exec`, `05-elb-apache` |
 | projekt z GitLabu (vlastný) | `.gitlab-ci.yml`, `manifest/01-simple_instance` … `04-elb` |
 | [Terraform Registry ↗](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs) | dokumentácia OpenStack providera, z ktorej lektor čítal argumenty |
@@ -36,6 +41,11 @@ Prístup do OTC pri písaní poznámok nebol. Odskúšané je lokálne s **Terra
 | [03 · Security groupy](/devops-notes/terraform/security-groupy/) | deň 1 — záznam 01:53–02:04 (security groupa, `delete_default_rules`, update in place), 02:04–02:19 (pravidlá, CIDR, odkaz `typ.label.id`, chyba s `_v2`), 02:20–02:22 (`validate`, `fmt`); deň 2 — záznam 00:00–00:14 (`sg-otcservice.tf`); kód z vlastných súborov z bastionu |
 | [04 · Prvá virtuálka](/devops-notes/terraform/prva-instancia/) | deň 1 — záznam 03:45–04:02 (data sources, networking port, compute instance, flavor, zóny), 04:02–04:17 (nový priečinok, `provider.tf`, IP adresy, `plan`, `apply`), 04:18–04:41 (konzola, SSH, zlyhaný boot, zmena obrazu, `destroy`, `-i`); deň 2 — záznam 00:02–00:12 (SSH funguje, `-i`, `StrictHostKeyChecking`); výstupy zo snímok 04:15 a 04:17 |
 
+| [05 · Disk a user_data](/devops-notes/terraform/disky-a-user-data/) | deň 2 — záznam 00:00–00:17 (`sg-otcservice`, SSH), 00:16–00:26 (zmena flavoru, `/tmp`, reštart), 00:26–00:39 (disk, pripojenie, `lsblk`, plán vs. apply), 00:39–01:00 (`user_data`, `mount_VM.sh`, nahradenie VM, žiadny rollback, Ctrl+C, `known_hosts`); plán zo snímky 00:52 |
+| [06 · Remote state a premenné](/devops-notes/terraform/state-a-premenne/) | deň 2 — záznam 01:19–01:47 (state, backend S3, `uuidgen`, `AWS_*`, migrácia, `state list`), 01:47–02:02 (input a output premenné, `show -json`, `jq`, locals vs. variables), 02:02–02:10 (refaktoring na `locals.tf`), 02:21–02:23 a 02:33–02:36 (kopírovanie, nový key, chyba s `.terraform`), 03:53–04:01 (outputy, *Changes to Outputs*, `terraform output`) |
+| [07 · Provisionery](/devops-notes/terraform/provisionery/) | deň 2 — záznam 02:10–02:18 (`remote-exec`, `null_resource`, taint, triggers), 02:18–02:46 (priečinok 03, `terraform_data`, `connection`, výstup), 04:01–04:23 (`local-exec`, playbook, príkaz), 04:23–04:57 (`printf`, `ssh -i`, prázdny playbook, `-auto-approve`), 05:09–05:14 (overenie cez `links`); výstup zo snímky 02:38; kód z vlastných súborov (`03-…`, `04-…`) |
+| [08 · count a viac VM](/devops-notes/terraform/count/) | deň 2 — záznam 04:57–05:09 (`sg-http.tf`, `count`, `length`, `element`), 05:28–05:47 (02-multiple-instances, `format`, `count.index`), 05:47–06:27 (samostatná práca, paralelné vytváranie, otázka o zlyhaní a `for_each`), 06:27–06:32 (zakomentovanie IP, destroy); kód z vlastných súborov (`02-multiple-instances`, `sg-http.tf`) |
+
 ## Opravy
 
 **Deň 1**
@@ -48,3 +58,12 @@ Prístup do OTC pri písaní poznámok nebol. Odskúšané je lokálne s **Terra
 - **Slajd *Comparison* — Ansible ako imperatívny** — väčšina modulov Ansiblu je deklaratívna a idempotentná (`state: present`). Imperatívny je v tom, že úlohy idú v poradí a playbook nepozná stav, ktorý v ňom nie je zapísaný — zmazaná úloha nič nezmaže. Presne to bol príklad z prednášky.
 - **Príčina zlyhaného bootu** — lektor na konci dňa skúšal iný obraz. Ráno 2. dňa povedal, že problém bol v security groupe, a pridal egress pravidlá na služby cloudu (`sg-otcservice.tf`).
 - **„SSH zoberie kľúč automaticky z `.ssh`“** — iba kľúče s predvolenými menami (`id_rsa`, `id_ecdsa`, `id_ed25519` …). Iné meno treba zadať cez `-i`.
+
+**Deň 2**
+
+- **`locals` cez `var.`** — na otázku účastníčky lektor súhlasil, že hodnotu z `locals` aj z `variable` použije cez `var.názov`. Hodnota z `locals` sa používa cez **`local.názov`**, iba premenná z bloku `variable` cez `var.názov`. Hneď potom to lektor upresnil pri písaní `locals.tf`.
+- **„null provider je v podstate provisioner“** — `hashicorp/null` je **provider**, `null_resource` je jeho **resource**. Provisionery sú `local-exec`, `remote-exec` a `file` — bloky vo vnútri resourcu, vstavané v Terraforme. Po pridaní `null_resource` treba `init` kvôli novému **providerovi** (nie provisioneru).
+- **`chmod +x` na `mount_VM.sh`** — pre `user_data` netreba. Terraform pošle obsah súboru, nie spustiteľný súbor. Skript s `#!` na začiatku spustí cloud-init.
+- **`echo -e` vs. `printf`** — lektor zmenu prevzal od AI bez vysvetlenia. Príčina: `local-exec` spúšťa príkaz cez `/bin/sh`, na Ubuntu je to dash a jeho `echo` nepozná `-e` (zapíše ho do súboru).
+- **`terraform taint`** — od Terraformu 0.15.2 je zastaraný. Odporúča sa `terraform apply -replace=ADRESA`, ktorý nahradenie ukáže v pláne a nemení state vopred.
+- **Kopírovanie do priečinka s `.terraform/`** — chybu *Backend configuration changed* lektor vysvetlil skrytými súbormi. Presne: `.terraform/terraform.tfstate` si pamätá konfiguráciu backendu zo starého priečinka a `init` vidí, že sa `key` zmenil.

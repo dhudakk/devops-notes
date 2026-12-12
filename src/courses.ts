@@ -109,8 +109,8 @@ export const courses: Course[] = [
     status: 'active',
     label: { sk: 'Terraform', en: 'Terraform' },
     summary: {
-      sk: 'Infrastructure as Code v Open Telekom Cloude: deklaratívny prístup, providery a provisionery, init/plan/apply/destroy, state, resourcy a data sources, security groupy a virtuálky v OpenStacku.',
-      en: 'Infrastructure as Code on Open Telekom Cloud: the declarative approach, providers and provisioners, init/plan/apply/destroy, state, resources and data sources, security groups, and virtual machines on OpenStack.',
+      sk: 'Infrastructure as Code v Open Telekom Cloude: deklaratívny prístup, providery, init/plan/apply/destroy, resourcy a data sources, security groupy, virtuálky a disky v OpenStacku, user_data, remote state v S3, premenné, locals a outputy, provisionery s Ansiblom a count.',
+      en: 'Infrastructure as Code on Open Telekom Cloud: the declarative approach, providers, init/plan/apply/destroy, resources and data sources, security groups, VMs and disks on OpenStack, user_data, remote state in S3, variables, locals and outputs, provisioners with Ansible, and count.',
     },
   },
 ];

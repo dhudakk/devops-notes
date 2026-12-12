@@ -1,0 +1,329 @@
+---
+title: count and several VMs
+description: The count meta-argument with the length, element, and format functions, rules for several ports and a health check, two identical VMs with all their resources via count.index, parallel creation, two inventories for Ansible, deleting by commenting out, and index shifting.
+kind: chapter
+day: 2
+sidebar:
+  order: 8
+  label: 08 · count and several VMs
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- **`count`** is a meta-argument — Terraform makes as many resources from one block as `count` says. The addresses are `type.label[0]`, `type.label[1]`… The current index is **`count.index`** (from 0).
+- **`count = length(local.list)`** — the number follows the list. Add an item to the list and a resource is added; the code doesn't change.
+- Functions: **`length()`** (list length), **`element(list, index)`** (an item; past the end it wraps around), **`format("vm-%02d", count.index + 1)`** (`vm-01`, `vm-02`).
+- With several VMs **every** related resource (port, VM, disk, attachment, null_resource) has `count`, and references go through `[count.index]`. Terraform creates them **in parallel**.
+- **Index shifting**: delete the first item of the list and all the following ones shift — Terraform changes or replaces VMs you didn't want to delete. The fix is `for_each` (day 3).
+</KeyPoints>
+
+## Rules with count
+
+Apache needs ports 80, 443, and 8080 — from the internal network and from the range the load balancer (ELB) will health-check from. Without a loop that's **six** almost identical resources. With `count` two blocks are enough:
+
+```hcl title="00-tenant-base/sg-http.tf"
+locals {
+  default_to_apache = [80, 443, 8080]
+}
+
+resource "openstack_networking_secgroup_rule_v2" "default_to_apache" {
+  count             = length(local.default_to_apache)
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = element(local.default_to_apache, count.index)
+  port_range_max    = element(local.default_to_apache, count.index)
+  remote_ip_prefix  = "10.0.0.0/8"
+  security_group_id = openstack_networking_secgroup_v2.sg-student.id
+}
+
+resource "openstack_networking_secgroup_rule_v2" "healthcheck_http_apache" {
+  count             = length(local.default_to_apache)
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = element(local.default_to_apache, count.index)
+  port_range_max    = element(local.default_to_apache, count.index)
+  remote_ip_prefix  = "100.125.0.0/16"
+  security_group_id = openstack_networking_secgroup_v2.sg-student.id
+}
+```
+
+- `locals` can sit right in the file that uses it — Terraform merges all the `.tf` files anyway. A list is written in `locals` the same way as in a variable.
+- **`count = length(local.default_to_apache)`** → 3. Terraform "runs" the block three times with `count.index` = 0, 1, 2.
+- **`element(local.default_to_apache, count.index)`** → 80, 443, 8080.
+- `100.125.0.0/16` — where load balancer health checks come from in OTC (the ELB comes on day 3).
+
+```text
+  # openstack_networking_secgroup_rule_v2.default_to_apache[0] will be created
+      + port_range_min    = 80
+  # openstack_networking_secgroup_rule_v2.default_to_apache[1] will be created
+      + port_range_min    = 443
+  # openstack_networking_secgroup_rule_v2.default_to_apache[2] will be created
+      + port_range_min    = 8080
+  # openstack_networking_secgroup_rule_v2.healthcheck_http_apache[0] will be created
+…
+Plan: 6 to add, 0 to change, 0 to destroy.
+```
+
+Six resources from two blocks. Add a port to the list → two more rules, with no code change.
+
+Asked how a new rule reaches a VM in another directory: the VM has the **group** assigned (through the data source). Rules are added to the group, so they apply as soon as you `apply` in `00`. Nothing needs to happen in the VM's directory.
+
+### Functions
+
+Terraform has [many built-in functions ↗](https://developer.hashicorp.com/terraform/language/functions) — `length` and `element` are *collection functions*, `format` is a *string function*. Try them in `terraform console`:
+
+```text
+> length([80, 443, 8080])
+3
+> element([80, 443, 8080], 1)
+443
+> element([80, 443, 8080], 3)
+80
+> format("port-%02d", 0 + 1)
+"port-01"
+> timestamp()
+"2026-12-12T21:56:24Z"
+```
+
+- `element` **wraps around** past the end of the list (index 3 → 80). A negative index (`-1` = the last one) works only in newer Terraform — 1.5.7 reports an error.
+- With `count`, `local.default_to_apache[count.index]` works too. `element` is handy when you want the index to "wrap around".
+- **`%02d`** = an integer (`d`) at least **2** wide, padded with a leading **zero** (`0`): 1 → `01`, 12 → `12`.
+
+## Two VMs with count
+
+The goal: two identical VMs with Apache (later behind a load balancer). First `terraform destroy` in `04` (frees the IP), then a new directory `02-multiple-instances` with a copy of `*.tf`, `mount_VM.sh`, and the playbook, and a new UUID in `backend.tf`.
+
+```hcl title="02-multiple-instances/locals.tf"
+locals {
+  ip_address = [
+    "<IP_VM1>",
+    "<IP_VM2>",
+  ]
+
+  subnet_id  = "<SUBNET_ID>"
+  network_id = "<NETWORK_ID>"
+}
+```
+
+Each IP on its own line — easy to comment out later. `instance.tf` is renamed to `instances.tf` (the name doesn't matter):
+
+```hcl title="02-multiple-instances/instances.tf"
+# data sources as in 01 (sg-student, sg-academy-default, student-keypair)
+
+resource "openstack_blockstorage_volume_v3" "data0" {
+  count                = length(local.ip_address)
+  name                 = "data0"
+  size                 = 20
+  enable_online_resize = true
+  volume_type          = "SSD"
+  availability_zone    = openstack_compute_instance_v2.student-vm[count.index].availability_zone
+}
+
+resource "openstack_networking_port_v2" "primary_port" {
+  count      = length(local.ip_address)
+  name       = format("port-%02d", count.index + 1)
+  network_id = local.network_id
+  security_group_ids = [
+    data.openstack_networking_secgroup_v2.sg-student.id,
+    data.openstack_networking_secgroup_v2.sg-academy-default.id,
+  ]
+  admin_state_up = "true"
+  fixed_ip {
+    subnet_id  = local.subnet_id
+    ip_address = local.ip_address[count.index]
+  }
+}
+
+resource "openstack_compute_instance_v2" "student-vm" {
+  count             = length(local.ip_address)
+  name              = format("student-vm-%02d", count.index + 1)
+  image_name        = "Standard_Ubuntu_22.04_latest"
+  flavor_name       = "s3.medium.4"
+  availability_zone = "eu-de-03"
+  key_pair          = data.openstack_compute_keypair_v2.student-keypair.name
+  user_data         = file("mount_VM.sh")
+
+  network {
+    port = openstack_networking_port_v2.primary_port[count.index].id
+  }
+}
+
+resource "null_resource" "provision" {
+  count = length(local.ip_address)
+
+  triggers = {
+    build_number = timestamp()
+  }
+
+  provisioner "local-exec" {
+    command = "until ssh -i \"$HOME/.ssh/id_ed25519\" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no ubuntu@${local.ip_address[count.index]} true; do sleep 2; done && printf '[server]\n%s ansible_ssh_private_key_file=~/.ssh/id_ed25519 ansible_ssh_common_args=\"-o StrictHostKeyChecking=no\" ansible_ssh_user=ubuntu\n' '${local.ip_address[count.index]}' > inventory-test-${openstack_compute_instance_v2.student-vm[count.index].name} && ansible-playbook -i inventory-test-${openstack_compute_instance_v2.student-vm[count.index].name} install-httpd-ubuntu.yml"
+  }
+}
+
+resource "openstack_compute_volume_attach_v2" "data0" {
+  count       = length(local.ip_address)
+  instance_id = openstack_compute_instance_v2.student-vm[count.index].id
+  volume_id   = openstack_blockstorage_volume_v3.data0[count.index].id
+}
+```
+
+What changed compared to one VM:
+
+- **`count = length(local.ip_address)` in every resource.** Two VMs = two ports, two disks, two attachments, two null_resources.
+- **The IP by index**: `local.ip_address[count.index]` — the first IP in the first iteration, the second in the second.
+- **Names via `format`**: `port-01`, `port-02`, `student-vm-01`, `student-vm-02` (`count.index + 1` so the numbers start at 1).
+- **References with an index**: `openstack_networking_port_v2.primary_port[count.index].id` — VM *n* gets port *n*. The same for the disk and the attachment. A missing `[count.index]` is the most common mistake (Terraform reports that the resource has `count` and an index is required).
+- **Two inventories**: each null_resource writes `inventory-test-<VM name>` and runs the playbook with only that one. If both wrote one `inventory-test`, they'd overwrite each other. (One inventory with both hosts would work too, but it's more complicated in a one-line command.)
+
+In the course `instances.tf` was handed out ready-made, and everyone had to assemble the `local-exec` command themselves from the version in `04`.
+
+```bash
+terraform init
+terraform plan -out=tfplan      # Plan: 10 to add — 5 resources × 2 VMs
+terraform apply tfplan
+```
+
+Almost the same amount of code as for one VM, twice as many resources. With a third IP in the list there'd be 15 — **without changing the code**. Terraform creates them **in parallel**: `[0]` and `[1]` at the same time (up to 10 operations at once by default, `-parallelism=n`), and both playbooks run simultaneously.
+
+## Commenting out an IP and index shifting
+
+Maintenance on the second VM — just comment out its IP:
+
+```hcl
+  ip_address = [
+    "<IP_VM1>",
+    # "<IP_VM2>",
+  ]
+```
+
+```text
+  # openstack_blockstorage_volume_v3.data0[1] will be destroyed
+  # (because index [1] is out of range for count)
+…
+Plan: 1 to add, 0 to change, 6 to destroy.
+```
+
+The second VM's port, VM, disk, attachment, and null_resource (index `[1]`) are deleted. The sixth "destroy" and the single "add" are the first VM's null_resource, which is always replaced because of `timestamp()`. Terraform knows what depends on what: no IP, no port; no port, no VM; no VM, no disk attachment.
+
+:::danger[Index shifting with count]
+The lecturer commented out the **last** IP — that's why it went well. If you comment out the **first**, the list shifts: index `[0]` gets the second IP and index `[1]` disappears. Terraform then **changes the first VM** (a new port with a different IP, a new name) and **deletes the second** — although you wanted to delete only the first:
+
+```text
+  # terraform_data.vm[0] will be updated in-place
+      ~ ip   = "10.0.0.11" -> "10.0.0.12"
+  # terraform_data.vm[1] will be destroyed
+  # (because index [1] is out of range for count)
+```
+
+(Tested locally with `terraform_data`. With VMs it means replacing both machines.) Traces of this are in the course files too: after the first IP was commented out, the `-vm-01` and `-vm-02` inventories had the same address. The fix is **`for_each`**, which keys resources by value, not by position. Asked by a participant, the lecturer deferred it to the next day.
+:::
+
+Commenting out is handier than deleting — the line may be useful again in six months. You can comment out a whole resource (e.g. a disk and its attachment) the same way and Terraform deletes it. With every such change **read the plan**: the VM you see under *destroy* may be a production one.
+
+At the end of the day: `terraform destroy` in `02` so the resources don't run overnight. Participants kept their bastion accounts for six months to keep experimenting.
+
+## Test yourself
+
+<Question q="What is `count.index` and what does it start at?">
+The index of the current copy of a resource with `count` — 0, 1, 2… It's used to pick a value from a list (`local.ip_address[count.index]`) and to refer to the matching copies of other resources.
+</Question>
+
+<Question q='What do `element([80, 443, 8080], 3)` and `format("vm-%02d", 2)` return?'>
+`80` — `element` wraps around past the end (3 mod 3 = 0). `"vm-02"` — `%02d` pads the number with a zero to two places.
+</Question>
+
+<Question q="Why does every resource have `count` with several VMs, the disk and attachment too?">
+Each VM needs its own port, disk, disk attachment, and provisioning. Without `count` there'd be one disk that could attach to only one VM. References through `[count.index]` pair the n-th VM with the n-th port, disk…
+</Question>
+
+<Question q="Why are there two `inventory-test-…` files with two VMs?">
+Both null_resources run in parallel. If they wrote to one file, they'd overwrite it and the playbook could go to the wrong IP. A name per VM (`inventory-test-student-vm-01`) keeps them apart.
+</Question>
+
+<Question q="You delete `IP1` from the list `[IP1, IP2, IP3]`. What does Terraform do with `count`?">
+The indexes shift: `[0]` gets IP2, `[1]` IP3, and `[2]` disappears. Terraform changes (for VMs: replaces) the first two and deletes the third — although you wanted to delete only the first. That's why lists you delete from should use `for_each`.
+</Question>
+
+<Question q="You added a rule for port 80 in `00-tenant-base`. Does anything need doing in the VM's directory?">
+No. The VM has the security group assigned and the rules belong to the group — they apply as soon as you `apply` in `00`.
+</Question>
+
+## Exercises
+
+### 8.1 · Three files with count
+
+Locally: from the list `["dev", "test", "prod"]` use `count` to create three files `env-01.txt` … `env-03.txt`, each containing the environment name.
+
+<p class="practises">Practises: `count`, `length`, `count.index`, `format`.</p>
+
+<Solution>
+
+```hcl
+locals {
+  prostredia = ["dev", "test", "prod"]
+}
+
+resource "local_file" "env" {
+  count    = length(local.prostredia)
+  filename = format("${path.module}/env-%02d.txt", count.index + 1)
+  content  = "${local.prostredia[count.index]}\n"
+}
+```
+
+```bash
+terraform apply
+terraform state list
+# local_file.env[0]
+# local_file.env[1]
+# local_file.env[2]
+cat env-02.txt     # test
+```
+
+</Solution>
+
+### 8.2 · Try index shifting
+
+In exercise 8.1 delete `"dev"` from the list and look at the plan. Which files change, and what will be in `env-01.txt`?
+
+<p class="practises">Practises: index shifting with `count`, reading a plan.</p>
+
+<Solution>
+
+```text
+  # local_file.env[0] must be replaced     (content "dev" → "test")
+  # local_file.env[1] must be replaced     (content "test" → "prod")
+  # local_file.env[2] will be destroyed
+  # (because index [2] is out of range for count)
+Plan: 2 to add, 0 to change, 3 to destroy.
+```
+
+You wanted to delete one environment, but all three files change. `env-01.txt` will contain `test`, `env-03.txt` disappears. With VMs that would mean replacing two running VMs — hence `for_each`.
+
+</Solution>
+
+### 8.3 · A third VM
+
+Add a third VM in `02-multiple-instances`. What do you have to change, and how many resources does the plan add?
+
+<p class="practises">Practises: `count` with a list of IPs.</p>
+
+<Solution>
+
+Only `locals.tf`:
+
+```hcl
+  ip_address = [
+    "<IP_VM1>",
+    "<IP_VM2>",
+    "<IP_VM3>",
+  ]
+```
+
+The plan adds **5** resources with index `[2]` (port, VM, disk, attachment, null_resource) — plus it replaces the first two VMs' null_resources because of `timestamp()`. `instances.tf` doesn't change. Adding to the **end** of the list is safe with `count`; only deleting from the middle or the start is a problem.
+
+</Solution>

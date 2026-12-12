@@ -1,0 +1,391 @@
+---
+title: Remote state, premenné a outputy
+description: Obsah terraform.tfstate, vzdialený state v S3 (OBS) s unikátnym kľúčom z uuidgen, prístupové kľúče AWS_*, migrácia state cez terraform init, kopírovanie priečinkov, terraform show -json, input premenné, locals a output hodnoty.
+kind: chapter
+day: 2
+sidebar:
+  order: 6
+  label: 06 · Remote state a premenné
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **`terraform.tfstate`** je JSON s mapovaním kódu na skutočné resourcy (ID, atribúty, `serial`, `lineage`). Zapisuje sa po každom `apply`. Bez neho Terraform nevie, čo už existuje.
+- **Remote state**: blok `terraform { backend "s3" { … } }` v `backend.tf`. `key` musí byť **unikátny** pre každý pracovný priečinok — na kurze `<prefix>-$(uuidgen)/terraform.tfstate`.
+- Prístup k S3 cez **`AWS_ACCESS_KEY_ID`** a **`AWS_SECRET_ACCESS_KEY`**. Po pridaní backendu **`terraform init`** ponúkne skopírovať lokálny state (`yes`).
+- Pri kopírovaní priečinka **vždy nový `key`** v backende a zmaž skopírované `.terraform/` a `terraform.tfstate*`. Inak prepíšeš cudzí state.
+- **`variable`** = vstup zvonka (`var.meno`), **`locals`** = interné konštanty (`local.meno`), **`output`** = hodnoty po apply (`terraform output`).
+</KeyPoints>
+
+## Čo je v state
+
+Po prvom `apply` je v priečinku `terraform.tfstate` — JSON:
+
+```json
+{
+  "version": 4,
+  "terraform_version": "1.5.7",
+  "serial": 12,
+  "lineage": "ccda73f0-f112-21d2-bac0-e386b88852a6",
+  "outputs": {},
+  "resources": [
+    {
+      "mode": "data",
+      "type": "openstack_networking_secgroup_v2",
+      "name": "sg-student",
+      …
+```
+
+- `version` — formát súboru, `terraform_version` — verzia, ktorá ho naposledy zapísala,
+- `serial` — zvyšuje sa pri každej zmene, `lineage` — ID „rodu“ tohto state,
+- `resources` — všetky resourcy **aj data sources** s argumentmi a atribútmi (ID, IP, …).
+
+Terraform ho zapisuje **po každom `apply`** a vedľa necháva `terraform.tfstate.backup`. Na state sa nesiaha — nastavíš backend a ďalej sa oň staráš len cez Terraform. Ak ho stratíš, ostanú ti manifesty, ale nevieš, čo z nich je nasadené. Musel by si to prácne hľadať v konzole (ktorá VM, aké disky, aké security groupy…).
+
+Čitateľne ho vypíše:
+
+```bash
+terraform show                       # človeku
+terraform show -json | jq .          # stroju
+terraform show -json | jq -r '.values.root_module.resources[].address'
+```
+
+Z JSON vidno aj štruktúru atribútov — napr. `network` inštancie je **zoznam**, preto IP je `network[0].fixed_ip_v4`.
+
+## Remote state v S3
+
+Lokálny state nestačí: v tíme by mal každý svoj a v GitLabe by si každý job vytvoril nový, prázdny. State preto ide na **remote backend**. Na kurze je to **OBS** (Object Storage v OTC), kompatibilné s **S3** od AWS.
+
+```hcl title="01-single-instance/backend.tf"
+terraform {
+  backend "s3" {
+    bucket                      = "<BUCKET>"
+    key                         = "student-6489b2f1-3c0e-4a7d-9b8e-2f1d5c7a9e03/terraform.tfstate"
+    region                      = "eu-de"
+    endpoint                    = "obs.eu-de.otc.t-systems.com"
+    encrypt                     = false
+    skip_credentials_validation = true
+    skip_region_validation      = true
+    skip_metadata_api_check     = true
+  }
+}
+```
+
+| Argument | Význam |
+| --- | --- |
+| `bucket` | bucket, kam sa state uloží |
+| `key` | cesta v buckete — **prefix-UUID/terraform.tfstate**. Meno súboru je vždy `terraform.tfstate`, priečinok musí byť unikátny |
+| `region`, `endpoint` | región a adresa S3 služby (OBS, nie AWS) |
+| `encrypt` | šifrovanie na strane servera — na kurze vypnuté |
+| `skip_*` | vypne kontroly, ktoré dávajú zmysel len v AWS (overenie kľúčov cez AWS STS, názov regiónu, metadata API) |
+
+### Unikátny kľúč cez uuidgen
+
+```bash
+uuidgen
+# 6489b2f1-3c0e-4a7d-9b8e-2f1d5c7a9e03
+```
+
+`uuidgen` vytvorí **UUID** — reťazec, ktorý sa nezopakuje na tomto ani na inom stroji, teraz ani v budúcnosti. Pred UUID si daj prefix (na kurze svoje používateľské meno), aby lektor vedel, čí je ktorý state.
+
+Prečo nie čitateľné meno ako `01-single-instance`? Pri refaktoringu môže niekto o rok použiť rovnaké meno — a nový projekt **prepíše state** starého. Bez správneho state Terraform hlási nekonzistenciu a nedá sa s tým nič robiť. V lektorovom tíme má každý backend vlastné UUID. (Ak `uuidgen` nemáš: `sudo apt install uuid-runtime`.)
+
+### Prístupové kľúče
+
+```bash
+terraform init
+# Error: … no valid credential sources for S3 Backend found.
+```
+
+S3 potrebuje **access key** a **secret key**. Backend `s3` ich číta z premenných prostredia, rovnako ako AWS:
+
+```bash title="~/.bashrc (na koniec)"
+# S3 credentials
+export AWS_ACCESS_KEY_ID=<ACCESS_KEY>
+export AWS_SECRET_ACCESS_KEY=<SECRET_KEY>
+```
+
+```bash
+source ~/.bashrc          # alebo: . ~/.bashrc — netreba odhlásiť sa
+env | grep AWS            # musia tam byť obe
+```
+
+### Migrácia state
+
+```bash
+terraform init
+```
+
+```text
+Initializing the backend...
+Do you want to copy existing state to the new backend?
+  Pre-existing state was found while migrating the previous "local" backend to the
+  newly configured "s3" backend. No existing state was found in the newly
+  configured "s3" backend. Do you want to copy this state to the new "s3"
+  backend? Enter "yes" to copy and "no" to start with an empty state.
+
+  Enter a value: yes
+
+Successfully configured the backend "s3"! Terraform will automatically
+use this backend unless the backend configuration changes.
+…
+Terraform has been successfully initialized!
+```
+
+- Zmenu backendu robí **iba `init`** — `plan` bez neho skončí *Backend initialization required*.
+- `yes` = skopíruj existujúci state. `no` by začal s prázdnym a Terraform by si myslel, že nič neexistuje.
+- Lokálny `terraform.tfstate` má potom **0 bajtov** (vedľa ostane `.backup`). Odteraz sa používa iba vzdialený.
+- `terraform plan` → *No changes* — presunul sa len state, nie infraštruktúra. `apply` netreba.
+- V buckete je `student-…/terraform.tfstate` (~10 kB). Bucket znesie tisíce takých súborov. Zálohy bucketu (napr. denne o 6:00) sú na tebe.
+
+:::note[Novšie verzie Terraformu]
+Kurz bežal na **Terraform 1.5.7**. Od 1.6 je `endpoint` zastaraný (varovanie *The parameter "endpoint" is deprecated*) a backend sa navyše pokúša zistiť AWS účet. Pre S3-kompatibilné úložisko:
+
+```hcl
+    endpoints                  = { s3 = "https://obs.eu-de.otc.t-systems.com" }
+    skip_requesting_account_id = true
+```
+:::
+
+### Kopírovanie priečinka
+
+Nový priečinok (napr. `03-…`) vzniká kopírovaním starého. Pri tom:
+
+1. **Vygeneruj nové UUID** a zmeň `key` v `backend.tf`. Keby ostal rovnaký, nový projekt by pri `apply` prepísal state starého. Ten má možno 50 kB a desiatky resourcov.
+2. Neskopíruj (alebo zmaž) `terraform.tfstate*` a hlavne **`.terraform/`**. Ten si pamätá starý backend a `init` potom hlási:
+
+```text
+Error: Backend configuration changed
+
+A change in the backend configuration has been detected, which may require
+migrating existing state.
+
+If you wish to attempt automatic migration of the state, run "terraform init
+-migrate-state".
+If you wish to store the current configuration with no changes to the state,
+run "terraform init -reconfigure".
+```
+
+V novom priečinku nechceš migrovať nič — `rm -rf .terraform` a znova `terraform init`.
+
+Lektorova prax: nový server = skopíruj existujúci priečinok, zmeň IP, flavor, obraz… a **nezabudni na nový backend**. Pri náhlivom kopírovaní sa to stáva najľahšie.
+
+## Premenné
+
+### Input variables
+
+Hodnoty, ktoré do konfigurácie prichádzajú **zvonka**:
+
+```hcl title="variables.tf"
+variable "image_name" {
+  type    = string
+  default = "Standard_Ubuntu_22.04_latest"
+}
+
+variable "users" {
+  type    = list(string)
+  default = ["root", "user1", "user2"]
+}
+
+variable "plans" {
+  type = map(string)
+  default = {
+    small  = "1xCPU-1GB"
+    medium = "1xCPU-2GB"
+  }
+}
+
+variable "enabled" {
+  type    = bool
+  default = false
+}
+```
+
+| Typ | Použitie |
+| --- | --- |
+| `string` | `var.image_name` |
+| `list` — indexovaný od 0 | `var.users[0]` → `"root"` |
+| `map` — kľúč → hodnota | `var.plans["small"]` → `"1xCPU-1GB"` |
+| `bool` | `var.enabled` |
+
+`type` aj `default` sú voliteľné. Bez `default` sa Terraform na hodnotu spýta. Hodnotu prepíšeš pri spustení (`terraform apply -var="enabled=true"`) alebo v súbore `terraform.tfvars`, ktorý sa načíta automaticky. Lektorov tím ich v produkcii kombinuje s `locals`, na kurze sa nepoužívajú.
+
+### locals
+
+**Lokálne hodnoty** sú interné konštanty projektu — nedajú sa nastaviť zvonka, ale môžu sa počítať z iných hodnôt, funkcií aj resourcov. Na kurze sa namiesto `variables.tf` používa `locals.tf`. Refaktoring `01-single-instance` — hodnoty natvrdo v `instance.tf` sa presunú sem:
+
+```hcl title="01-single-instance/locals.tf"
+locals {
+  ip_address = "<IP_VM1>"
+  subnet_id  = "<SUBNET_ID>"
+  network_id = "<NETWORK_ID>"
+}
+```
+
+```hcl title="instance.tf"
+  network_id = local.network_id
+  …
+    subnet_id  = local.subnet_id
+    ip_address = local.ip_address
+```
+
+- Blok je `locals` (množné číslo), odkaz `local.` (**jednotné**).
+- Bez úvodzoviek — `"local.ip_address"` by bol obyčajný text.
+- `plan` po refaktoringu: *No changes* — kód sa zmenil, infraštruktúra nie.
+
+| | `variable` | `locals` |
+| --- | --- | --- |
+| odkiaľ hodnota | zvonka (`-var`, `.tfvars`, prostredie, default) | z kódu |
+| odkaz | `var.meno` | `local.meno` |
+| dá sa vypočítať z resourcov | nie | áno |
+
+### Output
+
+**Output** hodnoty vypíšu informácie po `apply` — napr. IP pridelenú cloudom (DHCP), ktorú potom potrebuje Ansible:
+
+```hcl title="na koniec instance.tf (alebo outputs.tf)"
+output "mac_address" {
+  value = openstack_compute_instance_v2.student-vm.network[0].mac
+}
+
+output "ip_address" {
+  value = openstack_compute_instance_v2.student-vm.network[0].fixed_ip_v4
+}
+```
+
+V pláne pribudne sekcia:
+
+```text
+Changes to Outputs:
+  + ip_address  = "<IP_VM1>"
+  + mac_address = "fa:16:3e:…"
+```
+
+Pri novej VM by boli `(known after apply)`. Po `apply` ich vypíše `apply` aj samostatný príkaz:
+
+```bash
+terraform output
+terraform output ip_address
+terraform output -json
+```
+
+Ktoré atribúty a s akým indexom (`network[0]`) — pozri `terraform show -json` alebo *Attribute Reference*. Pri zložitejších cestách pomôže aj AI.
+
+## Otestuj sa
+
+<Question q="Čo obsahuje `terraform.tfstate` a kedy sa mení?">
+JSON s mapovaním resourcov z kódu na skutočné objekty — ID a všetky atribúty, aj data sources, plus `serial` a `lineage`. Mení sa po každom `apply` (a pri `refresh`/migrácii).
+</Question>
+
+<Question q="Prečo je `key` v backende `prefix-UUID/terraform.tfstate` a nie napr. `01-single-instance/terraform.tfstate`?">
+`key` musí byť unikátny navždy. Čitateľné meno môže pri refaktoringu niekto použiť znova a nový projekt prepíše state starého. UUID z `uuidgen` sa nezopakuje.
+</Question>
+
+<Question q="Čo spraví `terraform init` po pridaní `backend.tf` do priečinka, ktorý už má lokálny state?">
+Ponúkne skopírovať existujúci state do nového backendu. Po `yes` je state vo vzdialenom úložisku a lokálny súbor má 0 bajtov. `plan` potom hlási *No changes*.
+</Question>
+
+<Question q="Skopíroval si priečinok aj s `.terraform/` a zmenil `key`. Čo hlási `init` a čo s tým?">
+*Backend configuration changed* a ponúka `-migrate-state` alebo `-reconfigure`. V novom projekte nechceš migrovať — zmaž `.terraform/` (a skopírovaný `terraform.tfstate*`) a spusti `terraform init` znova.
+</Question>
+
+<Question q="Ako odkážeš na hodnotu `ip_address` z bloku `locals` a ako na premennú `ip_address` z `variable`?">
+`local.ip_address` (jednotné číslo) a `var.ip_address`. Oba bez úvodzoviek.
+</Question>
+
+<Question q="Na čo sú output hodnoty a ako ich vypíšeš?">
+Na zverejnenie hodnôt známych až po apply (IP, MAC, ID) — pre človeka aj ďalšie nástroje (Ansible, iný Terraform projekt). Vypíše ich `apply` a `terraform output` (aj `-json`).
+</Question>
+
+## Cvičenia
+
+### 6.1 · Migrácia state lokálne
+
+S priečinkom z cvičenia 2.1 (už aplikovaný, lokálny state) pridaj backend `local`, ktorý ukladá state do `../states/pozdrav.tfstate`. Urob migráciu a over, kde state je.
+
+<p class="practises">Precvičíš: blok `backend`, `terraform init` s migráciou.</p>
+
+<Solution>
+
+```hcl title="backend.tf"
+terraform {
+  backend "local" {
+    path = "../states/pozdrav.tfstate"
+  }
+}
+```
+
+```bash
+mkdir -p ../states
+terraform plan        # Error: Backend initialization required
+terraform init        # Do you want to copy existing state to the new backend? → yes
+ls -la terraform.tfstate ../states/
+# terraform.tfstate          0 B
+# ../states/pozdrav.tfstate  ~2 kB
+terraform state list  # local_file.pozdrav — state číta z novej cesty
+```
+
+Princíp je rovnaký ako pri S3 — mení sa len typ backendu.
+
+</Solution>
+
+### 6.2 · Premenná, local a output
+
+V tom istom priečinku: obsah súboru ber z premennej `pozdrav` (default `"Ahoj"`), meno súboru z `local.subor`. Pridaj output s cestou k súboru. Spusti `apply -var="pozdrav=Servus"` a vypíš output.
+
+<p class="practises">Precvičíš: `variable`, `locals`, `output`, `-var`, `terraform output`.</p>
+
+<Solution>
+
+```hcl
+variable "pozdrav" {
+  type    = string
+  default = "Ahoj"
+}
+
+locals {
+  subor = "${path.module}/pozdrav.txt"
+}
+
+resource "local_file" "pozdrav" {
+  filename = local.subor
+  content  = "${var.pozdrav}, Terraform!\n"
+}
+
+output "cesta" {
+  value = local_file.pozdrav.filename
+}
+```
+
+```bash
+terraform apply -var="pozdrav=Servus"
+cat pozdrav.txt          # Servus, Terraform!
+terraform output cesta   # "./pozdrav.txt"
+```
+
+</Solution>
+
+### 6.3 · Nový projekt z kópie
+
+Kopíruješ `01-single-instance` do `05-test`. Napíš presný postup, aby nový projekt nepoškodil state toho starého.
+
+<p class="practises">Precvičíš: kopírovanie priečinka, unikátny `key`.</p>
+
+<Solution>
+
+```bash
+mkdir ~/05-test && cd ~/05-test
+cp ../01-single-instance/*.tf ../01-single-instance/mount_VM.sh .
+uuidgen                                  # nové UUID
+vim backend.tf                           # key = "student-<NOVÉ-UUID>/terraform.tfstate"
+vim locals.tf instance.tf                # iná IP, mená resourcov…
+terraform init                           # nová, prázdna inicializácia
+terraform plan                           # musí ukázať len pridanie, nič „to destroy“
+```
+
+Kopíruj len `*.tf` (a skripty), nie `.terraform/` a `terraform.tfstate*`. Keby `plan` po zmene `key` ukázal *destroy* alebo *No changes*, `key` ukazuje na existujúci state — zastav sa.
+
+</Solution>
