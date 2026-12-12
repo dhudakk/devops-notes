@@ -1,0 +1,251 @@
+---
+title: GitLab — repozitár a Docker obraz
+description: Nastavenie repozitára (chránená vetva main, fast-forward merge), vlastný Docker obraz s Terraformom 1.5.7, Ansiblom a Dockerom, build cez Kaniko v GitLab CI s pravidlami pre vetvu a zmeny, Container Registry, pracovné prostredie VS Code a Git Bash.
+kind: chapter
+day: 3
+sidebar:
+  order: 11
+  label: 11 · GitLab a Docker obraz
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+import Pipeline from '../../../components/Pipeline.astro';
+
+<KeyPoints>
+- V druhej polovici kurzu beží Terraform v **GitLab CI**. Každý účastník má vlastný projekt. Bastion slúži už len na kopírovanie súborov z `/tmp/training`.
+- Repozitár: **`main` chránená** (*Allowed to push and merge: No one*) — zmeny idú len cez **merge request**. Merge method **fast-forward** (bez merge commitov).
+- Jobom treba obraz s **Terraformom aj Ansiblom** — vlastný `Dockerfile` (Alpine, Terraform 1.5.7 zo zipu, Ansible, Docker, `~/.ssh`).
+- Obraz sa stavia v CI cez **Kaniko** (runnery v Kubernetes nemajú Docker démona) a ide do **Container Registry** projektu ako `…/terraform:1.5.7-alpine`.
+- Pipeline obrazu beží len na vetve `docker_image_alpine` a len pri zmene `Dockerfile` alebo `.gitlab-ci.yml` (`rules` s `changes`).
+</KeyPoints>
+
+## Cieľ druhej polovice
+
+Všetko, čo sa robilo na bastione (VM, viac VM, load balancer), sa presunie do **GitLabu**. Manifesty sú v Gite a `plan`/`apply` spúšťa pipeline — *team workflow* z [1. kapitoly](/devops-notes/terraform/co-je-terraform/#tím). Predpoklad: GitLab, pipeline a Docker poznáš (kurz [GitLab CI/CD](/devops-notes/gitlab-cicd/)).
+
+<Pipeline steps={['git push', 'merge request', 'plan', 'merge', 'plan', 'apply (manual)']} caption="Tok zmien v kapitolách 11–13: zmena na vetve, merge request spustí plán, po merge do main znova plán a ručný apply." />
+
+## Nastavenie repozitára
+
+**Settings → Repository → Protected branches** pri `main`:
+
+- *Allowed to push and merge*: **No one** — nikto nepushne priamo do `main`. Zmeny idú len cez merge request.
+
+`main` je **produkčná** vetva — čo je v nej, je nasadené. Lektor: aby neprišiel junior, neprepísal manifesty a niečo nezmazal priamo v produkcii.
+
+**Settings → Merge requests → Merge method**: **Fast-forward merge** (a *Save* — tlačidlo je nižšie na stránke, ľahko sa prehliadne). Žiadne merge commity, história je lineárna. Merge commity „robia neskôr problémy“ — lokálnu vetvu by si musel stále synchronizovať.
+
+## Docker obraz pre pipeline
+
+Job potrebuje `terraform`, a keďže `local-exec` spúšťa playbook, aj **`ansible`** a `ssh`. Hotový obraz Terraformu Ansible nemá, preto vlastný `Dockerfile`:
+
+```dockerfile title="Dockerfile (vetva docker_image_alpine)"
+FROM alpine:3.24
+#
+ENV TERM xterm-256color
+ENV TERRAFORM_VERSION=1.5.7
+
+RUN apk add --no-cache \
+    openssh-client \
+    ca-certificates \
+    bash \
+    wget \
+    curl \
+    ansible \
+    unzip \
+    git
+
+RUN wget https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip -O - | funzip > /usr/local/bin/terraform \
+    && chmod +x /usr/local/bin/terraform
+
+RUN mkdir -p /tmp/download \
+    && curl -L https://download.docker.com/linux/static/stable/x86_64/docker-29.10.0.tgz | tar -xz -C /tmp/download \
+    && mv /tmp/download/docker/docker /usr/local/bin/ \
+    && rm -rf /tmp/download \
+    && rm -rf /var/cache/apk/* \
+    && chmod +x /usr/local/bin/docker
+
+RUN mkdir -p /root/.ssh && chmod 700 /root/.ssh/
+```
+
+- **`alpine:3.24`** — malý základ. (Na kurze cez firemné zrkadlo Docker Hubu, lebo do Docker Hubu sa priamo nesmie.)
+- **`TERM xterm-256color`** — farebný výstup (Ansible píše zeleno/žlto/červeno).
+- **Terraform zo zipu** z `releases.hashicorp.com` — Terraform je jedna binárka. `funzip` ju rozbalí rovno z rúry do `/usr/local/bin`. (Tak sa dá Terraform nainštalovať aj tam, kde nie je internet z repozitárov — zip sa stiahne inde a prenesie.)
+- **Docker CLI** zo statického balíka.
+- **`/root/.ssh`** s právami 700 — tam pipeline uloží súkromný kľúč pre Ansible.
+
+Hotové obrazy z firemného *trusted* registra by sa dali použiť, ale nemali by Ansible ani Docker.
+
+### Build cez Kaniko
+
+```yaml title=".gitlab-ci.yml (vetva docker_image_alpine)"
+---
+# Builds the terraform CI image with Kaniko (Kubernetes runners have no docker
+# daemon).
+
+stages:
+  - build
+
+variables:
+  KANIKO_IMAGE: gcr.io/kaniko-project/executor:v1.22.0-debug
+
+  # Keep in step with ENV TERRAFORM_VERSION in the Dockerfile.
+  TERRAFORM_VERSION: "1.5.7"
+
+  # <registry>/<project path>/terraform
+  IMAGE: $CI_REGISTRY_IMAGE/terraform
+
+default:
+  interruptible: true
+
+build-image:
+  stage: build
+  image:
+    name: $KANIKO_IMAGE
+    entrypoint: [""]
+  # `web` allows a manual rebuild to pick up base-image security updates
+  # without an artificial commit.
+  rules:
+    - if: $CI_COMMIT_BRANCH == "docker_image_alpine" && $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_COMMIT_BRANCH == "docker_image_alpine"
+      changes:
+        - Dockerfile
+        - .gitlab-ci.yml
+  script:
+    - mkdir -p /kaniko/.docker
+    - |
+      AUTH=$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')
+      cat > /kaniko/.docker/config.json <<EOF
+      {"auths":{"$CI_REGISTRY":{"auth":"$AUTH"}}}
+      EOF
+    - |
+      /kaniko/executor \
+        --context "$CI_PROJECT_DIR" \
+        --dockerfile "$CI_PROJECT_DIR/Dockerfile" \
+        --label org.opencontainers.image.revision=$CI_COMMIT_SHA \
+        --label org.opencontainers.image.source=$CI_PROJECT_URL \
+        --destination $IMAGE:$TERRAFORM_VERSION-alpine \
+        --destination $IMAGE:$TERRAFORM_VERSION-alpine-$CI_COMMIT_SHORT_SHA \
+        --destination $IMAGE:latest \
+        --cache=true \
+        --cache-repo $IMAGE/cache
+```
+
+Lektor tento súbor prevzal z firemných šablón a podrobne ho nerozoberal. V skratke:
+
+- **Kaniko** stavia obraz bez Docker démona — runnery bežia v Kubernetes, kde Docker nie je. Obraz `…-debug` má shell, ktorý `script` potrebuje. `entrypoint: [""]` vypne entrypoint obrazu, aby GitLab mohol spustiť skript.
+- **`rules`**: job beží **len na vetve `docker_image_alpine`** — buď pri zmene `Dockerfile`/`.gitlab-ci.yml`, alebo pri ručnom spustení z webu (*Run pipeline*, napr. kvôli bezpečnostným aktualizáciám základu bez umelého commitu).
+- **Prihlásenie do registra**: z `CI_REGISTRY_USER`/`CI_REGISTRY_PASSWORD` (predvolené premenné GitLabu) sa vyrobí `config.json` pre Kaniko.
+- **Tri tagy**: `1.5.7-alpine` (ten používa pipeline), `1.5.7-alpine-<commit>` (nemenný) a `latest`. `--cache` ukladá vrstvy do `…/terraform/cache`.
+- **`interruptible: true`** — novší push môže zrušiť starú bežiacu pipeline.
+
+:::note[Kaniko dnes]
+Google projekt Kaniko v roku 2025 archivoval. Ďalej žije vo forkoch, alternatívou je napr. Buildah. Na kurze bol Kaniko súčasťou firemnej šablóny.
+:::
+
+### Postup
+
+Obraz je mimo manifestov — patrí na **samostatnú vetvu** (v praxi do samostatného repozitára s obrazmi). Na kurze sa nemerguje do `main`.
+
+```bash
+git clone <URL projektu>
+cd <projekt>
+git checkout -b docker_image_alpine
+# Dockerfile a .gitlab-ci.yml z /tmp/training
+git add Dockerfile .gitlab-ci.yml
+git commit -m "chore: new docker image"
+git push -u origin docker_image_alpine
+```
+
+Po pushi beží pipeline `build-image`. Výsledok je v **Deploy → Container Registry → terraform** — tri tagy, každý ~160 MB. Odtiaľ sa kopíruje cesta obrazu (ikona kopírovania pri tagu) do pipeline Terraformu.
+
+GitLab po pushi ponúkne *Create merge request* — **nerobiť**, obraz do `main` nepatrí.
+
+### Problémy z kurzu
+
+| Príznak | Príčina | Riešenie |
+| --- | --- | --- |
+| *Runner system failure*, *Starting pod watcher…* | problém GitLab runnerov (veľa jobov naraz) | **Retry** jobu, niekedy treba počkať pár minút |
+| pipeline sa vôbec nespustila | vetva sa volala inak (`docker-alpine`) ako v `rules` (`docker_image_alpine`) | premenovať vetvu (`git branch -m`) alebo upraviť `rules`. Pipeline sa potom spustí len pri zmene sledovaných súborov |
+| pipeline nie je, súbory sú len lokálne | `.gitlab-ci.yml` vznikol inde (len v GUI) a nebol v pushi | súbor v koreni repozitára, `git status`, push |
+| `git clone` používa nesprávny kľúč | Git volá `ssh`, ktorý skúša `id_rsa` | `GIT_SSH_COMMAND="ssh -i ~/.ssh/<kľúč>" git clone …` alebo `Host` v `~/.ssh/config` |
+
+## Pracovné prostredie
+
+Lektor pracuje vo **VS Code** (súbory) a **Git Bash** (príkazy git). Odporúča to, lebo na kurze sa veľa kopíruje, maže a komentuje a s myšou a klávesnicou je to rýchlejšie ako vo vim. Užitočné:
+
+- rozšírenie **HashiCorp Terraform** — farebná syntax, doplňovanie, formátovanie, komentovanie bloku (Ctrl+/),
+- **Ctrl+H** — nahradiť v súbore. Ikona *Find in selection* obmedzí nahradenie na označený úsek,
+- **File → Auto Save** — aby sa nestalo, že pushneš neuložený súbor,
+- terminál priamo vo VS Code (Git Bash ako profil).
+
+Editor je však na tebe — vim, Notepad, čokoľvek, v čom si rýchly.
+
+## Otestuj sa
+
+<Question q="Prečo je `main` chránená tak, že doň nikto nemôže pushnúť?">
+`main` je produkčná vetva — čo je v nej, je nasadené. Každá zmena musí prejsť merge requestom s plánom a review, aby nikto omylom neprepísal manifesty a nezmazal produkciu.
+</Question>
+
+<Question q="Prečo vlastný Docker obraz a nie hotový obraz Terraformu?">
+Jobom treba okrem Terraformu aj Ansible a SSH (provisioner `local-exec` spúšťa playbook), prípadne Docker CLI. Oficiálny obraz Terraformu ich nemá.
+</Question>
+
+<Question q="Prečo sa obraz stavia cez Kaniko, nie `docker build`?">
+Runnery bežia v Kubernetes bez Docker démona. Kaniko vie postaviť a pushnúť obraz bez démona, v bežnom kontajneri.
+</Question>
+
+<Question q="Kedy sa spustí job `build-image`?">
+Len na vetve `docker_image_alpine` — pri zmene `Dockerfile` alebo `.gitlab-ci.yml`, alebo pri ručnom spustení pipeline z webu.
+</Question>
+
+<Question q="Kde nájdeš postavený obraz a ktorý tag použije pipeline Terraformu?">
+V projekte **Deploy → Container Registry → terraform**. Pipeline používa `…/terraform:1.5.7-alpine`.
+</Question>
+
+## Cvičenia
+
+### 11.1 · Obraz lokálne
+
+Ak máš Docker, postav obraz z `Dockerfile` lokálne a over verzie nástrojov.
+
+<p class="practises">Precvičíš: `Dockerfile`, `docker build`.</p>
+
+<Solution>
+
+```bash
+docker build -t terraform:1.5.7-alpine .
+docker run --rm terraform:1.5.7-alpine terraform version
+# Terraform v1.5.7
+docker run --rm terraform:1.5.7-alpine ansible --version
+```
+
+Na Macu s Apple Silicon pridaj `--platform linux/amd64` — `Dockerfile` sťahuje `linux_amd64` binárky.
+
+</Solution>
+
+### 11.2 · Pravidlá pre build
+
+Uprav `rules` tak, aby sa obraz staval aj pri zmene súboru `requirements.yml` a nikdy na `main`.
+
+<p class="practises">Precvičíš: `rules`, `changes`, `$CI_COMMIT_BRANCH`.</p>
+
+<Solution>
+
+```yaml
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: never
+    - if: $CI_COMMIT_BRANCH == "docker_image_alpine" && $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_COMMIT_BRANCH == "docker_image_alpine"
+      changes:
+        - Dockerfile
+        - .gitlab-ci.yml
+        - requirements.yml
+```
+
+Pravidlá sa vyhodnocujú zhora — prvé, ktoré sedí, rozhodne. `when: never` job vylúči.
+
+</Solution>

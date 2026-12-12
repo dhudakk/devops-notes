@@ -1,0 +1,319 @@
+---
+title: Load balancer
+description: The opentelekomcloud provider next to openstack, Terraform and provider versions, a map of nodes with weights in locals, a data source for the VPC, the load balancer, listener, pool, monitor, and members via for_each, a test on port 8080, IPs already in use, weight 0 for maintenance, and deleting by renaming the file.
+kind: chapter
+day: 3
+sidebar:
+  order: 10
+  label: 10 · Load balancer
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- The **`opentelekomcloud`** provider is tailored to OTC (T Cloud); `openstack` is generic. The login is the same (the same project). Only `opentelekomcloud` has the v3 load balancer. The two can be combined.
+- A load balancer = five kinds of resources: **loadbalancer** (the VIP address), **listener** (port 8080), **pool** (the algorithm), **monitor** (health check), **member** (backend VMs). A chain of IDs ties them together.
+- Members via **`for_each` over a map**: `node1 = { ip = …, weight = 1 }`; in the resource `each.value.ip` and `each.value.weight`.
+- **Weight 0** = no traffic goes to the member, but it stays in the pool (maintenance). The plan shows an update in-place.
+- Deleting without `destroy`: comment out the content or **rename `elb.tf`** (e.g. to `elb`) — Terraform only reads `*.tf`.
+</KeyPoints>
+
+## The opentelekomcloud provider
+
+A new directory `05-elb-apache`. The VMs from `02-multiple-instances-refactored` **keep running** — the load balancer will send traffic to them. Don't delete them, or you lose the IPs it points to.
+
+```hcl title="05-elb-apache/provider.tf"
+terraform {
+  required_version = ">= 0.14.9"
+  required_providers {
+    opentelekomcloud = {
+      source  = "opentelekomcloud/opentelekomcloud"
+      version = "1.37.15"
+    }
+  }
+}
+
+provider "opentelekomcloud" {
+  user_name   = "<USER>"
+  password    = "<PASSWORD>"
+  domain_name = "<DOMAIN>"
+  tenant_id   = "<TENANT_ID>"
+  auth_url    = "https://iam.eu-de.otc.t-systems.com:443/v3"
+  region      = "eu-de"
+}
+```
+
+- **`openstack`** vs. **`opentelekomcloud`**: OTC is built on OpenStack, so both work. `opentelekomcloud` is modelled directly on OTC and has services `openstack` doesn't know — e.g. **ELB v3**. The lecturer's team (which started with `openstack` in 2018) now uses `opentelekomcloud` wherever possible. They had problems with `openstack`, e.g. with tags on VMs.
+- The credentials are **the same** — the same user and the same project (`tenant_id`). Only the domain argument's name differs (`domain_name` vs. `user_domain_name`).
+- One directory can have **both** — both in `required_providers`; `init` downloads both and each resource goes through its provider by the name prefix (`openstack_…`, `opentelekomcloud_…`).
+
+### Versions
+
+- **`required_version`** — the version of Terraform itself (`terraform version`). The course ran on **1.5.7**. Newer versions "didn't work" in the lecturer's team and the lecturer couldn't say why.
+- **`version`** in `required_providers` — the **provider** version. The lecturer had 1.35.5 from last year. In the registry the lecturer noticed the latest was **1.37.15**, and the course switched to it. `init` downloads it.
+- Ideally: the latest Terraform and the latest provider. And **read the docs for your version** — the registry has a version switcher (*newer version is available*). Arguments and attributes change between versions.
+- `init` downloads a new provider version without trouble. Whether the cloud API understands it only shows at `apply` — then go back one version. Don't take a colleague's three-year-old `provider.tf` without checking.
+- At the exam (according to a participant who took it two years ago) the `provider.tf` was part of the assignment.
+
+## locals
+
+```hcl title="05-elb-apache/locals.tf"
+locals {
+  ip_map = {
+    "node1" = { ip = "<IP_VM1>", weight = 1 }
+    "node2" = { ip = "<IP_VM2>", weight = 1 }
+  }
+
+  subnet_id  = "<SUBNET_ID>"
+  network_id = "<NETWORK_ID>"
+  elb_ip     = "<IP_ELB>"
+}
+```
+
+- **`ip_map`** — a map: key `node1`/`node2`; the value is an object with the attributes `ip` (a VM behind the load balancer) and `weight`.
+- **`elb_ip`** — the third IP that was kept free: the load balancer's **VIP**.
+
+## The load balancer
+
+In the console a load balancer has: a name, a **listener**, **monitoring** (health check), and **backend servers** with weights. Terraform has to describe exactly that — a resource for each part:
+
+```hcl title="05-elb-apache/elb.tf"
+data "opentelekomcloud_vpc_subnet_v1" "subnet_v1" {
+  id = local.network_id
+}
+
+resource "opentelekomcloud_lb_loadbalancer_v3" "elb-proxy-student" {
+  name               = "elb-proxy-student"
+  router_id          = data.opentelekomcloud_vpc_subnet_v1.subnet_v1.vpc_id
+  admin_state_up     = true
+  subnet_id          = local.subnet_id
+  vip_address        = local.elb_ip
+  availability_zones = ["eu-de-01"]
+  network_ids        = [local.network_id]
+}
+
+resource "opentelekomcloud_lb_listener_v3" "listener-proxy-student" {
+  protocol        = "TCP"
+  protocol_port   = 8080
+  loadbalancer_id = opentelekomcloud_lb_loadbalancer_v3.elb-proxy-student.id
+}
+
+resource "opentelekomcloud_lb_pool_v3" "pool-proxy-student" {
+  protocol     = "TCP"
+  lb_algorithm = "ROUND_ROBIN"
+  listener_id  = opentelekomcloud_lb_listener_v3.listener-proxy-student.id
+}
+
+resource "opentelekomcloud_lb_monitor_v3" "monitor-proxy-student" {
+  pool_id     = opentelekomcloud_lb_pool_v3.pool-proxy-student.id
+  type        = "TCP"
+  delay       = 5
+  timeout     = 10
+  max_retries = 3
+}
+
+resource "opentelekomcloud_lb_member_v3" "member-proxy-student" {
+  for_each      = local.ip_map
+  pool_id       = opentelekomcloud_lb_pool_v3.pool-proxy-student.id
+  subnet_id     = local.subnet_id
+  address       = each.value.ip
+  protocol_port = 80
+  weight        = each.value.weight
+}
+```
+
+| Resource | What it is | Link |
+| --- | --- | --- |
+| `data …vpc_subnet_v1` | reads the network by ID to find the **VPC ID** | `id = local.network_id` |
+| `lb_loadbalancer_v3` | the load balancer itself with the **VIP** (`vip_address`) | `router_id` = `vpc_id` from the data source |
+| `lb_listener_v3` | listens on **TCP 8080** | `loadbalancer_id` |
+| `lb_pool_v3` | the group of backends and the **algorithm** (`ROUND_ROBIN`, `LEAST_CONNECTIONS`, `SOURCE_IP`) | `listener_id` |
+| `lb_monitor_v3` | the **health check**: every `delay` = 5 s, waits `timeout` = 10 s, after `max_retries` = 3 failures the member is unhealthy | `pool_id` |
+| `lb_member_v3` | a pool **member** — a VM on port 80 with a weight | `pool_id`, `for_each` over `ip_map` |
+
+- **A data source for a lookup**: `router_id` could be hard-coded. This way it's found dynamically — the data source reads the subnet, and the router (VPC) ID comes from its `vpc_id` attribute.
+- **The ID chain**: listener → load balancer, pool → listener, monitor and members → pool. Terraform gets the order from that.
+- **Members via `for_each` over a map**: `each.key` is `node1`/`node2`, `each.value` is an object, so **`each.value.ip`** and **`each.value.weight`**. Ten backends = ten lines in `ip_map`; the resource stays one.
+- The listener's and pool's protocol is `TCP` (there's also `HTTP`, `HTTPS`, `UDP`…). The algorithm is your choice or the architect's.
+- Health checks come from `100.125.0.0/16` — which is why `sg-http.tf` has the `healthcheck_http_apache` rule ([chapter 8](/devops-notes/en/terraform/count/#rules-with-count)).
+
+The split into five resources is intentional (*fine-grained*): each part lives its own life and changing one doesn't replace the whole load balancer.
+
+```bash
+cp ../02-multiple-instances-refactored/backend.tf .
+uuidgen && vim backend.tf       # a new key!
+terraform init                  # downloads opentelekomcloud 1.37.15
+terraform plan                  # Plan: 6 to add
+terraform apply -auto-approve
+```
+
+```text
+  # opentelekomcloud_lb_member_v3.member-proxy-student["node1"] will be created
+  # opentelekomcloud_lb_member_v3.member-proxy-student["node2"] will be created
+…
+Plan: 6 to add, 0 to change, 0 to destroy.
+```
+
+Six resources (load balancer, listener, pool, monitor, 2 members) in a few seconds. Check from the bastion:
+
+```bash
+curl http://<IP_ELB>:8080
+links http://<IP_ELB>:8080      # the Apache default page from one of the VMs
+```
+
+:::note[The console on page two]
+After `apply` the lecturer couldn't see the load balancers in the console. After logging in, the console had jumped to **page two** of the list.
+:::
+
+### Problems from the course
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| *IP … is already used by …* on plan/apply | someone in the sandbox already took the VIP or a member IP (e.g. a load balancer from last year's course) | pick another free IP in `locals.tf` (for VMs in `02` too) |
+| `init` reports *Backend configuration changed* | `init` ran while the directory only had `provider.tf`. Then a `backend.tf` with another key was added | `rm -rf .terraform` and `init` again. Better: first `provider.tf` **and** `backend.tf`, then `init` |
+| the load balancer returns no page | `sg-http.tf` in `00-tenant-base` was written but **not applied** | `terraform plan` in `00` shows the missing rules → `apply`. *"Writing it isn't enough, you have to apply."* |
+| nothing in the browser | the URL was missing port **8080** | `http://<IP_ELB>:8080` |
+
+## Weight 0: node maintenance
+
+`node2` needs maintenance (security packages, an Apache restart). Instead of removing it from the pool (*Remove* in the console), give it **weight 0**:
+
+```hcl
+    "node2" = { ip = "<IP_VM2>", weight = 0 }
+```
+
+```text
+  # opentelekomcloud_lb_member_v3.member-proxy-student["node2"] will be updated in-place
+  ~ resource "opentelekomcloud_lb_member_v3" "member-proxy-student" {
+      ~ weight        = 1 -> 0
+…
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+An update in-place, nothing is deleted — you can do it during the day. The member stays in the pool and the health check still reports it *healthy* (it checks port 80). But the load balancer sends **no** traffic to it.
+
+Check: on both VMs follow the Apache access log and load the load balancer's page several times:
+
+```bash
+sudo tail -f /var/log/apache2/access.log
+```
+
+New lines appear **only on `node1`**. You can reboot, upgrade, do anything to `node2`. After maintenance set the weight back to 1.
+
+## Deleting without destroy
+
+Two options when you no longer want the load balancer:
+
+- **Comment out** the whole content of `elb.tf`.
+- **Rename** `elb.tf`, e.g. to `elb`. Terraform only loads files with the `.tf` extension, so it looks as if the load balancer vanished from the code, and the plan shows it being deleted.
+
+Either way it goes through a plan, and in GitLab through a merge request — no `terraform destroy` needed. At the end of the session the course did run `terraform destroy` in `05` and in `02-…-refactored` anyway (to free the IPs for GitLab). **`00-tenant-base` stays**; the data sources read from it.
+
+## Test yourself
+
+<Question q="Why does the load balancer use the `opentelekomcloud` provider and not `openstack`?">
+Only `opentelekomcloud`, which is modelled directly on OTC, has the v3 load balancer (`opentelekomcloud_lb_*_v3`). The login is the same (the same project), so they can run side by side.
+</Question>
+
+<Question q="Which resources make up the load balancer and how are they linked?">
+`lb_loadbalancer_v3` (VIP), `lb_listener_v3` (port, refers to the load balancer), `lb_pool_v3` (algorithm, refers to the listener), `lb_monitor_v3` (health check, refers to the pool), and `lb_member_v3` (backends, refer to the pool).
+</Question>
+
+<Question q="How do you get a node's IP and weight in `lb_member_v3` when `for_each = local.ip_map`?">
+`each.value.ip` and `each.value.weight`. `each.value` is the object `{ ip = …, weight = … }`, `each.key` is `node1`/`node2`.
+</Question>
+
+<Question q="What is the data source `opentelekomcloud_vpc_subnet_v1` for?">
+To find the VPC ID (`vpc_id`) from the network, which the load balancer needs as `router_id`. You don't have to hard-code it.
+</Question>
+
+<Question q="What does setting a member's weight to 0 do, and is it safe during the day?">
+The load balancer stops sending traffic to it, but the member stays in the pool (and the health check reports it healthy). The plan shows an update in-place without deleting — yes, it's fine during the day.
+</Question>
+
+<Question q="How do you delete the load balancer without `terraform destroy`?">
+Comment out the content of `elb.tf`, or rename the file so it doesn't end in `.tf`. The plan shows all its resources being deleted and `apply` deletes them.
+</Question>
+
+## Exercises
+
+### 10.1 · A third node with a lower weight
+
+Put a third VM `<IP_VM3>` behind the load balancer so it gets half the traffic of each of the others. What does the plan show?
+
+<p class="practises">Practises: `for_each` over a map, weights.</p>
+
+<Solution>
+
+```hcl
+  ip_map = {
+    "node1" = { ip = "<IP_VM1>", weight = 2 }
+    "node2" = { ip = "<IP_VM2>", weight = 2 }
+    "node3" = { ip = "<IP_VM3>", weight = 1 }
+  }
+```
+
+The plan: `node3` *will be created*, `node1` and `node2` *updated in-place* (weight 1 → 2). Weights are relative. At 2 : 2 : 1, `node3` gets a fifth of the requests and the others two fifths each. (The VM on `<IP_VM3>` must exist, with Apache and the rules.)
+
+</Solution>
+
+### 10.2 · A map, locally
+
+Locally: from the map `{ web = { port = 80, popis = "Apache" }, app = { port = 8080, popis = "Tomcat" } }` use `for_each` to create files `web.txt` and `app.txt` with the text "Apache na porte 80"…
+
+<p class="practises">Practises: `for_each` over a map of objects, `each.value.attribute`.</p>
+
+<Solution>
+
+```hcl
+locals {
+  sluzby = {
+    web = { port = 80, popis = "Apache" }
+    app = { port = 8080, popis = "Tomcat" }
+  }
+}
+
+resource "local_file" "sluzba" {
+  for_each = local.sluzby
+  filename = "${path.module}/${each.key}.txt"
+  content  = "${each.value.popis} na porte ${each.value.port}\n"
+}
+```
+
+```bash
+terraform apply && cat web.txt     # Apache na porte 80
+```
+
+</Solution>
+
+### 10.3 · Two providers in one directory
+
+Write a `provider.tf` that lets one directory use both `openstack_compute_instance_v2` and `opentelekomcloud_lb_loadbalancer_v3`, with credentials from environment variables.
+
+<p class="practises">Practises: several providers in `required_providers`.</p>
+
+<Solution>
+
+```hcl
+terraform {
+  required_providers {
+    openstack = {
+      source  = "terraform-provider-openstack/openstack"
+      version = "~> 1.48.0"
+    }
+    opentelekomcloud = {
+      source  = "opentelekomcloud/opentelekomcloud"
+      version = "1.37.15"
+    }
+  }
+}
+
+provider "openstack" {}
+provider "opentelekomcloud" {}
+```
+
+Both read `OS_AUTH_URL`, `OS_USERNAME`, `OS_PASSWORD`, `OS_PROJECT_ID` (or `OS_TENANT_ID`), `OS_USER_DOMAIN_NAME`, `OS_REGION_NAME`. `terraform init` downloads both.
+
+</Solution>

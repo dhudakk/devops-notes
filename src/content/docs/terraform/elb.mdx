@@ -1,0 +1,319 @@
+---
+title: Load balancer
+description: Provider opentelekomcloud vedľa openstack, verzie Terraformu a providerov, mapa uzlov s váhou v locals, data source na VPC, load balancer, listener, pool, monitor a členovia cez for_each, test na porte 8080, obsadené IP, váha 0 na údržbu a mazanie premenovaním súboru.
+kind: chapter
+day: 3
+sidebar:
+  order: 10
+  label: 10 · Load balancer
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Provider **`opentelekomcloud`** je šitý na OTC (T Cloud), `openstack` je všeobecný. Prihlásenie je rovnaké (ten istý projekt). Load balancer v3 má len `opentelekomcloud`. Oba sa dajú kombinovať.
+- Load balancer = päť druhov resourcov: **loadbalancer** (VIP adresa), **listener** (port 8080), **pool** (algoritmus), **monitor** (health check), **member** (backend VM). Spája ich reťaz ID.
+- Členovia cez **`for_each` nad mapou**: `node1 = { ip = …, weight = 1 }`, v resource `each.value.ip` a `each.value.weight`.
+- **Váha 0** = na člena nejde prevádzka, ale ostáva v poole (údržba). V pláne je to update in-place.
+- Zmazanie bez `destroy`: zakomentuj obsah alebo **premenuj `elb.tf`** (napr. na `elb`) — Terraform číta len `*.tf`.
+</KeyPoints>
+
+## Provider opentelekomcloud
+
+Nový priečinok `05-elb-apache`. VM z `02-multiple-instances-refactored` **ostávajú bežať** — load balancer na ne bude posielať prevádzku. Nemaž ich, inak prídeš o IP, na ktoré mieri.
+
+```hcl title="05-elb-apache/provider.tf"
+terraform {
+  required_version = ">= 0.14.9"
+  required_providers {
+    opentelekomcloud = {
+      source  = "opentelekomcloud/opentelekomcloud"
+      version = "1.37.15"
+    }
+  }
+}
+
+provider "opentelekomcloud" {
+  user_name   = "<USER>"
+  password    = "<PASSWORD>"
+  domain_name = "<DOMAIN>"
+  tenant_id   = "<TENANT_ID>"
+  auth_url    = "https://iam.eu-de.otc.t-systems.com:443/v3"
+  region      = "eu-de"
+}
+```
+
+- **`openstack`** vs. **`opentelekomcloud`**: OTC je postavený na OpenStacku, takže funguje oboje. `opentelekomcloud` je modelovaný priamo na OTC a má služby, ktoré `openstack` nepozná — napr. **ELB v3**. Lektorov tím (začínal s `openstack` v roku 2018) dnes používa `opentelekomcloud` všade, kde sa dá. S `openstack` mal problémy napr. s tagmi na VM.
+- Údaje sú **rovnaké** — ten istý používateľ a ten istý projekt (`tenant_id`). Líši sa len meno argumentu domény (`domain_name` vs. `user_domain_name`).
+- V jednom priečinku môžu byť **obidva** — oba v `required_providers`, `init` stiahne oba a každý resource ide cez svojho providera podľa prefixu mena (`openstack_…`, `opentelekomcloud_…`).
+
+### Verzie
+
+- **`required_version`** — verzia samotného Terraformu (`terraform version`). Kurz bežal na **1.5.7**. Novšie verzie v lektorovom tíme „nefungovali“ a dôvod nevedel povedať.
+- **`version`** v `required_providers` — verzia **providera**. Lektor mal z minulého roka 1.35.5. V registri si všimol, že najnovšia je **1.37.15**, a na kurze sa prešlo na ňu. Stiahne ju `init`.
+- Ideál: najnovší Terraform a najnovší provider. A **čítaj dokumentáciu pre svoju verziu** — v registri sa dá prepnúť verzia (*newer version is available*). Argumenty a atribúty sa medzi verziami menia.
+- Novú verziu providera `init` stiahne bez problémov. Či jej rozumie API cloudu, ukáže až `apply` — vtedy sa vráť o verziu nižšie. Nepreberaj od kolegu tri roky starý `provider.tf` bez kontroly.
+- Na skúške (podľa účastníka, ktorý ju robil pred dvoma rokmi) bol `provider.tf` súčasťou zadania.
+
+## locals
+
+```hcl title="05-elb-apache/locals.tf"
+locals {
+  ip_map = {
+    "node1" = { ip = "<IP_VM1>", weight = 1 }
+    "node2" = { ip = "<IP_VM2>", weight = 1 }
+  }
+
+  subnet_id  = "<SUBNET_ID>"
+  network_id = "<NETWORK_ID>"
+  elb_ip     = "<IP_ELB>"
+}
+```
+
+- **`ip_map`** — mapa: kľúč `node1`/`node2`, hodnota je objekt s atribútmi `ip` (VM za load balancerom) a `weight` (váha).
+- **`elb_ip`** — tretia IP, ktorá ostala voľná: **VIP** load balancera.
+
+## Load balancer
+
+V konzole má load balancer: meno, **listenera**, **monitoring** (health check) a **backend servery** s váhou. Presne to musí opísať aj Terraform — po resource na každú časť:
+
+```hcl title="05-elb-apache/elb.tf"
+data "opentelekomcloud_vpc_subnet_v1" "subnet_v1" {
+  id = local.network_id
+}
+
+resource "opentelekomcloud_lb_loadbalancer_v3" "elb-proxy-student" {
+  name               = "elb-proxy-student"
+  router_id          = data.opentelekomcloud_vpc_subnet_v1.subnet_v1.vpc_id
+  admin_state_up     = true
+  subnet_id          = local.subnet_id
+  vip_address        = local.elb_ip
+  availability_zones = ["eu-de-01"]
+  network_ids        = [local.network_id]
+}
+
+resource "opentelekomcloud_lb_listener_v3" "listener-proxy-student" {
+  protocol        = "TCP"
+  protocol_port   = 8080
+  loadbalancer_id = opentelekomcloud_lb_loadbalancer_v3.elb-proxy-student.id
+}
+
+resource "opentelekomcloud_lb_pool_v3" "pool-proxy-student" {
+  protocol     = "TCP"
+  lb_algorithm = "ROUND_ROBIN"
+  listener_id  = opentelekomcloud_lb_listener_v3.listener-proxy-student.id
+}
+
+resource "opentelekomcloud_lb_monitor_v3" "monitor-proxy-student" {
+  pool_id     = opentelekomcloud_lb_pool_v3.pool-proxy-student.id
+  type        = "TCP"
+  delay       = 5
+  timeout     = 10
+  max_retries = 3
+}
+
+resource "opentelekomcloud_lb_member_v3" "member-proxy-student" {
+  for_each      = local.ip_map
+  pool_id       = opentelekomcloud_lb_pool_v3.pool-proxy-student.id
+  subnet_id     = local.subnet_id
+  address       = each.value.ip
+  protocol_port = 80
+  weight        = each.value.weight
+}
+```
+
+| Resource | Čo to je | Väzba |
+| --- | --- | --- |
+| `data …vpc_subnet_v1` | načíta sieť podľa ID, aby sa zistilo **ID VPC** | `id = local.network_id` |
+| `lb_loadbalancer_v3` | samotný load balancer s **VIP** (`vip_address`) | `router_id` = `vpc_id` z data source |
+| `lb_listener_v3` | počúva na **TCP 8080** | `loadbalancer_id` |
+| `lb_pool_v3` | skupina backendov a **algoritmus** (`ROUND_ROBIN`, `LEAST_CONNECTIONS`, `SOURCE_IP`) | `listener_id` |
+| `lb_monitor_v3` | **health check**: každých `delay` = 5 s, čaká `timeout` = 10 s, po `max_retries` = 3 neúspechoch je člen nezdravý | `pool_id` |
+| `lb_member_v3` | **člen** poolu — VM na porte 80 s váhou | `pool_id`, `for_each` nad `ip_map` |
+
+- **Data source na výpočet**: `router_id` by sa dalo napísať natvrdo. Takto sa zistí dynamicky — data source načíta subnet a z jeho atribútu `vpc_id` sa vezme ID routera (VPC).
+- **Reťaz ID**: listener → load balancer, pool → listener, monitor a členovia → pool. Terraform z toho vie poradie.
+- **Členovia cez `for_each` nad mapou**: `each.key` je `node1`/`node2`, `each.value` je objekt, takže **`each.value.ip`** a **`each.value.weight`**. Desať backendov = desať riadkov v `ip_map`, resource ostáva jeden.
+- Protokol listenera aj poolu je `TCP` (dá sa `HTTP`, `HTTPS`, `UDP`…). Algoritmus volíš ty alebo architekt.
+- Health check prichádza z `100.125.0.0/16` — preto je v `sg-http.tf` pravidlo `healthcheck_http_apache` ([8. kapitola](/devops-notes/terraform/count/#pravidlá-cez-count)).
+
+Rozdelenie na päť resourcov je zámer (*granulované*): každá časť žije vlastným životom a zmena jednej nenahradí celý load balancer.
+
+```bash
+cp ../02-multiple-instances-refactored/backend.tf .
+uuidgen && vim backend.tf       # nový key!
+terraform init                  # stiahne opentelekomcloud 1.37.15
+terraform plan                  # Plan: 6 to add
+terraform apply -auto-approve
+```
+
+```text
+  # opentelekomcloud_lb_member_v3.member-proxy-student["node1"] will be created
+  # opentelekomcloud_lb_member_v3.member-proxy-student["node2"] will be created
+…
+Plan: 6 to add, 0 to change, 0 to destroy.
+```
+
+Šesť resourcov (load balancer, listener, pool, monitor, 2 členovia) za pár sekúnd. Overenie z bastionu:
+
+```bash
+curl http://<IP_ELB>:8080
+links http://<IP_ELB>:8080      # Apache default page z jednej z VM
+```
+
+:::note[Konzola na druhej strane]
+Lektor po `apply` nevidel load balancery v konzole. Konzola ho po prihlásení hodila na **druhú stranu** zoznamu.
+:::
+
+### Problémy z kurzu
+
+| Príznak | Príčina | Riešenie |
+| --- | --- | --- |
+| *IP … is already used by …* pri pláne/apply | VIP alebo IP člena už v sandboxe niekto zabral (napr. load balancer z minulého kurzu) | vybrať inú voľnú IP v `locals.tf` (a pri VM aj v `02`) |
+| `init` hlási *Backend configuration changed* | `init` prebehol, keď bol v priečinku len `provider.tf`. Potom pribudol `backend.tf` s iným kľúčom | `rm -rf .terraform` a `init` znova. Lepšie: najprv `provider.tf` **aj** `backend.tf`, potom `init` |
+| load balancer nevracia stránku | v `00-tenant-base` bol `sg-http.tf` napísaný, ale **nebol aplikovaný** | `terraform plan` v `00` ukáže chýbajúce pravidlá → `apply`. *„Nestačí to zapísať, musíš dať apply.“* |
+| v prehliadači nič | v URL chýbal port **8080** | `http://<IP_ELB>:8080` |
+
+## Váha 0: údržba uzla
+
+Na `node2` treba robiť údržbu (bezpečnostné balíky, reštart Apache). Namiesto odobratia z poolu (v konzole *Remove*) mu daj **váhu 0**:
+
+```hcl
+    "node2" = { ip = "<IP_VM2>", weight = 0 }
+```
+
+```text
+  # opentelekomcloud_lb_member_v3.member-proxy-student["node2"] will be updated in-place
+  ~ resource "opentelekomcloud_lb_member_v3" "member-proxy-student" {
+      ~ weight        = 1 -> 0
+…
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+Update in-place, nič sa nemaže — dá sa to robiť aj cez deň. Člen ostáva v poole a health check ho naďalej hlási ako *healthy* (kontroluje port 80). Load balancer naň však **neposiela** prevádzku.
+
+Overenie: na oboch VM sleduj prístupový log Apache a niekoľkokrát načítaj stránku load balancera:
+
+```bash
+sudo tail -f /var/log/apache2/access.log
+```
+
+Nové riadky pribúdajú **len na `node1`**. `node2` môžeš reštartovať, upgradovať, čokoľvek. Po údržbe váhu vráť na 1.
+
+## Zmazanie bez destroy
+
+Dve možnosti, keď load balancer už nechceš:
+
+- **Zakomentovať** celý obsah `elb.tf`.
+- **Premenovať** `elb.tf` napr. na `elb`. Terraform načítava len súbory s príponou `.tf`, takže sa tvári, že load balancer z kódu zmizol, a plán ukáže jeho zmazanie.
+
+V oboch prípadoch to ide cez plán a v GitLabe cez merge request — `terraform destroy` netreba. Na kurze sa na konci dňa predsa len dalo `terraform destroy` v `05` aj v `02-…-refactored` (uvoľniť IP pre GitLab). **`00-tenant-base` ostáva**, z neho čerpajú data sources.
+
+## Otestuj sa
+
+<Question q="Prečo load balancer používa provider `opentelekomcloud` a nie `openstack`?">
+Load balancer v3 (`opentelekomcloud_lb_*_v3`) má len `opentelekomcloud`, ktorý je modelovaný priamo na OTC. Prihlásenie je rovnaké (ten istý projekt), takže môžu bežať vedľa seba.
+</Question>
+
+<Question q="Ktoré resourcy tvoria load balancer a ako sú prepojené?">
+`lb_loadbalancer_v3` (VIP), `lb_listener_v3` (port, odkazuje na load balancer), `lb_pool_v3` (algoritmus, odkazuje na listener), `lb_monitor_v3` (health check, odkazuje na pool) a `lb_member_v3` (backendy, odkazujú na pool).
+</Question>
+
+<Question q="Ako sa v `lb_member_v3` dostaneš k IP a váhe uzla, keď je `for_each = local.ip_map`?">
+`each.value.ip` a `each.value.weight`. `each.value` je objekt `{ ip = …, weight = … }`, `each.key` je `node1`/`node2`.
+</Question>
+
+<Question q="Na čo je data source `opentelekomcloud_vpc_subnet_v1`?">
+Na zistenie ID VPC (`vpc_id`) zo siete, ktoré load balancer potrebuje ako `router_id`. Nemusíš ho písať natvrdo.
+</Question>
+
+<Question q="Čo spraví zmena váhy člena na 0 a je to bezpečné cez deň?">
+Load balancer naň prestane posielať prevádzku, ale člen ostáva v poole (a health check ho hlási ako zdravý). V pláne je to update in-place bez mazania — áno, dá sa to cez deň.
+</Question>
+
+<Question q="Ako zmažeš load balancer bez `terraform destroy`?">
+Zakomentuješ obsah `elb.tf` alebo súbor premenuješ tak, aby nemal príponu `.tf`. Plán ukáže zmazanie všetkých jeho resourcov a `apply` ich zmaže.
+</Question>
+
+## Cvičenia
+
+### 10.1 · Tretí uzol s menšou váhou
+
+Pridaj za load balancer tretiu VM `<IP_VM3>` tak, aby dostávala polovičnú prevádzku oproti ostatným. Čo ukáže plán?
+
+<p class="practises">Precvičíš: `for_each` nad mapou, váhy.</p>
+
+<Solution>
+
+```hcl
+  ip_map = {
+    "node1" = { ip = "<IP_VM1>", weight = 2 }
+    "node2" = { ip = "<IP_VM2>", weight = 2 }
+    "node3" = { ip = "<IP_VM3>", weight = 1 }
+  }
+```
+
+Plán: `node3` *will be created*, `node1` a `node2` *updated in-place* (váha 1 → 2). Váhy sú relatívne. Pri 2 : 2 : 1 dostane `node3` pätinu požiadaviek a ostatné po dve pätiny. (VM na `<IP_VM3>` musí existovať, s Apache a pravidlami.)
+
+</Solution>
+
+### 10.2 · Mapa lokálne
+
+Lokálne: z mapy `{ web = { port = 80, popis = "Apache" }, app = { port = 8080, popis = "Tomcat" } }` vytvor cez `for_each` súbory `web.txt` a `app.txt` s textom „Apache na porte 80“…
+
+<p class="practises">Precvičíš: `for_each` nad mapou objektov, `each.value.atribút`.</p>
+
+<Solution>
+
+```hcl
+locals {
+  sluzby = {
+    web = { port = 80, popis = "Apache" }
+    app = { port = 8080, popis = "Tomcat" }
+  }
+}
+
+resource "local_file" "sluzba" {
+  for_each = local.sluzby
+  filename = "${path.module}/${each.key}.txt"
+  content  = "${each.value.popis} na porte ${each.value.port}\n"
+}
+```
+
+```bash
+terraform apply && cat web.txt     # Apache na porte 80
+```
+
+</Solution>
+
+### 10.3 · Dva providery v jednom priečinku
+
+Napíš `provider.tf`, ktorý umožní v jednom priečinku používať `openstack_compute_instance_v2` aj `opentelekomcloud_lb_loadbalancer_v3`, s údajmi z premenných prostredia.
+
+<p class="practises">Precvičíš: viac providerov v `required_providers`.</p>
+
+<Solution>
+
+```hcl
+terraform {
+  required_providers {
+    openstack = {
+      source  = "terraform-provider-openstack/openstack"
+      version = "~> 1.48.0"
+    }
+    opentelekomcloud = {
+      source  = "opentelekomcloud/opentelekomcloud"
+      version = "1.37.15"
+    }
+  }
+}
+
+provider "openstack" {}
+provider "opentelekomcloud" {}
+```
+
+Oba čítajú `OS_AUTH_URL`, `OS_USERNAME`, `OS_PASSWORD`, `OS_PROJECT_ID` (alebo `OS_TENANT_ID`), `OS_USER_DOMAIN_NAME`, `OS_REGION_NAME`. `terraform init` stiahne oba.
+
+</Solution>

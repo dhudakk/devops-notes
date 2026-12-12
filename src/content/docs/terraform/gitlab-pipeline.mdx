@@ -1,0 +1,392 @@
+---
+title: GitLab — pipeline pre Terraform
+description: Štruktúra manifest/01-simple_instance, prechod z openstack na opentelekomcloud, provider bez údajov, CI/CD premenné OS_* a AWS_*, súkromný kľúč ako premenná typu File, .gitlab-ci.yml s plánom a ručným apply, merge request, chyby (v2 disk, user_data), squash a reset, zmazanie zakomentovaním.
+kind: chapter
+day: 3
+sidebar:
+  order: 12
+  label: 12 · Pipeline pre Terraform
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Manifesty sú v **`manifest/<priečinok>/`**, `.gitlab-ci.yml` v **koreni** repozitára. Každý priečinok má vlastný `backend.tf` s novým UUID.
+- **`provider "opentelekomcloud" {}`** je prázdny — údaje idú z **CI/CD premenných** projektu (`OS_*`, `AWS_*`, maskované). Súkromný kľúč je premenná typu **File** a v jobe sa skopíruje do `~/.ssh`.
+- Pipeline: **plan** (`plan -out`, plán ako **artefakt**) beží v merge requeste aj na `main`. **apply** (`apply -input=false $PLAN`) len na `main`, **ručne** (`when: manual`) a po pláne (`needs`).
+- Tok: vetva → push (pipeline nebeží) → **merge request** (plán) → review → merge → plán na `main` → **ručný apply**.
+- Zmazanie: zakomentuj obsah `instance.tf` (nie `backend.tf`, `provider.tf`) → merge request → plán *N to destroy* → merge → apply.
+</KeyPoints>
+
+## Štruktúra repozitára
+
+Nová vetva z `main` (do `main` sa pushovať nedá):
+
+```bash
+git checkout main && git pull origin main
+git checkout -b first_vm
+mkdir -p manifest/01-simple_instance
+```
+
+```text
+<projekt>/
+├── .gitlab-ci.yml                   ← v koreni, vedľa README.md
+├── README.md
+└── manifest/
+    └── 01-simple_instance/
+        ├── provider.tf
+        ├── backend.tf               ← nové UUID
+        ├── locals.tf
+        ├── instance.tf              ← z 04-single-instance_local-exec
+        ├── install-httpd-ubuntu.yml
+        └── index.html
+```
+
+Štruktúra sa podobá na reálne projekty lektorovho tímu (`manifest/`, priečinok na každý celok). Mená priečinkov musia presne sedieť s cestami v `.gitlab-ci.yml` — `01-simple_instance` s pomlčkou aj podčiarkovníkom.
+
+## Prechod na opentelekomcloud
+
+Všetko v pipeline ide cez provider `opentelekomcloud`:
+
+```hcl title="manifest/01-simple_instance/provider.tf"
+terraform {
+  required_version = ">= 0.14.9"
+  required_providers {
+    opentelekomcloud = {
+      source  = "opentelekomcloud/opentelekomcloud"
+      version = "1.37.15"
+    }
+  }
+}
+
+provider "opentelekomcloud" {
+  #credentials from ENV
+}
+```
+
+V `instance.tf` z `04` stačí nahradiť prefix: VS Code **Ctrl+H**, `openstack_` → `opentelekomcloud_`, *Replace all*. V 90 % prípadov sa resourcy volajú rovnako. Rozdiely ukáže pipeline:
+
+| Chyba | Príčina | Oprava |
+| --- | --- | --- |
+| *Invalid resource type* pri disku | `opentelekomcloud` má disk len vo **v2** (v3 je iný resource, `…_evs_volume_v3`) | `…_blockstorage_volume_v2` **a** zmeniť `volume_id` v pripojení disku |
+| *Unsupported argument* | v2 nemá `enable_online_resize` | zmazať/zakomentovať |
+| `file("mount_VM.sh")` — súbor neexistuje | skript sa do repozitára nekopíroval | `user_data` zakomentovať, disk sa tak nepripojí (už vieme, ako to funguje) |
+
+```text
+Error: Invalid resource type
+
+The provider opentelekomcloud/opentelekomcloud does not support resource type
+"opentelekomcloud_blockstorage_volume_v3".
+
+Error: Unsupported argument
+
+An argument named "enable_online_resize" is not expected here.
+```
+
+```hcl title="manifest/01-simple_instance/instance.tf (zmenené časti)"
+resource "opentelekomcloud_compute_instance_v2" "student-vm" {
+  name              = "student-vm01"
+  image_name        = "Standard_Ubuntu_22.04_latest"
+  flavor_name       = "s3.medium.8"
+  availability_zone = "eu-de-03"
+  key_pair          = data.opentelekomcloud_compute_keypair_v2.student-keypair.name
+  # user_data       = file("mount_VM.sh")
+
+  network {
+    port = opentelekomcloud_networking_port_v2.primary_port.id
+  }
+}
+
+resource "opentelekomcloud_blockstorage_volume_v2" "data0" {
+  name              = "data0"
+  size              = 20
+  volume_type       = "SSD"
+  availability_zone = opentelekomcloud_compute_instance_v2.student-vm.availability_zone
+}
+
+resource "opentelekomcloud_compute_volume_attach_v2" "data0" {
+  instance_id = opentelekomcloud_compute_instance_v2.student-vm.id
+  volume_id   = opentelekomcloud_blockstorage_volume_v2.data0.id
+}
+```
+
+Data sources (`opentelekomcloud_networking_secgroup_v2`, `opentelekomcloud_compute_keypair_v2`) a `null_resource` s `local-exec` ostávajú. Security groupy a keypair z `00-tenant-base` na bastione naďalej existujú — pipeline ich len číta.
+
+### Vlastná stránka
+
+Namiesto Apache default page vlastný `index.html`:
+
+```html title="manifest/01-simple_instance/index.html"
+<html>
+<body>
+<h1>Best training Ever</h1>
+</body>
+</html>
+```
+
+```yaml title="manifest/01-simple_instance/install-httpd-ubuntu.yml"
+- hosts: server
+  remote_user: ubuntu
+  become: true
+  vars:
+    project_root: /var/www/html
+  tasks:
+  - name: Configure proxy
+    blockinfile:
+      path: /etc/environment
+      block: |
+        http_proxy="http://<PROXY>:3128"
+        https_proxy="http://<PROXY>:3128"
+    ignore_errors: true
+  - name: Install Apache2 Webserver
+    apt: name=apache2 state=latest
+  - name: Place the index file at project root
+    copy: src=index.html dest={{ project_root }}/index.html owner=root group=root mode=0644
+  - name: Enable Apache on system reboot
+    service: name=apache2 enabled=yes
+    notify: restart apache
+  handlers:
+  - name: restart apache
+    service: name=apache2 state=restarted
+```
+
+Nová je premenná `project_root` a úloha `copy`, ktorá nahrá `index.html` do koreňa webu.
+
+## CI/CD premenné
+
+Údaje z `provider.tf` a `~/.bashrc` z bastionu idú do **Settings → CI/CD → Variables** projektu (nie skupiny):
+
+| Kľúč | Hodnota | Nastavenie |
+| --- | --- | --- |
+| `AWS_ACCESS_KEY_ID` | prístupový kľúč k OBS (S3 backend) | Masked |
+| `AWS_SECRET_ACCESS_KEY` | tajný kľúč k OBS | Masked |
+| `OS_AUTH_URL` | `https://iam.eu-de.otc.t-systems.com:443/v3` | Masked |
+| `OS_USERNAME` | `<USER>` | Masked |
+| `OS_PASSWORD` | `<PASSWORD>` | Masked |
+| `OS_PROJECT_ID` | `<TENANT_ID>` | Masked |
+| `OS_USER_DOMAIN_NAME` | `<DOMAIN>` | Masked |
+| `SSH_PRIVATE_KEY` | obsah súkromného kľúča z bastionu | **Type: File**, Visible |
+
+- Provider `opentelekomcloud` číta `OS_*` sám, backend `s3` číta `AWS_*` sám — preto je blok `provider` prázdny. Región (`OS_REGION_NAME`) na kurze netrebalo.
+- **Masked** — hodnota sa v logu jobu zobrazí ako `[MASKED]`, aj keby ju niekto vypísal cez `echo`. Premenné projektu vidí len projekt. (Pri skupine by sa dedili do všetkých projektov — lektor to schválne nechcel.)
+- Heslo nie je v Gite — GitLab sa pravidelne skenuje na tajomstvá (GitGuardian).
+- **`SSH_PRIVATE_KEY`** — ten istý kľúč, ktorý je v `local-exec` (k public kľúču v keypair). Typ **File**: GitLab obsah zapíše do dočasného súboru a premenná obsahuje **cestu** k nemu. Kľúč s viacerými riadkami sa nedá maskovať, preto *Visible*. V jobe sa nikdy nevypisuje.
+- Na konci kľúča **musí byť prázdny riadok** (súbor musí končiť znakom nového riadku). Inak `ssh` kľúč odmietne — minulý rok s tým hľadali chybu veľmi dlho.
+
+## .gitlab-ci.yml
+
+```yaml title=".gitlab-ci.yml (vetva first_vm)"
+image:
+  name: $CI_REGISTRY_IMAGE/terraform:1.5.7-alpine
+
+variables:
+  PLAN: plan.tfplan
+  ANSIBLE_FORCE_COLOR: "true"
+
+stages:
+  - plan_vm
+  - apply_vm
+
+plan:01-simple_instance:
+  stage: plan_vm
+  script:
+    - cd ./manifest/01-simple_instance
+    - terraform init
+    - terraform plan -out=$PLAN
+  artifacts:
+    paths:
+      - ./manifest/01-simple_instance/$PLAN
+  only:
+    changes:
+      - manifest/01-simple_instance/**/*
+    refs:
+      - merge_requests
+      - main
+
+apply:01-simple_instance:
+  stage: apply_vm
+  script:
+    - cd ./manifest/01-simple_instance
+    - cat "${SSH_PRIVATE_KEY}" > ~/.ssh/id_ed25519
+    - chmod 600 ~/.ssh/*
+    - terraform init
+    - terraform apply -input=false $PLAN
+    - terraform state list
+  needs:
+    - plan:01-simple_instance
+  when: manual
+  only:
+    changes:
+      - manifest/01-simple_instance/**/*
+    refs:
+      - main
+```
+
+- **`image`** — obraz z [11. kapitoly](/devops-notes/terraform/gitlab-image/). Na kurze plná cesta skopírovaná z Container Registry (s vlastným projektom, nie lektorovým). `$CI_REGISTRY_IMAGE` je tá istá cesta cez predvolenú premennú.
+- **`ANSIBLE_FORCE_COLOR`** — farebný výstup Ansiblu aj v logu jobu.
+- **plan**: `cd` do priečinka (job beží v koreni repozitára), `init` (každý job začína nanovo), `plan -out=$PLAN`. Plán sa uloží ako **artefakt** — odovzdá sa jobu apply. Presne kvôli tomuto sa na bastione cvičilo `-out` ([2. kapitola](/devops-notes/terraform/prvy-resource/#uložený-plán)).
+- **`only: changes`** — job beží len pri zmene súborov v `manifest/01-simple_instance/`. **`only: refs`** — plán v merge requeste a na `main`, apply **len na `main`**.
+- **apply**: kľúč z premennej typu File do `~/.ssh/id_ed25519` (meno musí sedieť s cestou v `local-exec`), `chmod 600`, `init`, **`apply -input=false $PLAN`** — vykoná artefakt plánu. `-input=false` vypne všetky interaktívne otázky (v CI by job len visel). `state list` na konci vypíše, čo je nasadené.
+- **`needs`** — apply čaká na plán a berie jeho artefakt. **`when: manual`** — apply spustí človek tlačidlom ▶ po prečítaní plánu.
+
+:::tip[rules namiesto only]
+`only`/`except` je v GitLabe staršia syntax. Lektor ju mal z minulého roka a spomenul, že novšie projekty používajú `rules`. Plán by vyzeral takto:
+
+```yaml
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH == "main"
+      changes:
+        - manifest/01-simple_instance/**/*
+```
+:::
+
+## Merge request
+
+```bash
+git add .
+git commit -m "feat: first vm"
+git push -u origin first_vm
+```
+
+1. **Push na vetvu — pipeline nebeží.** To je zámer: `refs` sú len `merge_requests` a `main`.
+2. **Create merge request** (`first_vm` → `main`). *Set auto-merge* nezapínať. V merge requeste beží **plan** — v jeho logu čítaš, čo sa stane.
+3. Chyby (v2 disk, `user_data`) opravíš na tej istej vetve a pushneš znova. Merge request sa aktualizuje a pipeline beží znova. Je normálne pushnúť päť-šesťkrát, kým je zmena hotová. **Lepšie skúšať v merge requeste ako naostro v `main`.**
+4. **Review** — v tíme kolega pozrie kód a plán, napíše komentár („na riadku 34 máš chybu“) a **approve**. Merge sa dá zablokovať, kým nie je schválenie (napr. len seniormi).
+5. **Merge** → na `main` beží **plan znova** (musí byť rovnaký ako v merge requeste) a **apply** čaká na ručné spustenie.
+6. ▶ **apply** → VM vznikne a Ansible nasadí stránku:
+
+```bash
+curl http://<IP_VM1>        # <h1>Best training Ever</h1>
+```
+
+Lektor: *„Veľa ľudí vidí zelený job a klikne apply. Pozrel si plán? Nie.“*
+
+### Commit a squash
+
+Jeden commit má zodpovedať jednej logickej zmene (jednej úlohe v Jire). V lektorovom tíme má commit číslo Jira tiketu, napr. `feature/ABC-123 first vm`. Pri viacerých pokusoch (*test1*, *test2*, *už to ide*) ich pri merge spoj — **Squash commits** v merge requeste.
+
+Po squashi má `main` iný commit ako tvoja lokálna vetva. Keď chceš pokračovať na tej istej vetve:
+
+```bash
+git fetch origin main
+git reset --hard origin/main     # POZOR: zahodí lokálne zmeny na vetve
+git log --oneline --decorate     # first_vm, main, origin/main na rovnakom commite
+```
+
+Alebo bezpečnejšie — nová vetva z aktuálneho `main`:
+
+```bash
+git checkout main
+git pull origin main             # „up to date“ neznamená, že máš všetko
+git checkout -b destroy_vm
+```
+
+Bez squashu a s fast-forward merge je vetva po merge rovnaká ako `main` a môžeš pokračovať bez resetu. `git fetch` len stiahne informácie o vzdialených vetvách (*tracking*), `git pull` ich aj zlúči do aktuálnej vetvy.
+
+## Zmazanie zakomentovaním
+
+Aby VM nebežala cez noc, `terraform destroy` netreba (a v pipeline ani nie je):
+
+1. V `instance.tf` označ všetko (Ctrl+A) a zakomentuj (Ctrl+/ s rozšírením HashiCorp). Alebo súbor premenuj, aby nemal príponu `.tf`.
+2. **Nekomentuj** `backend.tf` (Terraform musí mať kam zapísať, že je 0 resourcov), `provider.tf` (bez neho nejde `init`) ani `locals.tf` (nič nerobí).
+3. Commit, push, merge request → plán:
+
+```text
+Plan: 0 to add, 0 to change, 5 to destroy.
+```
+
+4. Merge → ▶ apply → VM, port, disk, pripojenie aj null_resource sú preč.
+
+Všetky resourcy sú v jednom `instance.tf`, preto stačí zakomentovať jeden súbor. Pri rozdelení na `block_storage.tf`, `compute.tf`… by si komentoval všetky. Úspora je malá (pár eur za noc), ale pri tisíckach VM ide o tisíce eur.
+
+Nabudúce stačí kód odkomentovať a prejsť tým istým tokom — VM vznikne znova.
+
+## Otestuj sa
+
+<Question q='Prečo je blok `provider "opentelekomcloud" {}` v pipeline prázdny?'>
+Údaje idú z CI/CD premenných projektu (`OS_AUTH_URL`, `OS_USERNAME`, `OS_PASSWORD`, `OS_PROJECT_ID`, `OS_USER_DOMAIN_NAME`), ktoré provider číta sám. Heslo tak nie je v Gite.
+</Question>
+
+<Question q="Prečo je `SSH_PRIVATE_KEY` premenná typu File a ako sa použije?">
+Kľúč má viac riadkov a provisioner ho potrebuje ako súbor. GitLab obsah zapíše do dočasného súboru, premenná obsahuje cestu. V jobe `cat "${SSH_PRIVATE_KEY}" > ~/.ssh/id_ed25519` a `chmod 600`. Súbor musí končiť novým riadkom.
+</Question>
+
+<Question q="Prečo sa po pushi na vetvu `first_vm` pipeline nespustila?">
+`only: refs` je `merge_requests` a `main`. Pipeline beží až po vytvorení merge requestu (plán) a po merge do `main` (plán a apply).
+</Question>
+
+<Question q="Ako sa plán dostane z jobu plan do jobu apply?">
+Ako artefakt — `plan -out=$PLAN` a `artifacts: paths`. Job apply má `needs: [plan:…]`, takže artefakt stiahne a spustí `terraform apply -input=false $PLAN`.
+</Question>
+
+<Question q="Prečo je apply `when: manual`?">
+Aby ho spustil človek až po prečítaní plánu. Automatický apply by vykonal aj nechcený destroy.
+</Question>
+
+<Question q="Ako v pipeline zmažeš VM a čo nesmieš zakomentovať?">
+Zakomentuješ obsah `instance.tf` (resourcy), cez merge request a apply sa zmažú. Nesmieš zakomentovať `backend.tf` (state) ani `provider.tf` (bez neho nejde `init`).
+</Question>
+
+<Question q="Prečo pri `opentelekomcloud` zlyhal `blockstorage_volume_v3`?">
+Provider `opentelekomcloud` ho nemá — disk je `opentelekomcloud_blockstorage_volume_v2` (bez `enable_online_resize`). Treba zmeniť aj odkaz v `volume_attach`.
+</Question>
+
+## Cvičenia
+
+### 12.1 · Druhá VM v pipeline
+
+Pridaj do repozitára `manifest/02-simple_instance` s druhou IP a do `.gitlab-ci.yml` joby pre ňu. Čo všetko musíš zmeniť?
+
+<p class="practises">Precvičíš: kopírovanie projektu, nové UUID, joby v `.gitlab-ci.yml`.</p>
+
+<Solution>
+
+```bash
+cp -r manifest/01-simple_instance manifest/02-simple_instance
+uuidgen    # → nový key v manifest/02-simple_instance/backend.tf
+```
+
+V `02`: `locals.tf` → `<IP_VM2>`, `instance.tf` → meno VM `student-vm02`. Do `.gitlab-ci.yml` skopíruj oba joby a všade zmeň `01-simple_instance` na `02-simple_instance` (aj v `changes`, `artifacts` a `needs`):
+
+```yaml
+plan:02-simple_instance:
+  stage: plan_vm
+  script:
+    - cd ./manifest/02-simple_instance
+    - terraform init
+    - terraform plan -out=$PLAN
+  artifacts:
+    paths:
+      - ./manifest/02-simple_instance/$PLAN
+  only:
+    changes:
+      - manifest/02-simple_instance/**/*
+    refs:
+      - merge_requests
+      - main
+```
+
+To je úloha 4. dňa.
+
+</Solution>
+
+### 12.2 · Plán v pipeline lokálne
+
+Bez GitLabu nasimuluj dva joby: v jednom priečinku urob `plan -out=plan.tfplan` (projekt z cvičenia 2.1), skopíruj celý priečinok inam (ako artefakt + checkout) a tam urob `init` a `apply -input=false plan.tfplan`.
+
+<p class="practises">Precvičíš: odovzdanie plánu medzi jobmi, `-input=false`.</p>
+
+<Solution>
+
+```bash
+cd job1 && terraform init && terraform plan -out=plan.tfplan
+cp -r ../job1 ../job2 && cd ../job2 && rm -rf .terraform
+terraform init
+terraform apply -input=false plan.tfplan
+```
+
+Plán je viazaný na state. Ak sa state medzi plánom a apply zmení (iný apply), Terraform hlási *Saved plan is stale* a plán treba urobiť znova. S lokálnym state ho musíš skopírovať spolu s plánom. V pipeline je state v S3, takže oba joby vidia ten istý.
+
+</Solution>

@@ -1,0 +1,320 @@
+---
+title: for_each
+description: Problém count s tromi VM v praxi, for_each nad množinou cez toset, each.key a each.value, mená cez index a tolist, adresy resourcov s kľúčom, chyby pri refaktoringu, zmazanie jednej VM bez dotyku ostatných a čítanie plánu.
+kind: chapter
+day: 3
+sidebar:
+  order: 9
+  label: 09 · for_each
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- `count` sleduje resourcy podľa **poradia** (`[0]`, `[1]`…). **`for_each`** podľa **kľúča** — pri VM je kľúčom IP: `openstack_compute_instance_v2.student-vm["<IP_VM1>"]`.
+- `for_each` chce **množinu** (`set`) alebo **mapu**. Zo zoznamu IP spravíš množinu cez **`toset([...])`**.
+- V resource sú **`each.key`** a **`each.value`** — pri množine je oboje tá istá hodnota (IP). Odkazy idú cez `[each.key]`, nie `[count.index]`.
+- Zmažeš IP zo zoznamu → zmaže sa **iba tá VM**. Ostatné ostanú (nanajvýš sa premenujú, ak meno počítaš z poradia).
+- Pri jednoduchých veciach (pravidlá pre porty) `count` stačí. Pri zoznamoch strojov, z ktorých sa niekedy maže, používaj `for_each`.
+</KeyPoints>
+
+## Problém count naživo
+
+Ráno 3. dňa pribudla v `02-multiple-instances` tretia IP. Plán ukázal 15 resourcov (5 × 3) a tri VM vznikli paralelne za približne minútu. Nový stroj = nová IP v zozname — nič iné.
+
+```bash
+terraform apply -auto-approve     # bez otázky yes (a bez uloženého plánu)
+terraform state list | wc -l      # 18 = 3 data sources + 15 resourcov
+```
+
+`terraform state list | wc -l` je rýchla kontrola, koľko toho Terraform spravuje — nemusíš rátať resourcy v manifestoch.
+
+Potom lektor zakomentoval **prvú** IP. Plán ukázal *destroy* pri resourcoch s indexom `[2]` a zmeny pri `[0]` a `[1]`:
+
+> *When you use count, Terraform tracks resources strictly by the numerical position. If you decommission the first, the remaining items shift forward.* — odpoveď AI, ktorú lektor čítal
+
+Druhá IP sa posunula na index `[0]`, tretia na `[1]`. Terraform to vidí ako zmenu konfigurácie a nahradil **aj obe VM, ktoré mali ostať**. Na produkcii: výpadok, incident priority 1. Ak si plán neprečítaš a potom vidíš, že „VM na druhej IP predsa beží“, ani si nevšimneš, že je to nový stroj.
+
+## for_each
+
+**`for_each`** je meta-argument ako `count`, ale prechádza **množinu alebo mapu** a každý resource označí **kľúčom**, nie poradím. Keď z množiny zmizne jeden kľúč, zmizne len jeho resource.
+
+Refaktoring v novom priečinku `02-multiple-instances-refactored` (kópia `02`, **nové UUID v `backend.tf`**):
+
+```hcl title="02-multiple-instances-refactored/locals.tf"
+locals {
+  ip_address = toset([
+    "<IP_VM1>",
+    "<IP_VM2>",
+    "<IP_VM3>",
+  ])
+
+  ip_address_list = tolist(local.ip_address)
+  subnet_id       = "<SUBNET_ID>"
+  network_id      = "<NETWORK_ID>"
+}
+```
+
+- **`toset([...])`** — zo zoznamu spraví **množinu**: unikátne reťazce bez poradia. To `for_each` potrebuje (zoznam priamo nezoberie).
+- **`ip_address_list = tolist(local.ip_address)`** — tá istá množina späť ako zoznam. Je tu len kvôli **menám** VM (`-01`, `-02`, …), ktoré potrebujú poradové číslo.
+
+```hcl title="02-multiple-instances-refactored/instances.tf"
+resource "openstack_blockstorage_volume_v3" "data0" {
+  for_each             = local.ip_address
+  name                 = "data0"
+  size                 = 20
+  enable_online_resize = true
+  volume_type          = "SSD"
+  availability_zone    = openstack_compute_instance_v2.student-vm[each.key].availability_zone
+}
+
+resource "openstack_networking_port_v2" "primary_port" {
+  for_each   = local.ip_address
+  name       = format("port-%02d", index(local.ip_address_list, each.key) + 1)
+  network_id = local.network_id
+  security_group_ids = [
+    data.openstack_networking_secgroup_v2.sg-student.id,
+    data.openstack_networking_secgroup_v2.sg-academy-default.id,
+  ]
+  admin_state_up = "true"
+  fixed_ip {
+    subnet_id  = local.subnet_id
+    ip_address = each.key
+  }
+}
+
+resource "openstack_compute_instance_v2" "student-vm" {
+  for_each          = local.ip_address
+  name              = format("student-vm-%02d", index(local.ip_address_list, each.key) + 1)
+  image_name        = "Standard_Ubuntu_22.04_latest"
+  flavor_name       = "s3.medium.4"
+  availability_zone = "eu-de-03"
+  key_pair          = data.openstack_compute_keypair_v2.student-keypair.name
+  user_data         = file("mount_VM.sh")
+
+  network {
+    port = openstack_networking_port_v2.primary_port[each.key].id
+  }
+}
+
+resource "null_resource" "provision" {
+  for_each = local.ip_address
+
+  triggers = {
+    build_number = timestamp()
+  }
+
+  provisioner "local-exec" {
+    command = "until ssh -i \"$HOME/.ssh/id_ed25519\" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no ubuntu@${each.value} true; do sleep 2; done && printf '[server]\n%s ansible_ssh_private_key_file=~/.ssh/id_ed25519 ansible_ssh_common_args=\"-o StrictHostKeyChecking=no\" ansible_ssh_user=ubuntu\n' '${each.value}' > inventory-test-${openstack_compute_instance_v2.student-vm[each.key].name} && ansible-playbook -i inventory-test-${openstack_compute_instance_v2.student-vm[each.key].name} install-httpd-ubuntu.yml"
+  }
+}
+
+resource "openstack_compute_volume_attach_v2" "data0" {
+  for_each    = local.ip_address
+  instance_id = openstack_compute_instance_v2.student-vm[each.key].id
+  volume_id   = openstack_blockstorage_volume_v3.data0[each.key].id
+}
+```
+
+(Data sources sú rovnaké ako v `02`.) Čo sa zmenilo — v princípe len `count` → `for_each` a `count.index` → `each.key`:
+
+| count | for_each |
+| --- | --- |
+| `count = length(local.ip_address)` | `for_each = local.ip_address` |
+| `local.ip_address[count.index]` | `each.key` (alebo `each.value`) |
+| `…primary_port[count.index].id` | `…primary_port[each.key].id` |
+| `format("vm-%02d", count.index + 1)` | `format("vm-%02d", index(local.ip_address_list, each.key) + 1)` |
+| adresa `student-vm[0]` | adresa `student-vm["<IP_VM1>"]` |
+
+- **`each.key` a `each.value`** — pri mape kľúč a hodnota. Pri **množine** sú obe **rovnaké** (prvok množiny, tu IP). Lektora to najprv mýlilo, kým AI nevysvetlila, že množina nemá páry kľúč–hodnota.
+- **`index(zoznam, hodnota)`** vráti pozíciu hodnoty v zozname. Pre meno VM sa preto používa `ip_address_list` — v množine sa indexovať nedá.
+- Nahradiť `count.index` → `each.key` v celom súbore ide vo vim cez `:%s/count.index/each.key/g`, vo VS Code cez Ctrl+H.
+
+### Chyby pri refaktoringu
+
+| Chyba | Príčina |
+| --- | --- |
+| *Invalid index* pri `local.ip_address[each.key]` | do **množiny** sa nedá indexovať hranatými zátvorkami. Hodnotu už máš v `each.value` |
+| *Invalid reference* / zmes chýb | v niektorom resource ostal `count` (alebo `count.index`) — `count` a `for_each` sa nedajú miešať v jednom bloku a všade musí byť ten istý prístup |
+| *Missing required provider* pri `validate` | v novom priečinku najprv `terraform init` |
+| `each_key` | preklep — správne **`each.key`** s bodkou |
+| plán ukáže 10 namiesto 15 | jedna IP ostala zakomentovaná |
+
+Postup lektora: druhé okno so vzorovým súborom a prepisovanie po blokoch, nie kopírovanie celého súboru. Formátovanie na konci doladí `terraform fmt`.
+
+### Plán s kľúčmi
+
+```text
+  # openstack_compute_instance_v2.student-vm["<IP_VM1>"] will be created
+  # openstack_compute_instance_v2.student-vm["<IP_VM2>"] will be created
+  # openstack_compute_instance_v2.student-vm["<IP_VM3>"] will be created
+…
+Plan: 15 to add, 0 to change, 0 to destroy.
+```
+
+Namiesto `[0]`, `[1]` vidíš priamo IP — z plánu je hneď jasné, ktorého stroja sa zmena týka.
+
+## Zmazanie jednej VM
+
+Zakomentuješ prvú IP:
+
+```hcl
+  ip_address = toset([
+    # "<IP_VM1>",
+    "<IP_VM2>",
+    "<IP_VM3>",
+  ])
+```
+
+```text
+  # openstack_compute_instance_v2.student-vm["<IP_VM1>"] will be destroyed
+  # (because key ["<IP_VM1>"] is not in for_each map)
+…
+  # openstack_compute_instance_v2.student-vm["<IP_VM2>"] will be updated in-place
+      ~ name = "student-vm-02" -> "student-vm-01"
+…
+Plan: …, 4 to change, 7 to destroy.
+```
+
+- **Zmaže sa len prvá VM** (port, VM, disk, pripojenie, null_resource), všetko s kľúčom `<IP_VM1>`.
+- Ostatné dve sa len **premenujú na mieste** — meno sa počíta z poradia v zozname, ktoré sa posunulo (`-02` → `-01`). VM bežia ďalej, Ansible na nich prešiel bez zmeny.
+- Ak chceš mená bez preberania poradia, odvoď ich z kľúča alebo použi mapu (`node1 = "<IP_VM1>"`).
+
+:::caution[Poradie v množine]
+Množina nemá poradie, ktoré si napísal. `tolist(toset(...))` vráti prvky **zoradené ako reťazce**. `10.0.0.10` je pred `10.0.0.9`, takže čísla v menách nemusia sedieť s poradím v súbore.
+:::
+
+Lektorova rada k čítaniu plánu: sústreď sa na to, čo sa **zmaže**. `null_resource` je nezaujímavý, ale disk áno — a pri ktorom stroji. Plán pri `for_each` ukazuje IP, takže rýchlo prebehneš: „destroy sa týka len `<IP_VM1>`, ostatné sú in-place.“ Aj keď VM vznikne o 10 minút znova, nemusí — API neodpovie, stroj nenaštartuje a namiesto 10 minút stojíš niekoľko hodín. Najcennejšie sú dáta, nie stroje.
+
+Na záver dňa lektor prvú IP vrátil a zakomentoval **tretiu**. Tá ostala voľná pre load balancer:
+
+```text
+  # …["<IP_VM1>"] will be created
+  # …["<IP_VM3>"] will be destroyed
+```
+
+Takéto zmeny môžeš robiť aj viac naraz (iný flavor, iný obraz, iné IP). Terraform si s tým poradí a ukáže všetko v jednom pláne. V GitLabe je lepšie jedna pipeline so všetkými zmenami ako tri po sebe.
+
+## Otestuj sa
+
+<Question q="Prečo count pri zmazaní prvej IP nahradil aj ostatné VM, a for_each nie?">
+`count` sleduje resourcy podľa indexu — po zmazaní prvej položky sa ďalšie posunú (`[1]`→`[0]`…) a Terraform ich vidí ako zmenené. `for_each` sleduje resourcy podľa kľúča (IP). Zmizne len kľúč, ktorý z množiny vypadol.
+</Question>
+
+<Question q="Prečo je zoznam IP zabalený do `toset()`?">
+`for_each` prijme len množinu (`set`) alebo mapu. `toset()` urobí zo zoznamu množinu unikátnych reťazcov.
+</Question>
+
+<Question q="Čo je `each.key` a `each.value` pri `for_each` nad množinou?">
+Obe sú rovnaké — prvok množiny (tu IP adresa). Rozdiel majú len pri mape (kľúč a hodnota).
+</Question>
+
+<Question q="Prečo `local.ip_address[each.key]` hlási *Invalid index*?">
+`local.ip_address` je množina a do množiny sa nedá indexovať. Prvok máš priamo v `each.key`/`each.value`. Index (napr. pre meno) zistíš cez `index(tolist(...), each.key)`.
+</Question>
+
+<Question q="Ako vyzerá adresa VM v state pri `for_each`?">
+`openstack_compute_instance_v2.student-vm["<IP_VM1>"]` — s kľúčom v hranatých zátvorkách a úvodzovkách.
+</Question>
+
+<Question q="Prečo sa po zmazaní prvej IP ostatné VM premenovali?">
+Meno sa počíta z poradia v zozname (`index(ip_address_list, each.key) + 1`). Keď prvá IP vypadne, ostatné posunú poradie a meno sa zmení (update in-place). VM sa nenahradia.
+</Question>
+
+## Cvičenia
+
+### 9.1 · for_each lokálne
+
+Prepíš cvičenie 8.1 (súbory `env-01.txt` … pre `dev`, `test`, `prod`) na `for_each`. Súbory nech sa volajú podľa prostredia (`dev.txt`…). Potom zmaž `dev` a pozri plán.
+
+<p class="practises">Precvičíš: `for_each`, `toset`, `each.key`.</p>
+
+<Solution>
+
+```hcl
+locals {
+  prostredia = toset(["dev", "test", "prod"])
+}
+
+resource "local_file" "env" {
+  for_each = local.prostredia
+  filename = "${path.module}/${each.key}.txt"
+  content  = "${each.value}\n"
+}
+```
+
+```bash
+terraform apply
+terraform state list
+# local_file.env["dev"]
+# local_file.env["prod"]
+# local_file.env["test"]
+```
+
+Po zmazaní `"dev"`:
+
+```text
+  # local_file.env["dev"] will be destroyed
+  # (because key ["dev"] is not in for_each map)
+Plan: 0 to add, 0 to change, 1 to destroy.
+```
+
+Ostatné dva súbory sa nemenia — porovnaj s cvičením 8.2.
+
+</Solution>
+
+### 9.2 · Mapa namiesto množiny
+
+Uprav VM z kapitoly tak, aby kľúčom bolo meno a hodnotou IP: `{ "vm-a" = "<IP_VM1>", "vm-b" = "<IP_VM2>" }`. Meno VM nech je kľúč (bez `index`).
+
+<p class="practises">Precvičíš: `for_each` nad mapou, `each.key` vs. `each.value`.</p>
+
+<Solution>
+
+```hcl
+locals {
+  vms = {
+    "vm-a" = "<IP_VM1>"
+    "vm-b" = "<IP_VM2>"
+  }
+}
+
+resource "openstack_networking_port_v2" "primary_port" {
+  for_each   = local.vms
+  name       = "port-${each.key}"
+  network_id = local.network_id
+  fixed_ip {
+    subnet_id  = local.subnet_id
+    ip_address = each.value
+  }
+}
+
+resource "openstack_compute_instance_v2" "student-vm" {
+  for_each = local.vms
+  name     = "student-${each.key}"
+  # …
+  network {
+    port = openstack_networking_port_v2.primary_port[each.key].id
+  }
+}
+```
+
+Mapa netreba `toset` (je to už mapa). Po zmazaní `vm-a` sa `vm-b` vôbec nezmení — meno nezávisí od poradia. Takto je postavený aj load balancer v [10. kapitole](/devops-notes/terraform/elb/) (`node1`, `node2`).
+
+</Solution>
+
+### 9.3 · Count, alebo for_each?
+
+Rozhodni a zdôvodni: (1) tri pravidlá pre porty 80, 443, 8080, (2) VM pre každého člena tímu, (3) päť rovnakých pracovných VM, ktoré sa vždy pridávajú aj uberajú na konci.
+
+<p class="practises">Precvičíš: voľba `count` vs. `for_each`.</p>
+
+<Solution>
+
+1. Stačí `count` (ako na kurze) — ale ak by si niekedy odobral 443 zo stredu, posunie sa 8080. Bezpečnejšie je `for_each = toset(["80", "443", "8080"])`.
+2. **`for_each`** s menom ako kľúčom — ľudia odchádzajú v ľubovoľnom poradí.
+3. `count` ide — pridávanie a uberanie na konci indexy neposúva. Ale `for_each` nič nestojí a chráni pred chybou.
+
+</Solution>

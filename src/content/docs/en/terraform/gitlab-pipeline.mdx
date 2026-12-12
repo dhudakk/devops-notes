@@ -1,0 +1,392 @@
+---
+title: GitLab — a pipeline for Terraform
+description: The manifest/01-simple_instance layout, moving from openstack to opentelekomcloud, a provider without credentials, the OS_* and AWS_* CI/CD variables, the private key as a File variable, a .gitlab-ci.yml with a plan and a manual apply, the merge request, errors (v2 disk, user_data), squash and reset, and deleting by commenting out.
+kind: chapter
+day: 3
+sidebar:
+  order: 12
+  label: 12 · Pipeline for Terraform
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- The manifests live in **`manifest/<directory>/`**, `.gitlab-ci.yml` in the repository **root**. Every directory has its own `backend.tf` with a new UUID.
+- **`provider "opentelekomcloud" {}`** is empty — credentials come from the project's **CI/CD variables** (`OS_*`, `AWS_*`, masked). The private key is a **File**-type variable that the job copies into `~/.ssh`.
+- The pipeline: **plan** (`plan -out`, the plan as an **artifact**) runs in the merge request and on `main`. **apply** (`apply -input=false $PLAN`) only on `main`, **manually** (`when: manual`), and after the plan (`needs`).
+- The flow: branch → push (no pipeline) → **merge request** (plan) → review → merge → plan on `main` → **manual apply**.
+- Deleting: comment out the content of `instance.tf` (not `backend.tf`, `provider.tf`) → merge request → plan *N to destroy* → merge → apply.
+</KeyPoints>
+
+## Repository layout
+
+A new branch from `main` (you can't push to `main`):
+
+```bash
+git checkout main && git pull origin main
+git checkout -b first_vm
+mkdir -p manifest/01-simple_instance
+```
+
+```text
+<project>/
+├── .gitlab-ci.yml                   ← in the root, next to README.md
+├── README.md
+└── manifest/
+    └── 01-simple_instance/
+        ├── provider.tf
+        ├── backend.tf               ← a new UUID
+        ├── locals.tf
+        ├── instance.tf              ← from 04-single-instance_local-exec
+        ├── install-httpd-ubuntu.yml
+        └── index.html
+```
+
+The layout resembles the lecturer's team's real projects (`manifest/`, a directory per unit). The directory names must match the paths in `.gitlab-ci.yml` exactly — `01-simple_instance` with both a dash and an underscore.
+
+## Switching to opentelekomcloud
+
+Everything in the pipeline goes through the `opentelekomcloud` provider:
+
+```hcl title="manifest/01-simple_instance/provider.tf"
+terraform {
+  required_version = ">= 0.14.9"
+  required_providers {
+    opentelekomcloud = {
+      source  = "opentelekomcloud/opentelekomcloud"
+      version = "1.37.15"
+    }
+  }
+}
+
+provider "opentelekomcloud" {
+  #credentials from ENV
+}
+```
+
+In the `instance.tf` from `04` it's enough to replace the prefix: VS Code **Ctrl+H**, `openstack_` → `opentelekomcloud_`, *Replace all*. In 90 % of cases the resources have the same names. The pipeline shows the differences:
+
+| Error | Cause | Fix |
+| --- | --- | --- |
+| *Invalid resource type* for the disk | `opentelekomcloud` only has the disk in **v2** (v3 is a different resource, `…_evs_volume_v3`) | `…_blockstorage_volume_v2` **and** change `volume_id` in the disk attachment |
+| *Unsupported argument* | v2 has no `enable_online_resize` | delete/comment it out |
+| `file("mount_VM.sh")` — the file doesn't exist | the script wasn't copied into the repository | comment out `user_data`; the disk then isn't mounted (we already know how that works) |
+
+```text
+Error: Invalid resource type
+
+The provider opentelekomcloud/opentelekomcloud does not support resource type
+"opentelekomcloud_blockstorage_volume_v3".
+
+Error: Unsupported argument
+
+An argument named "enable_online_resize" is not expected here.
+```
+
+```hcl title="manifest/01-simple_instance/instance.tf (changed parts)"
+resource "opentelekomcloud_compute_instance_v2" "student-vm" {
+  name              = "student-vm01"
+  image_name        = "Standard_Ubuntu_22.04_latest"
+  flavor_name       = "s3.medium.8"
+  availability_zone = "eu-de-03"
+  key_pair          = data.opentelekomcloud_compute_keypair_v2.student-keypair.name
+  # user_data       = file("mount_VM.sh")
+
+  network {
+    port = opentelekomcloud_networking_port_v2.primary_port.id
+  }
+}
+
+resource "opentelekomcloud_blockstorage_volume_v2" "data0" {
+  name              = "data0"
+  size              = 20
+  volume_type       = "SSD"
+  availability_zone = opentelekomcloud_compute_instance_v2.student-vm.availability_zone
+}
+
+resource "opentelekomcloud_compute_volume_attach_v2" "data0" {
+  instance_id = opentelekomcloud_compute_instance_v2.student-vm.id
+  volume_id   = opentelekomcloud_blockstorage_volume_v2.data0.id
+}
+```
+
+The data sources (`opentelekomcloud_networking_secgroup_v2`, `opentelekomcloud_compute_keypair_v2`) and the `null_resource` with `local-exec` stay. The security groups and keypair from `00-tenant-base` on the bastion still exist — the pipeline only reads them.
+
+### Your own page
+
+Instead of the Apache default page, your own `index.html`:
+
+```html title="manifest/01-simple_instance/index.html"
+<html>
+<body>
+<h1>Best training Ever</h1>
+</body>
+</html>
+```
+
+```yaml title="manifest/01-simple_instance/install-httpd-ubuntu.yml"
+- hosts: server
+  remote_user: ubuntu
+  become: true
+  vars:
+    project_root: /var/www/html
+  tasks:
+  - name: Configure proxy
+    blockinfile:
+      path: /etc/environment
+      block: |
+        http_proxy="http://<PROXY>:3128"
+        https_proxy="http://<PROXY>:3128"
+    ignore_errors: true
+  - name: Install Apache2 Webserver
+    apt: name=apache2 state=latest
+  - name: Place the index file at project root
+    copy: src=index.html dest={{ project_root }}/index.html owner=root group=root mode=0644
+  - name: Enable Apache on system reboot
+    service: name=apache2 enabled=yes
+    notify: restart apache
+  handlers:
+  - name: restart apache
+    service: name=apache2 state=restarted
+```
+
+New are the `project_root` variable and the `copy` task that uploads `index.html` to the web root.
+
+## CI/CD variables
+
+The credentials from `provider.tf` and from `~/.bashrc` on the bastion go into the project's **Settings → CI/CD → Variables** (not the group's):
+
+| Key | Value | Settings |
+| --- | --- | --- |
+| `AWS_ACCESS_KEY_ID` | the OBS access key (S3 backend) | Masked |
+| `AWS_SECRET_ACCESS_KEY` | the OBS secret key | Masked |
+| `OS_AUTH_URL` | `https://iam.eu-de.otc.t-systems.com:443/v3` | Masked |
+| `OS_USERNAME` | `<USER>` | Masked |
+| `OS_PASSWORD` | `<PASSWORD>` | Masked |
+| `OS_PROJECT_ID` | `<TENANT_ID>` | Masked |
+| `OS_USER_DOMAIN_NAME` | `<DOMAIN>` | Masked |
+| `SSH_PRIVATE_KEY` | the content of the private key from the bastion | **Type: File**, Visible |
+
+- The `opentelekomcloud` provider reads `OS_*` itself, the `s3` backend reads `AWS_*` itself — that's why the `provider` block is empty. The region (`OS_REGION_NAME`) wasn't needed in the course.
+- **Masked** — the value shows up as `[MASKED]` in the job log even if someone `echo`es it. Project variables are visible only to the project. (Group variables would be inherited by every project — the lecturer deliberately avoided that.)
+- The password isn't in Git — GitLab is scanned for secrets regularly (GitGuardian).
+- **`SSH_PRIVATE_KEY`** — the same key that's in `local-exec` (matching the public key in the keypair). Type **File**: GitLab writes the content into a temporary file and the variable holds the **path** to it. A multi-line key can't be masked, hence *Visible*. The job never prints it.
+- The key **must end with an empty line** (the file must end with a newline). Otherwise `ssh` rejects the key — last year they spent a very long time finding that bug.
+
+## .gitlab-ci.yml
+
+```yaml title=".gitlab-ci.yml (branch first_vm)"
+image:
+  name: $CI_REGISTRY_IMAGE/terraform:1.5.7-alpine
+
+variables:
+  PLAN: plan.tfplan
+  ANSIBLE_FORCE_COLOR: "true"
+
+stages:
+  - plan_vm
+  - apply_vm
+
+plan:01-simple_instance:
+  stage: plan_vm
+  script:
+    - cd ./manifest/01-simple_instance
+    - terraform init
+    - terraform plan -out=$PLAN
+  artifacts:
+    paths:
+      - ./manifest/01-simple_instance/$PLAN
+  only:
+    changes:
+      - manifest/01-simple_instance/**/*
+    refs:
+      - merge_requests
+      - main
+
+apply:01-simple_instance:
+  stage: apply_vm
+  script:
+    - cd ./manifest/01-simple_instance
+    - cat "${SSH_PRIVATE_KEY}" > ~/.ssh/id_ed25519
+    - chmod 600 ~/.ssh/*
+    - terraform init
+    - terraform apply -input=false $PLAN
+    - terraform state list
+  needs:
+    - plan:01-simple_instance
+  when: manual
+  only:
+    changes:
+      - manifest/01-simple_instance/**/*
+    refs:
+      - main
+```
+
+- **`image`** — the image from [chapter 11](/devops-notes/en/terraform/gitlab-image/). In the course, the full path copied from the Container Registry (from your own project, not the lecturer's). `$CI_REGISTRY_IMAGE` is the same path through a predefined variable.
+- **`ANSIBLE_FORCE_COLOR`** — coloured Ansible output in the job log too.
+- **plan**: `cd` into the directory (the job runs in the repository root), `init` (every job starts from scratch), `plan -out=$PLAN`. The plan is saved as an **artifact** — handed over to the apply job. This is exactly why `-out` was practised on the bastion ([chapter 2](/devops-notes/en/terraform/prvy-resource/#a-saved-plan)).
+- **`only: changes`** — the job runs only when files in `manifest/01-simple_instance/` change. **`only: refs`** — the plan in a merge request and on `main`, the apply **only on `main`**.
+- **apply**: the key from the File variable into `~/.ssh/id_ed25519` (the name must match the path in `local-exec`), `chmod 600`, `init`, **`apply -input=false $PLAN`** — carries out the plan artifact. `-input=false` turns off all interactive prompts (in CI the job would just hang). `state list` at the end prints what's deployed.
+- **`needs`** — apply waits for the plan and takes its artifact. **`when: manual`** — a person starts apply with the ▶ button after reading the plan.
+
+:::tip[rules instead of only]
+`only`/`except` is GitLab's older syntax. The lecturer had it from last year and mentioned that newer projects use `rules`. The plan would look like this:
+
+```yaml
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH == "main"
+      changes:
+        - manifest/01-simple_instance/**/*
+```
+:::
+
+## The merge request
+
+```bash
+git add .
+git commit -m "feat: first vm"
+git push -u origin first_vm
+```
+
+1. **Push to the branch — no pipeline runs.** That's intentional: `refs` are only `merge_requests` and `main`.
+2. **Create merge request** (`first_vm` → `main`). Don't turn on *Set auto-merge*. The **plan** runs in the merge request — read in its log what will happen.
+3. Fix errors (the v2 disk, `user_data`) on the same branch and push again. The merge request updates and the pipeline runs again. Pushing five or six times until the change is done is normal. **Better to experiment in a merge request than live in `main`.**
+4. **Review** — in a team a colleague checks the code and the plan, leaves a comment ("you have a bug on line 34"), and **approves**. Merging can be blocked until there's an approval (e.g. only from seniors).
+5. **Merge** → on `main` the **plan runs again** (it must match the one in the merge request) and **apply** waits to be started manually.
+6. ▶ **apply** → the VM is created and Ansible deploys the page:
+
+```bash
+curl http://<IP_VM1>        # <h1>Best training Ever</h1>
+```
+
+The lecturer: *"Lots of people see a green job and click apply. Did you read the plan? No."*
+
+### Commits and squash
+
+One commit should match one logical change (one Jira task). In the lecturer's team a commit carries the Jira ticket number, e.g. `feature/ABC-123 first vm`. With several attempts (*test1*, *test2*, *now it works*) combine them on merge — **Squash commits** in the merge request.
+
+After a squash, `main` has a different commit from your local branch. To keep working on the same branch:
+
+```bash
+git fetch origin main
+git reset --hard origin/main     # CAREFUL: throws away local changes on the branch
+git log --oneline --decorate     # first_vm, main, origin/main on the same commit
+```
+
+Or, more safely — a new branch from the current `main`:
+
+```bash
+git checkout main
+git pull origin main             # "up to date" doesn't mean you have everything
+git checkout -b destroy_vm
+```
+
+Without a squash and with fast-forward merge, the branch matches `main` after the merge and you can carry on without a reset. `git fetch` only downloads information about remote branches (*tracking*); `git pull` also merges it into the current branch.
+
+## Deleting by commenting out
+
+So the VM doesn't run overnight, no `terraform destroy` is needed (and the pipeline doesn't even have one):
+
+1. In `instance.tf` select everything (Ctrl+A) and comment it out (Ctrl+/ with the HashiCorp extension). Or rename the file so it doesn't end in `.tf`.
+2. **Don't** comment out `backend.tf` (Terraform must have somewhere to record that there are 0 resources), `provider.tf` (without it `init` doesn't work), or `locals.tf` (it does nothing).
+3. Commit, push, merge request → the plan:
+
+```text
+Plan: 0 to add, 0 to change, 5 to destroy.
+```
+
+4. Merge → ▶ apply → the VM, port, disk, attachment, and null_resource are gone.
+
+All the resources are in one `instance.tf`, so commenting out one file is enough. Split into `block_storage.tf`, `compute.tf`… you'd have to comment out all of them. The saving is small (a few euros a night), but with thousands of VMs it's thousands of euros.
+
+Next time just uncomment the code and go through the same flow — the VM comes back.
+
+## Test yourself
+
+<Question q='Why is the `provider "opentelekomcloud" {}` block empty in the pipeline?'>
+The credentials come from the project's CI/CD variables (`OS_AUTH_URL`, `OS_USERNAME`, `OS_PASSWORD`, `OS_PROJECT_ID`, `OS_USER_DOMAIN_NAME`), which the provider reads itself. So the password isn't in Git.
+</Question>
+
+<Question q="Why is `SSH_PRIVATE_KEY` a File variable, and how is it used?">
+The key has several lines and the provisioner needs it as a file. GitLab writes the content into a temporary file and the variable holds the path. The job runs `cat "${SSH_PRIVATE_KEY}" > ~/.ssh/id_ed25519` and `chmod 600`. The file must end with a newline.
+</Question>
+
+<Question q="Why didn't a pipeline start after pushing to the `first_vm` branch?">
+`only: refs` is `merge_requests` and `main`. The pipeline runs only once a merge request is created (plan) and after the merge into `main` (plan and apply).
+</Question>
+
+<Question q="How does the plan get from the plan job to the apply job?">
+As an artifact — `plan -out=$PLAN` and `artifacts: paths`. The apply job has `needs: [plan:…]`, so it downloads the artifact and runs `terraform apply -input=false $PLAN`.
+</Question>
+
+<Question q="Why is apply `when: manual`?">
+So a person starts it only after reading the plan. An automatic apply would also carry out an unwanted destroy.
+</Question>
+
+<Question q="How do you delete the VM in the pipeline, and what mustn't you comment out?">
+Comment out the content of `instance.tf` (the resources); through a merge request and apply they're deleted. Don't comment out `backend.tf` (the state) or `provider.tf` (without it `init` doesn't work).
+</Question>
+
+<Question q="Why did `blockstorage_volume_v3` fail with `opentelekomcloud`?">
+The `opentelekomcloud` provider doesn't have it — the disk is `opentelekomcloud_blockstorage_volume_v2` (without `enable_online_resize`). The reference in `volume_attach` must change too.
+</Question>
+
+## Exercises
+
+### 12.1 · A second VM in the pipeline
+
+Add `manifest/02-simple_instance` with the second IP to the repository, and jobs for it to `.gitlab-ci.yml`. What do you have to change?
+
+<p class="practises">Practises: copying a project, a new UUID, jobs in `.gitlab-ci.yml`.</p>
+
+<Solution>
+
+```bash
+cp -r manifest/01-simple_instance manifest/02-simple_instance
+uuidgen    # → a new key in manifest/02-simple_instance/backend.tf
+```
+
+In `02`: `locals.tf` → `<IP_VM2>`, `instance.tf` → VM name `student-vm02`. In `.gitlab-ci.yml` copy both jobs and change `01-simple_instance` to `02-simple_instance` everywhere (in `changes`, `artifacts`, and `needs` too):
+
+```yaml
+plan:02-simple_instance:
+  stage: plan_vm
+  script:
+    - cd ./manifest/02-simple_instance
+    - terraform init
+    - terraform plan -out=$PLAN
+  artifacts:
+    paths:
+      - ./manifest/02-simple_instance/$PLAN
+  only:
+    changes:
+      - manifest/02-simple_instance/**/*
+    refs:
+      - merge_requests
+      - main
+```
+
+That's the day 4 task.
+
+</Solution>
+
+### 12.2 · A pipeline plan, locally
+
+Without GitLab, simulate two jobs: in one directory run `plan -out=plan.tfplan` (the project from exercise 2.1), copy the whole directory elsewhere (like an artifact + checkout), and there run `init` and `apply -input=false plan.tfplan`.
+
+<p class="practises">Practises: handing a plan between jobs, `-input=false`.</p>
+
+<Solution>
+
+```bash
+cd job1 && terraform init && terraform plan -out=plan.tfplan
+cp -r ../job1 ../job2 && cd ../job2 && rm -rf .terraform
+terraform init
+terraform apply -input=false plan.tfplan
+```
+
+A plan is tied to the state. If the state changes between plan and apply (another apply), Terraform reports *Saved plan is stale* and you have to plan again. With a local state you must copy it along with the plan. In the pipeline the state is in S3, so both jobs see the same one.
+
+</Solution>

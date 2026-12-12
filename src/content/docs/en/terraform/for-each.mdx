@@ -1,0 +1,320 @@
+---
+title: for_each
+description: The count problem with three VMs in practice, for_each over a set via toset, each.key and each.value, names via index and tolist, resource addresses with keys, refactoring errors, deleting one VM without touching the others, and reading the plan.
+kind: chapter
+day: 3
+sidebar:
+  order: 9
+  label: 09 · for_each
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- `count` tracks resources by **position** (`[0]`, `[1]`…). **`for_each`** by **key** — for VMs the key is the IP: `openstack_compute_instance_v2.student-vm["<IP_VM1>"]`.
+- `for_each` wants a **set** or a **map**. Turn a list of IPs into a set with **`toset([...])`**.
+- Inside the resource you have **`each.key`** and **`each.value`** — for a set both are the same value (the IP). References go through `[each.key]`, not `[count.index]`.
+- Remove an IP from the list → **only that VM** is deleted. The others stay (at most they're renamed, if the name is computed from the position).
+- For simple things (port rules) `count` is fine. For lists of machines you sometimes delete from, use `for_each`.
+</KeyPoints>
+
+## The count problem in practice
+
+On the morning of day 3 a third IP was added in `02-multiple-instances`. The plan showed 15 resources (5 × 3) and three VMs were created in parallel in about a minute. A new machine = a new IP in the list — nothing else.
+
+```bash
+terraform apply -auto-approve     # no yes prompt (and no saved plan)
+terraform state list | wc -l      # 18 = 3 data sources + 15 resources
+```
+
+`terraform state list | wc -l` is a quick check of how much Terraform manages — no need to count resources in the manifests.
+
+Then the lecturer commented out the **first** IP. The plan showed *destroy* for resources with index `[2]` and changes for `[0]` and `[1]`:
+
+> *When you use count, Terraform tracks resources strictly by the numerical position. If you decommission the first, the remaining items shift forward.* — the AI answer the lecturer read out
+
+The second IP moved to index `[0]`, the third to `[1]`. Terraform sees that as a configuration change and replaced **both VMs that should have stayed** too. In production: an outage, a priority-1 incident. If you don't read the plan and then see that "the VM on the second IP is running anyway", you won't even notice it's a new machine.
+
+## for_each
+
+**`for_each`** is a meta-argument like `count`, but it iterates over a **set or a map** and labels each resource with a **key** rather than a position. When one key disappears from the set, only its resource disappears.
+
+The refactoring in a new directory `02-multiple-instances-refactored` (a copy of `02`, **a new UUID in `backend.tf`**):
+
+```hcl title="02-multiple-instances-refactored/locals.tf"
+locals {
+  ip_address = toset([
+    "<IP_VM1>",
+    "<IP_VM2>",
+    "<IP_VM3>",
+  ])
+
+  ip_address_list = tolist(local.ip_address)
+  subnet_id       = "<SUBNET_ID>"
+  network_id      = "<NETWORK_ID>"
+}
+```
+
+- **`toset([...])`** — turns the list into a **set**: unique strings with no order. That's what `for_each` needs (it won't take a list directly).
+- **`ip_address_list = tolist(local.ip_address)`** — the same set back as a list. It's only there for the VM **names** (`-01`, `-02`, …), which need a sequence number.
+
+```hcl title="02-multiple-instances-refactored/instances.tf"
+resource "openstack_blockstorage_volume_v3" "data0" {
+  for_each             = local.ip_address
+  name                 = "data0"
+  size                 = 20
+  enable_online_resize = true
+  volume_type          = "SSD"
+  availability_zone    = openstack_compute_instance_v2.student-vm[each.key].availability_zone
+}
+
+resource "openstack_networking_port_v2" "primary_port" {
+  for_each   = local.ip_address
+  name       = format("port-%02d", index(local.ip_address_list, each.key) + 1)
+  network_id = local.network_id
+  security_group_ids = [
+    data.openstack_networking_secgroup_v2.sg-student.id,
+    data.openstack_networking_secgroup_v2.sg-academy-default.id,
+  ]
+  admin_state_up = "true"
+  fixed_ip {
+    subnet_id  = local.subnet_id
+    ip_address = each.key
+  }
+}
+
+resource "openstack_compute_instance_v2" "student-vm" {
+  for_each          = local.ip_address
+  name              = format("student-vm-%02d", index(local.ip_address_list, each.key) + 1)
+  image_name        = "Standard_Ubuntu_22.04_latest"
+  flavor_name       = "s3.medium.4"
+  availability_zone = "eu-de-03"
+  key_pair          = data.openstack_compute_keypair_v2.student-keypair.name
+  user_data         = file("mount_VM.sh")
+
+  network {
+    port = openstack_networking_port_v2.primary_port[each.key].id
+  }
+}
+
+resource "null_resource" "provision" {
+  for_each = local.ip_address
+
+  triggers = {
+    build_number = timestamp()
+  }
+
+  provisioner "local-exec" {
+    command = "until ssh -i \"$HOME/.ssh/id_ed25519\" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no ubuntu@${each.value} true; do sleep 2; done && printf '[server]\n%s ansible_ssh_private_key_file=~/.ssh/id_ed25519 ansible_ssh_common_args=\"-o StrictHostKeyChecking=no\" ansible_ssh_user=ubuntu\n' '${each.value}' > inventory-test-${openstack_compute_instance_v2.student-vm[each.key].name} && ansible-playbook -i inventory-test-${openstack_compute_instance_v2.student-vm[each.key].name} install-httpd-ubuntu.yml"
+  }
+}
+
+resource "openstack_compute_volume_attach_v2" "data0" {
+  for_each    = local.ip_address
+  instance_id = openstack_compute_instance_v2.student-vm[each.key].id
+  volume_id   = openstack_blockstorage_volume_v3.data0[each.key].id
+}
+```
+
+(The data sources are the same as in `02`.) What changed — basically just `count` → `for_each` and `count.index` → `each.key`:
+
+| count | for_each |
+| --- | --- |
+| `count = length(local.ip_address)` | `for_each = local.ip_address` |
+| `local.ip_address[count.index]` | `each.key` (or `each.value`) |
+| `…primary_port[count.index].id` | `…primary_port[each.key].id` |
+| `format("vm-%02d", count.index + 1)` | `format("vm-%02d", index(local.ip_address_list, each.key) + 1)` |
+| address `student-vm[0]` | address `student-vm["<IP_VM1>"]` |
+
+- **`each.key` and `each.value`** — for a map, the key and the value. For a **set** they're **the same** (the set element, here the IP). This confused the lecturer at first, until AI explained that a set has no key–value pairs.
+- **`index(list, value)`** returns the value's position in the list. That's why the VM name uses `ip_address_list` — you can't index into a set.
+- Replacing `count.index` → `each.key` across the file: in vim `:%s/count.index/each.key/g`, in VS Code Ctrl+H.
+
+### Refactoring errors
+
+| Error | Cause |
+| --- | --- |
+| *Invalid index* on `local.ip_address[each.key]` | you can't index into a **set** with square brackets. You already have the value in `each.value` |
+| *Invalid reference* / a mix of errors | some resource still has `count` (or `count.index`) — `count` and `for_each` can't be mixed in one block, and the access style must be consistent |
+| *Missing required provider* on `validate` | in a new directory run `terraform init` first |
+| `each_key` | a typo — correctly **`each.key`** with a dot |
+| the plan shows 10 instead of 15 | one IP was left commented out |
+
+The lecturer's approach: a second window with the reference file, rewriting block by block, not copying the whole file. `terraform fmt` tidies up the formatting at the end.
+
+### The plan with keys
+
+```text
+  # openstack_compute_instance_v2.student-vm["<IP_VM1>"] will be created
+  # openstack_compute_instance_v2.student-vm["<IP_VM2>"] will be created
+  # openstack_compute_instance_v2.student-vm["<IP_VM3>"] will be created
+…
+Plan: 15 to add, 0 to change, 0 to destroy.
+```
+
+Instead of `[0]`, `[1]` you see the IP directly — the plan tells you at once which machine a change affects.
+
+## Deleting one VM
+
+Comment out the first IP:
+
+```hcl
+  ip_address = toset([
+    # "<IP_VM1>",
+    "<IP_VM2>",
+    "<IP_VM3>",
+  ])
+```
+
+```text
+  # openstack_compute_instance_v2.student-vm["<IP_VM1>"] will be destroyed
+  # (because key ["<IP_VM1>"] is not in for_each map)
+…
+  # openstack_compute_instance_v2.student-vm["<IP_VM2>"] will be updated in-place
+      ~ name = "student-vm-02" -> "student-vm-01"
+…
+Plan: …, 4 to change, 7 to destroy.
+```
+
+- **Only the first VM is deleted** (port, VM, disk, attachment, null_resource), everything keyed `<IP_VM1>`.
+- The other two are only **renamed in place** — the name is computed from the position in the list, which shifted (`-02` → `-01`). The VMs keep running; Ansible passed over them with no changes.
+- If you want names that don't follow the position, derive them from the key or use a map (`node1 = "<IP_VM1>"`).
+
+:::caution[Order in a set]
+A set doesn't keep the order you wrote. `tolist(toset(...))` returns the elements **sorted as strings**. `10.0.0.10` comes before `10.0.0.9`, so the numbers in the names may not match the order in the file.
+:::
+
+The lecturer's advice on reading the plan: focus on what will be **deleted**. A `null_resource` doesn't matter, but a disk does — and on which machine. With `for_each` the plan shows IPs, so you scan it quickly: "the destroy only concerns `<IP_VM1>`, the rest is in-place". Even if the VM comes back in 10 minutes, it may not — the API doesn't answer, the machine doesn't start, and instead of 10 minutes you're down for hours. The data is the most valuable thing, not the machines.
+
+At the end of the session the lecturer put the first IP back and commented out the **third**. It stayed free for the load balancer:
+
+```text
+  # …["<IP_VM1>"] will be created
+  # …["<IP_VM3>"] will be destroyed
+```
+
+You can make several such changes at once (a different flavor, image, IPs). Terraform handles it and shows everything in one plan. In GitLab one pipeline with all the changes beats three in a row.
+
+## Test yourself
+
+<Question q="Why did count replace the other VMs too when the first IP was removed, and for_each didn't?">
+`count` tracks resources by index — after the first item is removed the others shift (`[1]`→`[0]`…) and Terraform sees them as changed. `for_each` tracks resources by key (IP). Only the key that left the set disappears.
+</Question>
+
+<Question q="Why is the IP list wrapped in `toset()`?">
+`for_each` only accepts a set or a map. `toset()` turns the list into a set of unique strings.
+</Question>
+
+<Question q="What are `each.key` and `each.value` with `for_each` over a set?">
+Both are the same — the set element (here the IP address). They differ only for a map (key and value).
+</Question>
+
+<Question q="Why does `local.ip_address[each.key]` report *Invalid index*?">
+`local.ip_address` is a set, and you can't index into a set. You have the element directly in `each.key`/`each.value`. Get an index (e.g. for a name) with `index(tolist(...), each.key)`.
+</Question>
+
+<Question q="What does a VM's address in the state look like with `for_each`?">
+`openstack_compute_instance_v2.student-vm["<IP_VM1>"]` — with the key in square brackets and quotes.
+</Question>
+
+<Question q="Why were the other VMs renamed after the first IP was removed?">
+The name is computed from the position in the list (`index(ip_address_list, each.key) + 1`). When the first IP drops out, the others move up and the name changes (update in-place). The VMs aren't replaced.
+</Question>
+
+## Exercises
+
+### 9.1 · for_each, locally
+
+Rewrite exercise 8.1 (files `env-01.txt` … for `dev`, `test`, `prod`) with `for_each`. Name the files after the environment (`dev.txt`…). Then delete `dev` and look at the plan.
+
+<p class="practises">Practises: `for_each`, `toset`, `each.key`.</p>
+
+<Solution>
+
+```hcl
+locals {
+  prostredia = toset(["dev", "test", "prod"])
+}
+
+resource "local_file" "env" {
+  for_each = local.prostredia
+  filename = "${path.module}/${each.key}.txt"
+  content  = "${each.value}\n"
+}
+```
+
+```bash
+terraform apply
+terraform state list
+# local_file.env["dev"]
+# local_file.env["prod"]
+# local_file.env["test"]
+```
+
+After deleting `"dev"`:
+
+```text
+  # local_file.env["dev"] will be destroyed
+  # (because key ["dev"] is not in for_each map)
+Plan: 0 to add, 0 to change, 1 to destroy.
+```
+
+The other two files don't change — compare with exercise 8.2.
+
+</Solution>
+
+### 9.2 · A map instead of a set
+
+Change the chapter's VMs so the name is the key and the IP the value: `{ "vm-a" = "<IP_VM1>", "vm-b" = "<IP_VM2>" }`. Make the VM name the key (no `index`).
+
+<p class="practises">Practises: `for_each` over a map, `each.key` vs. `each.value`.</p>
+
+<Solution>
+
+```hcl
+locals {
+  vms = {
+    "vm-a" = "<IP_VM1>"
+    "vm-b" = "<IP_VM2>"
+  }
+}
+
+resource "openstack_networking_port_v2" "primary_port" {
+  for_each   = local.vms
+  name       = "port-${each.key}"
+  network_id = local.network_id
+  fixed_ip {
+    subnet_id  = local.subnet_id
+    ip_address = each.value
+  }
+}
+
+resource "openstack_compute_instance_v2" "student-vm" {
+  for_each = local.vms
+  name     = "student-${each.key}"
+  # …
+  network {
+    port = openstack_networking_port_v2.primary_port[each.key].id
+  }
+}
+```
+
+A map needs no `toset` (it's already a map). After deleting `vm-a`, `vm-b` doesn't change at all — the name doesn't depend on the position. The load balancer in [chapter 10](/devops-notes/en/terraform/elb/) is built the same way (`node1`, `node2`).
+
+</Solution>
+
+### 9.3 · count or for_each?
+
+Decide and justify: (1) three rules for ports 80, 443, 8080, (2) a VM for every team member, (3) five identical worker VMs that are always added and removed at the end.
+
+<p class="practises">Practises: choosing `count` vs. `for_each`.</p>
+
+<Solution>
+
+1. `count` will do (as in the course) — but if you ever remove 443 from the middle, 8080 shifts. Safer is `for_each = toset(["80", "443", "8080"])`.
+2. **`for_each`** with the name as the key — people leave in any order.
+3. `count` works — adding and removing at the end doesn't shift indexes. But `for_each` costs nothing and protects you from mistakes.
+
+</Solution>

@@ -19,6 +19,10 @@ Prístup do OTC pri písaní poznámok nebol. Odskúšané je lokálne s **Terra
 
 **Nespustené (deň 2):** všetko v OTC — zmena flavoru, disk a `lsblk`, `user_data` a cloud-init, OBS bucket, SSH do VM, `remote-exec` proti VM, Ansible playbook proti VM, Apache a `links`. Výstupy sú zo záznamu (plán s `user_data` a výstup `remote-exec` zo snímok), správanie `echo -e` v dash je z dokumentácie dash, nie odskúšané.
 
+**Deň 3:** s Terraform 1.17.3 a 1.5.7 `validate` pre `02-multiple-instances-refactored` (`for_each`), `05-elb-apache` a `manifest/01-simple_instance` (všetko s `opentelekomcloud` 1.37.15). Lokálne: `for_each` nad `toset` s menami z `index()` (zakomentovanie prvej IP → zmaže sa len jej kľúč, ostatné sa premenujú in-place), poradie v `tolist(toset(…))`, *Invalid index* pri indexovaní množiny, cvičenia 9.1, 10.2 a 10.3 (dva providery), odovzdanie plánu do iného priečinka a *Saved plan is stale*. Zo schémy `opentelekomcloud` 1.37.15: chýba `blockstorage_volume_v3` (je `evs_volume_v3`), `blockstorage_volume_v2` nemá `enable_online_resize` (chybové hlášky odskúšané cez `validate`), resourcy `lb_*_v3`, premenné prostredia `OS_*`. `checkyaml` pre `.gitlab-ci.yml` a playbook.
+
+**Nespustené (deň 3):** všetko v GitLabe (nastavenia repozitára, build obrazu cez Kaniko, Container Registry, CI/CD premenné, pipeline, merge request, squash) a v OTC (load balancer, VM v pipeline, Apache, `access.log`). `Dockerfile` nie je postavený (lokálne nie je Docker). Je prepísaný zo snímky — koniec 16. riadku (`> /usr/local/bin/terraform && chmod +x …`) bol na obrazovke orezaný a je doplnený. Firemné zrkadlá (`FROM`, obraz Kaniko) sú nahradené verejnými (`alpine:3.24`, `gcr.io/kaniko-project/executor:v1.22.0-debug`). `.gitlab-ci.yml` z 3. dňa je zostavený z finálnej verzie (`project_dir`) bez jobov pre 4. deň.
+
 **Nespustené (deň 1):** `apply` a `destroy` v OTC (keypair, security groupy, port, VM), chyba *failed to generate fingerprint*, SSH na VM, boot a cloud-init, konzola cloudu. Výstupy `apply` a plánu VM sú zo záznamu.
 :::
 
@@ -28,6 +32,7 @@ Prístup do OTC pri písaní poznámok nebol. Odskúšané je lokálne s **Terra
 | --- | --- |
 | záznam 1. dňa (4 h 41 min; prestávka 00:40–01:00, obed 02:22–03:45; koniec skôr — VM nenabootovali) | prepis zvuku (Soniox), slajdy (00:01–00:28), snímky terminálu na kontrolu výstupov |
 | záznam 2. dňa (6 h 32 min; prestávky 01:00–01:19 a 05:14–05:28, obed 02:46–03:53) | prepis zvuku (Soniox), snímky terminálu (plán s `user_data`, výstup `remote-exec`) |
+| záznam 3. dňa (6 h 58 min; prestávky 01:21–01:42 a 05:06–05:22, obed 02:52–03:57) | prepis zvuku (Soniox), snímky (`Dockerfile`, `.gitlab-ci.yml` pre Kaniko, Container Registry) |
 | súbory z bastion servera (vlastné) | `00-tenant-base`, `01-single-instance`, `02-multiple-instances` (+ `-refactored`), `03-single-instance_remote-exec`, `04-single-instance_local-exec`, `05-elb-apache` |
 | projekt z GitLabu (vlastný) | `.gitlab-ci.yml`, `manifest/01-simple_instance` … `04-elb` |
 | [Terraform Registry ↗](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs) | dokumentácia OpenStack providera, z ktorej lektor čítal argumenty |
@@ -45,6 +50,11 @@ Prístup do OTC pri písaní poznámok nebol. Odskúšané je lokálne s **Terra
 | [06 · Remote state a premenné](/devops-notes/terraform/state-a-premenne/) | deň 2 — záznam 01:19–01:47 (state, backend S3, `uuidgen`, `AWS_*`, migrácia, `state list`), 01:47–02:02 (input a output premenné, `show -json`, `jq`, locals vs. variables), 02:02–02:10 (refaktoring na `locals.tf`), 02:21–02:23 a 02:33–02:36 (kopírovanie, nový key, chyba s `.terraform`), 03:53–04:01 (outputy, *Changes to Outputs*, `terraform output`) |
 | [07 · Provisionery](/devops-notes/terraform/provisionery/) | deň 2 — záznam 02:10–02:18 (`remote-exec`, `null_resource`, taint, triggers), 02:18–02:46 (priečinok 03, `terraform_data`, `connection`, výstup), 04:01–04:23 (`local-exec`, playbook, príkaz), 04:23–04:57 (`printf`, `ssh -i`, prázdny playbook, `-auto-approve`), 05:09–05:14 (overenie cez `links`); výstup zo snímky 02:38; kód z vlastných súborov (`03-…`, `04-…`) |
 | [08 · count a viac VM](/devops-notes/terraform/count/) | deň 2 — záznam 04:57–05:09 (`sg-http.tf`, `count`, `length`, `element`), 05:28–05:47 (02-multiple-instances, `format`, `count.index`), 05:47–06:27 (samostatná práca, paralelné vytváranie, otázka o zlyhaní a `for_each`), 06:27–06:32 (zakomentovanie IP, destroy); kód z vlastných súborov (`02-multiple-instances`, `sg-http.tf`) |
+
+| [09 · for_each](/devops-notes/terraform/for-each/) | deň 3 — záznam 00:00–00:22 (tretia IP, `-auto-approve`, `state list \| wc -l`, zakomentovanie prvej IP pri `count`, odpoveď AI o posune indexov), 00:22–01:03 (refaktoring na `for_each`, `toset`/`tolist`, `index`, chyby), 01:04–01:21 (zakomentovanie prvej IP, plán s kľúčmi, premenovanie, uvoľnenie tretej IP); kód z vlastných súborov (`02-multiple-instances-refactored`) |
+| [10 · Load balancer](/devops-notes/terraform/elb/) | deň 3 — záznam 01:42–01:55 (locals, resourcy load balancera, dokumentácia), 01:55–02:17 (provider `opentelekomcloud`, verzie, nový priečinok), 02:17–02:43 (`init`, plán, `apply`, overenie, obsadené IP, neaplikované `sg-http`, chyba s backendom), 02:44–02:51 (váha 0, `access.log`, destroy); kód z vlastných súborov (`05-elb-apache`) |
+| [11 · GitLab a Docker obraz](/devops-notes/terraform/gitlab-image/) | deň 3 — záznam 03:57–04:02 (chránená `main`, fast-forward), 04:02–04:07 (`Dockerfile`, Kaniko, Container Registry), 04:07–04:45 (vetva, push, runner failure, pravidlá, VS Code a Git Bash), 04:59–05:04 (rozšírenie HashiCorp, find in selection); `Dockerfile` a `.gitlab-ci.yml` zo snímok 04:11–04:14 |
+| [12 · Pipeline pre Terraform](/devops-notes/terraform/gitlab-pipeline/) | deň 3 — záznam 04:45–05:06 (vetva `first_vm`, štruktúra `manifest/`, provider z prostredia, backend, `instance.tf` na `opentelekomcloud`, locals), 05:22–05:41 (playbook s `index.html`, CI/CD premenné, kľúč ako File), 05:41–05:53 (`.gitlab-ci.yml`, `only`/`rules`, `user_data`), 05:53–06:11 (merge request, chyby v2 a `enable_online_resize`, cesta obrazu), 06:12–06:36 (review, squash, `fetch` a `reset --hard`, apply), 06:36–06:57 (zmazanie zakomentovaním); kód z vlastného projektu (`project_dir`) |
 
 ## Opravy
 
@@ -67,3 +77,10 @@ Prístup do OTC pri písaní poznámok nebol. Odskúšané je lokálne s **Terra
 - **`echo -e` vs. `printf`** — lektor zmenu prevzal od AI bez vysvetlenia. Príčina: `local-exec` spúšťa príkaz cez `/bin/sh`, na Ubuntu je to dash a jeho `echo` nepozná `-e` (zapíše ho do súboru).
 - **`terraform taint`** — od Terraformu 0.15.2 je zastaraný. Odporúča sa `terraform apply -replace=ADRESA`, ktorý nahradenie ukáže v pláne a nemení state vopred.
 - **Kopírovanie do priečinka s `.terraform/`** — chybu *Backend configuration changed* lektor vysvetlil skrytými súbormi. Presne: `.terraform/terraform.tfstate` si pamätá konfiguráciu backendu zo starého priečinka a `init` vidí, že sa `key` zmenil.
+
+**Deň 3**
+
+- **„Posledná verzia Terraformu, ktorá funguje, je 1.5.7“** — lektor nevedel dôvod. 1.5.7 je posledná verzia pod licenciou MPL 2.0 (od 1.6 BSL). Lektorov tím prešiel na OpenTofu, takže je pravdepodobné, že ide o licenciu a nie o technický problém. Na kurze to však potvrdené nebolo.
+- **`---` na začiatku `.gitlab-ci.yml`** — označuje začiatok YAML dokumentu, ale je voliteľné. Súbor funguje aj bez neho.
+- **`terraform show`** — na otázku, či ukáže plán, lektor odpovedal, že ukazuje len aktuálny state. To platí bez argumentu. `terraform show <súbor plánu>` vypíše uložený plán.
+- **`-input=false`** — lektor: „neakceptuje sa žiadny iný vstup, len plán“. Presne: Terraform sa na nič interaktívne nepýta (premenné, potvrdenie). Uložený plán sa potvrdzovať nemusí.

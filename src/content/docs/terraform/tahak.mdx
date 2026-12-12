@@ -63,6 +63,23 @@ uuidgen && vim backend.tf        # NOVÝ key!
 terraform init
 ```
 
+```bash title="Kontroly" wrap
+terraform state list | wc -l        # koľko toho spravujem
+terraform plan | grep -E 'destroy|replaced'
+:%s/count.index/each.key/g          # refaktoring vo vim
+```
+
+```bash title="Git v pipeline" wrap
+git checkout main && git pull origin main
+git checkout -b first_vm
+git push -u origin first_vm         # pipeline nebeží → merge request
+# po squash merge pokračovať na tej istej vetve:
+git fetch origin main
+git reset --hard origin/main        # POZOR: zahodí lokálne zmeny
+git log --oneline --decorate
+GIT_SSH_COMMAND="ssh -i ~/.ssh/<kľúč>" git clone <URL>
+```
+
 ```text title="Vim: premenovanie" wrap
 :%s/lektor/<tvoje-meno>/g
 sed -i 's/lektor/<meno>/g' *.tf
@@ -253,6 +270,80 @@ resource "openstack_networking_secgroup_rule_v2" "default_to_apache" {
 # adresy: typ.label[0], typ.label[1] …
 ```
 
+```hcl title="for_each nad množinou" wrap
+locals {
+  ip_address = toset(["<IP_VM1>", "<IP_VM2>"])
+  ip_address_list = tolist(local.ip_address)   # len pre mená
+}
+resource "openstack_compute_instance_v2" "student-vm" {
+  for_each = local.ip_address        # each.key == each.value == IP
+  name     = format("student-vm-%02d", index(local.ip_address_list, each.key) + 1)
+  network {
+    port = openstack_networking_port_v2.primary_port[each.key].id
+  }
+}
+# adresa: openstack_compute_instance_v2.student-vm["<IP_VM1>"]
+```
+
+```hcl title="Load balancer (opentelekomcloud)" wrap
+locals {
+  ip_map = {
+    node1 = { ip = "<IP_VM1>", weight = 1 }   # weight 0 = údržba
+    node2 = { ip = "<IP_VM2>", weight = 1 }
+  }
+}
+data "opentelekomcloud_vpc_subnet_v1" "subnet_v1" { id = local.network_id }
+# lb_loadbalancer_v3 (vip_address, router_id = data….vpc_id)
+#  └ lb_listener_v3 (TCP 8080, loadbalancer_id)
+#     └ lb_pool_v3 (ROUND_ROBIN, listener_id)
+#        ├ lb_monitor_v3 (TCP, delay 5, timeout 10, max_retries 3)
+#        └ lb_member_v3 (for_each = local.ip_map,
+#            address = each.value.ip, protocol_port = 80,
+#            weight = each.value.weight)
+```
+
+```yaml title=".gitlab-ci.yml — plan a apply" wrap
+image:
+  name: $CI_REGISTRY_IMAGE/terraform:1.5.7-alpine
+variables:
+  PLAN: plan.tfplan
+stages: [plan_vm, apply_vm]
+
+plan:01-simple_instance:
+  stage: plan_vm
+  script:
+    - cd ./manifest/01-simple_instance
+    - terraform init
+    - terraform plan -out=$PLAN
+  artifacts:
+    paths: [./manifest/01-simple_instance/$PLAN]
+  only:
+    changes: [manifest/01-simple_instance/**/*]
+    refs: [merge_requests, main]
+
+apply:01-simple_instance:
+  stage: apply_vm
+  script:
+    - cd ./manifest/01-simple_instance
+    - cat "${SSH_PRIVATE_KEY}" > ~/.ssh/id_ed25519
+    - chmod 600 ~/.ssh/*
+    - terraform init
+    - terraform apply -input=false $PLAN
+  needs: [plan:01-simple_instance]
+  when: manual
+  only:
+    changes: [manifest/01-simple_instance/**/*]
+    refs: [main]
+```
+
+```text title="CI/CD premenné projektu" wrap
+AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY   masked (S3 backend)
+OS_AUTH_URL, OS_USERNAME, OS_PASSWORD,
+OS_PROJECT_ID, OS_USER_DOMAIN_NAME         masked (provider)
+SSH_PRIVATE_KEY   Type: File, visible, na konci prázdny riadok
+provider "opentelekomcloud" {}             # prázdny
+```
+
 </div>
 
 ## Pasce
@@ -274,3 +365,12 @@ resource "openstack_networking_secgroup_rule_v2" "default_to_apache" {
 - Nový provider (napr. `null_resource`) → znova `terraform init`.
 - `local-exec` beží cez `/bin/sh` (na Ubuntu dash) — `echo -e` nefunguje, použi `printf`. Kľúč do `ssh` cez `-i`.
 - `count`: mazanie zo **začiatku/stredu** zoznamu posunie indexy a zmení ostatné resourcy. Na koniec pridávať je bezpečné.
+- `for_each` chce **množinu alebo mapu** — zoznam obaľ do `toset()`. Do množiny sa nedá indexovať (`[each.key]` na množine → *Invalid index*).
+- `count` a `for_each` sa nemiešajú — po refaktoringu nesmie nikde ostať `count`/`count.index`.
+- `toset` zoradí prvky ako reťazce (`10.0.0.10` < `10.0.0.9`) — mená z `index()` nemusia sedieť s poradím v súbore.
+- `opentelekomcloud` nemá `blockstorage_volume_v3` — použi `_v2` bez `enable_online_resize`.
+- Súbor napísaný ≠ aplikovaný: pravidlo v `00` bez `apply` nefunguje. Over cez `plan`/`state list`.
+- Najprv `provider.tf` **aj** `backend.tf`, potom `init` — inak *Backend configuration changed* → `rm -rf .terraform`.
+- `.gitlab-ci.yml` v **koreni** repozitára, cesty v ňom presne podľa mien priečinkov, obraz z **vlastného** registra.
+- Push na vetvu nespustí pipeline (`refs: merge_requests, main`) — treba merge request.
+- Zmazanie v pipeline: zakomentuj `instance.tf`, **nie** `backend.tf` ani `provider.tf`.

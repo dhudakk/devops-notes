@@ -1,0 +1,251 @@
+---
+title: GitLab — the repository and a Docker image
+description: Repository settings (protected main branch, fast-forward merge), a custom Docker image with Terraform 1.5.7, Ansible, and Docker, a Kaniko build in GitLab CI with rules for the branch and changes, the Container Registry, and a VS Code and Git Bash setup.
+kind: chapter
+day: 3
+sidebar:
+  order: 11
+  label: 11 · GitLab and Docker image
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+import Pipeline from '../../../../components/Pipeline.astro';
+
+<KeyPoints>
+- In the second half of the course Terraform runs in **GitLab CI**. Every participant has their own project. The bastion is now only used to copy files from `/tmp/training`.
+- The repository: **`main` protected** (*Allowed to push and merge: No one*) — changes go only through a **merge request**. Merge method **fast-forward** (no merge commits).
+- Jobs need an image with **Terraform and Ansible** — a custom `Dockerfile` (Alpine, Terraform 1.5.7 from the zip, Ansible, Docker, `~/.ssh`).
+- The image is built in CI with **Kaniko** (runners in Kubernetes have no Docker daemon) and goes to the project's **Container Registry** as `…/terraform:1.5.7-alpine`.
+- The image pipeline runs only on the `docker_image_alpine` branch and only when `Dockerfile` or `.gitlab-ci.yml` change (`rules` with `changes`).
+</KeyPoints>
+
+## The goal of the second half
+
+Everything done on the bastion (a VM, several VMs, the load balancer) moves into **GitLab**. The manifests are in Git and a pipeline runs `plan`/`apply` — the *team workflow* from [chapter 1](/devops-notes/en/terraform/co-je-terraform/#a-team). Prerequisite: you know GitLab, pipelines, and Docker (the [GitLab CI/CD](/devops-notes/en/gitlab-cicd/) course).
+
+<Pipeline steps={['git push', 'merge request', 'plan', 'merge', 'plan', 'apply (manual)']} caption="The flow of changes in chapters 11–13: a change on a branch, a merge request runs the plan, after the merge into main the plan runs again and apply is manual." />
+
+## Repository settings
+
+**Settings → Repository → Protected branches**, for `main`:
+
+- *Allowed to push and merge*: **No one** — nobody pushes straight to `main`. Changes go only through a merge request.
+
+`main` is the **production** branch — what's in it is deployed. The lecturer: so a junior can't come along, overwrite the manifests, and delete something straight in production.
+
+**Settings → Merge requests → Merge method**: **Fast-forward merge** (and *Save* — the button is further down the page and easy to miss). No merge commits; the history is linear. Merge commits "cause trouble later" — you'd have to keep syncing your local branch.
+
+## A Docker image for the pipeline
+
+A job needs `terraform`, and since `local-exec` runs a playbook, also **`ansible`** and `ssh`. A ready-made Terraform image has no Ansible, hence a custom `Dockerfile`:
+
+```dockerfile title="Dockerfile (branch docker_image_alpine)"
+FROM alpine:3.24
+#
+ENV TERM xterm-256color
+ENV TERRAFORM_VERSION=1.5.7
+
+RUN apk add --no-cache \
+    openssh-client \
+    ca-certificates \
+    bash \
+    wget \
+    curl \
+    ansible \
+    unzip \
+    git
+
+RUN wget https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip -O - | funzip > /usr/local/bin/terraform \
+    && chmod +x /usr/local/bin/terraform
+
+RUN mkdir -p /tmp/download \
+    && curl -L https://download.docker.com/linux/static/stable/x86_64/docker-29.10.0.tgz | tar -xz -C /tmp/download \
+    && mv /tmp/download/docker/docker /usr/local/bin/ \
+    && rm -rf /tmp/download \
+    && rm -rf /var/cache/apk/* \
+    && chmod +x /usr/local/bin/docker
+
+RUN mkdir -p /root/.ssh && chmod 700 /root/.ssh/
+```
+
+- **`alpine:3.24`** — a small base. (In the course through the company's Docker Hub mirror, because Docker Hub can't be reached directly.)
+- **`TERM xterm-256color`** — coloured output (Ansible prints green/yellow/red).
+- **Terraform from the zip** at `releases.hashicorp.com` — Terraform is a single binary. `funzip` unpacks it straight from the pipe into `/usr/local/bin`. (That's also how to install Terraform where there's no internet access to repositories — download the zip elsewhere and copy it over.)
+- **The Docker CLI** from the static package.
+- **`/root/.ssh`** with mode 700 — the pipeline puts the private key for Ansible there.
+
+Ready-made images from the company's *trusted* registry could be used, but they wouldn't have Ansible or Docker.
+
+### Building with Kaniko
+
+```yaml title=".gitlab-ci.yml (branch docker_image_alpine)"
+---
+# Builds the terraform CI image with Kaniko (Kubernetes runners have no docker
+# daemon).
+
+stages:
+  - build
+
+variables:
+  KANIKO_IMAGE: gcr.io/kaniko-project/executor:v1.22.0-debug
+
+  # Keep in step with ENV TERRAFORM_VERSION in the Dockerfile.
+  TERRAFORM_VERSION: "1.5.7"
+
+  # <registry>/<project path>/terraform
+  IMAGE: $CI_REGISTRY_IMAGE/terraform
+
+default:
+  interruptible: true
+
+build-image:
+  stage: build
+  image:
+    name: $KANIKO_IMAGE
+    entrypoint: [""]
+  # `web` allows a manual rebuild to pick up base-image security updates
+  # without an artificial commit.
+  rules:
+    - if: $CI_COMMIT_BRANCH == "docker_image_alpine" && $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_COMMIT_BRANCH == "docker_image_alpine"
+      changes:
+        - Dockerfile
+        - .gitlab-ci.yml
+  script:
+    - mkdir -p /kaniko/.docker
+    - |
+      AUTH=$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')
+      cat > /kaniko/.docker/config.json <<EOF
+      {"auths":{"$CI_REGISTRY":{"auth":"$AUTH"}}}
+      EOF
+    - |
+      /kaniko/executor \
+        --context "$CI_PROJECT_DIR" \
+        --dockerfile "$CI_PROJECT_DIR/Dockerfile" \
+        --label org.opencontainers.image.revision=$CI_COMMIT_SHA \
+        --label org.opencontainers.image.source=$CI_PROJECT_URL \
+        --destination $IMAGE:$TERRAFORM_VERSION-alpine \
+        --destination $IMAGE:$TERRAFORM_VERSION-alpine-$CI_COMMIT_SHORT_SHA \
+        --destination $IMAGE:latest \
+        --cache=true \
+        --cache-repo $IMAGE/cache
+```
+
+The lecturer took this file from the company templates and didn't go through it in detail. In short:
+
+- **Kaniko** builds an image without a Docker daemon — the runners run in Kubernetes, where there's no Docker. The `…-debug` image has a shell, which `script` needs. `entrypoint: [""]` disables the image's entrypoint so GitLab can run the script.
+- **`rules`**: the job runs **only on the `docker_image_alpine` branch** — either when `Dockerfile`/`.gitlab-ci.yml` change, or when run manually from the web (*Run pipeline*, e.g. to pick up base-image security updates without an artificial commit).
+- **Registry login**: a `config.json` for Kaniko is built from `CI_REGISTRY_USER`/`CI_REGISTRY_PASSWORD` (GitLab's predefined variables).
+- **Three tags**: `1.5.7-alpine` (the one the pipeline uses), `1.5.7-alpine-<commit>` (immutable), and `latest`. `--cache` stores layers in `…/terraform/cache`.
+- **`interruptible: true`** — a newer push can cancel an old running pipeline.
+
+:::note[Kaniko today]
+Google archived the Kaniko project in 2025. It lives on in forks; an alternative is e.g. Buildah. In the course Kaniko was part of the company template.
+:::
+
+### Steps
+
+The image is separate from the manifests — it belongs on a **separate branch** (in practice in a separate image repository). In the course it isn't merged into `main`.
+
+```bash
+git clone <project URL>
+cd <project>
+git checkout -b docker_image_alpine
+# Dockerfile and .gitlab-ci.yml from /tmp/training
+git add Dockerfile .gitlab-ci.yml
+git commit -m "chore: new docker image"
+git push -u origin docker_image_alpine
+```
+
+After the push the `build-image` pipeline runs. The result is in **Deploy → Container Registry → terraform** — three tags, ~160 MB each. That's where you copy the image path (the copy icon next to a tag) into the Terraform pipeline.
+
+After the push GitLab offers *Create merge request* — **don't**; the image doesn't belong in `main`.
+
+### Problems from the course
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| *Runner system failure*, *Starting pod watcher…* | a GitLab runner problem (many jobs at once) | **Retry** the job; sometimes wait a few minutes |
+| the pipeline didn't start at all | the branch had a different name (`docker-alpine`) from the one in `rules` (`docker_image_alpine`) | rename the branch (`git branch -m`) or change `rules`. The pipeline then starts only when a watched file changes |
+| no pipeline; the files are only local | `.gitlab-ci.yml` was created elsewhere (only in the UI) and wasn't in the push | the file in the repository root, `git status`, push |
+| `git clone` uses the wrong key | Git calls `ssh`, which tries `id_rsa` | `GIT_SSH_COMMAND="ssh -i ~/.ssh/<key>" git clone …` or a `Host` in `~/.ssh/config` |
+
+## Working environment
+
+The lecturer works in **VS Code** (files) and **Git Bash** (git commands). That's the recommendation, because the course involves a lot of copying, deleting, and commenting out, and with mouse and keyboard it's faster than in vim. Useful:
+
+- the **HashiCorp Terraform** extension — syntax colouring, completion, formatting, commenting out a block (Ctrl+/),
+- **Ctrl+H** — replace in a file. The *Find in selection* icon limits the replacement to the selected range,
+- **File → Auto Save** — so you never push a file you forgot to save,
+- a terminal right inside VS Code (Git Bash as the profile).
+
+The editor is your choice, though — vim, Notepad, whatever you're fast in.
+
+## Test yourself
+
+<Question q="Why is `main` protected so nobody can push to it?">
+`main` is the production branch — what's in it is deployed. Every change must go through a merge request with a plan and a review, so nobody overwrites the manifests by accident and deletes production.
+</Question>
+
+<Question q="Why a custom Docker image and not a ready-made Terraform image?">
+Besides Terraform the jobs need Ansible and SSH (the `local-exec` provisioner runs a playbook), and possibly the Docker CLI. The official Terraform image has none of them.
+</Question>
+
+<Question q="Why is the image built with Kaniko and not `docker build`?">
+The runners run in Kubernetes without a Docker daemon. Kaniko can build and push an image without a daemon, in an ordinary container.
+</Question>
+
+<Question q="When does the `build-image` job run?">
+Only on the `docker_image_alpine` branch — when `Dockerfile` or `.gitlab-ci.yml` change, or when the pipeline is run manually from the web.
+</Question>
+
+<Question q="Where do you find the built image, and which tag does the Terraform pipeline use?">
+In the project under **Deploy → Container Registry → terraform**. The pipeline uses `…/terraform:1.5.7-alpine`.
+</Question>
+
+## Exercises
+
+### 11.1 · The image, locally
+
+If you have Docker, build the image from the `Dockerfile` locally and check the tool versions.
+
+<p class="practises">Practises: `Dockerfile`, `docker build`.</p>
+
+<Solution>
+
+```bash
+docker build -t terraform:1.5.7-alpine .
+docker run --rm terraform:1.5.7-alpine terraform version
+# Terraform v1.5.7
+docker run --rm terraform:1.5.7-alpine ansible --version
+```
+
+On a Mac with Apple Silicon add `--platform linux/amd64` — the `Dockerfile` downloads `linux_amd64` binaries.
+
+</Solution>
+
+### 11.2 · Build rules
+
+Change `rules` so the image is also built when a file `requirements.yml` changes, and never on `main`.
+
+<p class="practises">Practises: `rules`, `changes`, `$CI_COMMIT_BRANCH`.</p>
+
+<Solution>
+
+```yaml
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: never
+    - if: $CI_COMMIT_BRANCH == "docker_image_alpine" && $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_COMMIT_BRANCH == "docker_image_alpine"
+      changes:
+        - Dockerfile
+        - .gitlab-ci.yml
+        - requirements.yml
+```
+
+Rules are evaluated top-down — the first one that matches decides. `when: never` excludes the job.
+
+</Solution>

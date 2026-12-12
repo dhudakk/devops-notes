@@ -63,6 +63,23 @@ uuidgen && vim backend.tf        # a NEW key!
 terraform init
 ```
 
+```bash title="Checks" wrap
+terraform state list | wc -l        # how much do I manage
+terraform plan | grep -E 'destroy|replaced'
+:%s/count.index/each.key/g          # refactoring in vim
+```
+
+```bash title="Git in the pipeline" wrap
+git checkout main && git pull origin main
+git checkout -b first_vm
+git push -u origin first_vm         # no pipeline → merge request
+# after a squash merge, to continue on the same branch:
+git fetch origin main
+git reset --hard origin/main        # CAREFUL: throws away local changes
+git log --oneline --decorate
+GIT_SSH_COMMAND="ssh -i ~/.ssh/<key>" git clone <URL>
+```
+
 ```text title="Vim: renaming" wrap
 :%s/lektor/<your-name>/g
 sed -i 's/lektor/<name>/g' *.tf
@@ -253,6 +270,80 @@ resource "openstack_networking_secgroup_rule_v2" "default_to_apache" {
 # addresses: type.label[0], type.label[1] …
 ```
 
+```hcl title="for_each over a set" wrap
+locals {
+  ip_address = toset(["<IP_VM1>", "<IP_VM2>"])
+  ip_address_list = tolist(local.ip_address)   # only for names
+}
+resource "openstack_compute_instance_v2" "student-vm" {
+  for_each = local.ip_address        # each.key == each.value == IP
+  name     = format("student-vm-%02d", index(local.ip_address_list, each.key) + 1)
+  network {
+    port = openstack_networking_port_v2.primary_port[each.key].id
+  }
+}
+# address: openstack_compute_instance_v2.student-vm["<IP_VM1>"]
+```
+
+```hcl title="Load balancer (opentelekomcloud)" wrap
+locals {
+  ip_map = {
+    node1 = { ip = "<IP_VM1>", weight = 1 }   # weight 0 = maintenance
+    node2 = { ip = "<IP_VM2>", weight = 1 }
+  }
+}
+data "opentelekomcloud_vpc_subnet_v1" "subnet_v1" { id = local.network_id }
+# lb_loadbalancer_v3 (vip_address, router_id = data….vpc_id)
+#  └ lb_listener_v3 (TCP 8080, loadbalancer_id)
+#     └ lb_pool_v3 (ROUND_ROBIN, listener_id)
+#        ├ lb_monitor_v3 (TCP, delay 5, timeout 10, max_retries 3)
+#        └ lb_member_v3 (for_each = local.ip_map,
+#            address = each.value.ip, protocol_port = 80,
+#            weight = each.value.weight)
+```
+
+```yaml title=".gitlab-ci.yml — plan and apply" wrap
+image:
+  name: $CI_REGISTRY_IMAGE/terraform:1.5.7-alpine
+variables:
+  PLAN: plan.tfplan
+stages: [plan_vm, apply_vm]
+
+plan:01-simple_instance:
+  stage: plan_vm
+  script:
+    - cd ./manifest/01-simple_instance
+    - terraform init
+    - terraform plan -out=$PLAN
+  artifacts:
+    paths: [./manifest/01-simple_instance/$PLAN]
+  only:
+    changes: [manifest/01-simple_instance/**/*]
+    refs: [merge_requests, main]
+
+apply:01-simple_instance:
+  stage: apply_vm
+  script:
+    - cd ./manifest/01-simple_instance
+    - cat "${SSH_PRIVATE_KEY}" > ~/.ssh/id_ed25519
+    - chmod 600 ~/.ssh/*
+    - terraform init
+    - terraform apply -input=false $PLAN
+  needs: [plan:01-simple_instance]
+  when: manual
+  only:
+    changes: [manifest/01-simple_instance/**/*]
+    refs: [main]
+```
+
+```text title="Project CI/CD variables" wrap
+AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY   masked (S3 backend)
+OS_AUTH_URL, OS_USERNAME, OS_PASSWORD,
+OS_PROJECT_ID, OS_USER_DOMAIN_NAME         masked (provider)
+SSH_PRIVATE_KEY   Type: File, visible, ends with an empty line
+provider "opentelekomcloud" {}             # empty
+```
+
 </div>
 
 ## Pitfalls
@@ -274,3 +365,12 @@ resource "openstack_networking_secgroup_rule_v2" "default_to_apache" {
 - A new provider (e.g. `null_resource`) → `terraform init` again.
 - `local-exec` runs through `/bin/sh` (dash on Ubuntu) — `echo -e` doesn't work, use `printf`. Give `ssh` the key with `-i`.
 - `count`: deleting from the **start/middle** of the list shifts the indexes and changes the other resources. Appending to the end is safe.
+- `for_each` wants a **set or a map** — wrap a list in `toset()`. You can't index into a set (`[each.key]` on a set → *Invalid index*).
+- `count` and `for_each` don't mix — after refactoring no `count`/`count.index` may remain.
+- `toset` sorts elements as strings (`10.0.0.10` < `10.0.0.9`) — names from `index()` may not match the order in the file.
+- `opentelekomcloud` has no `blockstorage_volume_v3` — use `_v2` without `enable_online_resize`.
+- A file written ≠ applied: a rule in `00` without `apply` does nothing. Check with `plan`/`state list`.
+- First `provider.tf` **and** `backend.tf`, then `init` — otherwise *Backend configuration changed* → `rm -rf .terraform`.
+- `.gitlab-ci.yml` in the repository **root**, its paths exactly matching the directory names, the image from **your own** registry.
+- A push to a branch doesn't start the pipeline (`refs: merge_requests, main`) — you need a merge request.
+- Deleting in the pipeline: comment out `instance.tf`, **not** `backend.tf` or `provider.tf`.
