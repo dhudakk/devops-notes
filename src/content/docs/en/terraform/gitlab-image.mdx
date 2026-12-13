@@ -35,7 +35,7 @@ Everything done on the bastion (a VM, several VMs, the load balancer) moves into
 
 `main` is the **production** branch — what's in it is deployed. The lecturer: so a junior can't come along, overwrite the manifests, and delete something straight in production.
 
-**Settings → Merge requests → Merge method**: **Fast-forward merge** (and *Save* — the button is further down the page and easy to miss). No merge commits; the history is linear. Merge commits "cause trouble later" — you'd have to keep syncing your local branch.
+**Settings → Merge requests → Merge method**: **Fast-forward merge** (and *Save* — the button is further down the page and easy to miss). No merge commits; the history is linear. Merge commits "cause trouble later" — you'd have to keep syncing your local branch. My project still got merge commits (*Merge branch … into 'main'*) on day 4 — the setting wasn't saved straight away in the course.
 
 ## A Docker image for the pipeline
 

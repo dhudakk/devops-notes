@@ -309,7 +309,7 @@ variables:
   PLAN: plan.tfplan
 stages: [plan_vm, apply_vm]
 
-plan:01-simple_instance:
+plan:01-simple:
   stage: plan_vm
   script:
     - cd ./manifest/01-simple_instance
@@ -321,7 +321,7 @@ plan:01-simple_instance:
     changes: [manifest/01-simple_instance/**/*]
     refs: [merge_requests, main]
 
-apply:01-simple_instance:
+apply:01-simple:
   stage: apply_vm
   script:
     - cd ./manifest/01-simple_instance
@@ -329,7 +329,7 @@ apply:01-simple_instance:
     - chmod 600 ~/.ssh/*
     - terraform init
     - terraform apply -input=false $PLAN
-  needs: [plan:01-simple_instance]
+  needs: [plan:01-simple]
   when: manual
   only:
     changes: [manifest/01-simple_instance/**/*]

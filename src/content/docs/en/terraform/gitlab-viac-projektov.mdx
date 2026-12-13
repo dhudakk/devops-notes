@@ -40,7 +40,7 @@ OTC accepts two VMs with the same name — their IDs differ. But you can't tell 
 In `.gitlab-ci.yml` copy both jobs and in the copy change **every** occurrence of `01-simple_instance` to `02-simple_instance` — in the job name, `cd`, `artifacts`, `changes`, and `needs`:
 
 ```yaml
-plan:02-simple_instance:
+plan:02-simple:
   stage: plan_vm
   script:
     - cd ./manifest/02-simple_instance
@@ -56,7 +56,7 @@ plan:02-simple_instance:
       - merge_requests
       - main
 
-apply:02-simple_instance:
+apply:02-simple:
   stage: apply_vm
   script:
     - cd ./manifest/02-simple_instance
@@ -65,8 +65,8 @@ apply:02-simple_instance:
     - terraform init
     - terraform apply -input=false $PLAN
     - terraform state list
-  needs:
-    - plan:02-simple_instance
+  dependencies:
+    - plan:02-simple
   when: manual
   only:
     changes:
@@ -81,7 +81,7 @@ Jobs in the same stage run concurrently — `plan:01` and `plan:02` at once, bot
 
 | Symptom | Cause |
 | --- | --- |
-| two `apply:01-…` jobs (one with `needs` on `plan:02-…`) | the copied job wasn't renamed everywhere |
+| two `apply:01-…` jobs (one with `dependencies` on `plan:02-…`) | the copied job wasn't renamed everywhere |
 | `02` is planned when `01` changes | the copy kept `changes: manifest/01-…` |
 | the `01` plan shows *No changes*, the page on the first IP doesn't work | `01` still had the commented-out `instance.tf` from day 3. The job was green but created nothing |
 | the page doesn't work, the log says `Permission denied (publickey)` | the copied `instance.tf` still had a colleague's key path |
@@ -207,7 +207,7 @@ git add -A && git commit -m "chore: trigger pipeline for 01"
 git push
 ```
 
-In the merge request `plan:01-simple_instance` runs. The plan: no changes except replacing the `null_resource` (because of `timestamp()`; Ansible runs again). An alternative without a commit: *Build → Pipelines → Run pipeline*.
+In the merge request `plan:01-simple` runs. The plan: no changes except replacing the `null_resource` (because of `timestamp()`; Ansible runs again). An alternative without a commit: *Build → Pipelines → Run pipeline*.
 
 </Solution>
 

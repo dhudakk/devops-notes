@@ -54,9 +54,9 @@ plan:elb:
     paths:
       - ./manifest/04-elb/$PLAN
   needs:
-    - job: apply:01-simple_instance
+    - job: apply:01-simple
       optional: true
-    - job: apply:02-simple_instance
+    - job: apply:02-simple
       optional: true
   only:
     changes:
@@ -88,6 +88,7 @@ apply:elb:
 - **`optional: true`** — ak v pipeline job `apply:…` **nie je** (zmenil sa len `04-elb`, takže joby VM kvôli `only: changes` nevznikli), `needs` nespôsobí chybu konfigurácie a plán load balancera sa spustí hneď.
 - Plán load balancera prejde, aj keď VM ešte nebežia — nevie o tom. Apply by tiež prešiel, len health check by hlásil členov ako *unhealthy*.
 - Názov jobu v `needs` musí presne sedieť s názvom jobu (jeden účastník mal `apply:03-…` v jobe a `apply:03-instances` v `needs` → plán ELB nečakal).
+- Pri vkladaní bloku `plan:elb` sa ľahko stratí prvý riadok s menom jobu. Kľúče `stage`, `script`… sa potom ocitnú na najvyššej úrovni súboru a GitLab hlási neplatnú konfiguráciu. V mojom projekte to opravoval commit *fix: pipeline*.
 
 Kontrola: VM na svojich IP ukazujú *Best training Ever*, load balancer na `http://<IP_ELB>:8080` striedavo jednu a druhú.
 
@@ -100,7 +101,7 @@ Na otázku účastníka:
 | čo riadi | len **ktoré artefakty** sa stiahnu | **poradie** (job začne hneď po uvedených jobov, aj mimo stage) **aj** artefakty |
 | stav | staršie, stále platné | novšie, odporúčané |
 
-Čo ide cez `dependencies`, ide aj cez `needs`, naopak nie. V jednom jobe ich nekombinuj. V novom kóde len `needs`. Lektor si starý kód nechal prepísať AI („refaktorni `dependencies` na `needs`“) — rovnako sa dá `only` prerobiť na `rules`.
+Čo ide cez `dependencies`, ide aj cez `needs`, naopak nie. V jednom jobe ich nekombinuj. V novom kóde len `needs`. Lektor si starý kód nechal prepísať AI („refaktorni `dependencies` na `needs`“) — rovnako sa dá `only` prerobiť na `rules`. V mojom projekte mali joby apply `dependencies` až do popoludnia 4. dňa. `needs` prišiel v commite, ktorý pridal `03-multiple-instances`.
 
 ## Jeden priečinok s for_each
 
@@ -129,7 +130,7 @@ Keď apply zlyhá a pustíš ho znova zo starej pipeline, môže hlásiť *Saved
 
 ## Výsledný .gitlab-ci.yml
 
-Takto vyzeral súbor v mojom projekte na konci kurzu (joby `01`/`02` už odstránené). Joby `destroy:…` na zmazanie bez komentovania kódu v zázname nie sú — v projekte pribudli dodatočne:
+Takto vyzeral súbor v mojom projekte na konci kurzu (joby `01`/`02` už odstránené). Joby `destroy:…` na zmazanie bez komentovania kódu prišli v tom istom commite ako `03-multiple-instances` a `needs` (popoludní 4. dňa, `destroy:elb` o chvíľu neskôr), s lektorovou šablónou. V zázname sa nerozoberali:
 
 ```yaml title=".gitlab-ci.yml"
 image:

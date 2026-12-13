@@ -15,7 +15,7 @@ import Solution from '../../../components/Solution.astro';
 <KeyPoints>
 - Manifesty sú v **`manifest/<priečinok>/`**, `.gitlab-ci.yml` v **koreni** repozitára. Každý priečinok má vlastný `backend.tf` s novým UUID.
 - **`provider "opentelekomcloud" {}`** je prázdny — údaje idú z **CI/CD premenných** projektu (`OS_*`, `AWS_*`, maskované). Súkromný kľúč je premenná typu **File** a v jobe sa skopíruje do `~/.ssh`.
-- Pipeline: **plan** (`plan -out`, plán ako **artefakt**) beží v merge requeste aj na `main`. **apply** (`apply -input=false $PLAN`) len na `main`, **ručne** (`when: manual`) a po pláne (`needs`).
+- Pipeline: **plan** (`plan -out`, plán ako **artefakt**) beží v merge requeste aj na `main`. **apply** (`apply -input=false $PLAN`) len na `main`, **ručne** (`when: manual`) a s artefaktom plánu (`dependencies`, od 4. dňa `needs`).
 - Tok: vetva → push (pipeline nebeží) → **merge request** (plán) → review → merge → plán na `main` → **ručný apply**.
 - Zmazanie: zakomentuj obsah `instance.tf` (nie `backend.tf`, `provider.tf`) → merge request → plán *N to destroy* → merge → apply.
 </KeyPoints>
@@ -44,7 +44,7 @@ mkdir -p manifest/01-simple_instance
         └── index.html
 ```
 
-Štruktúra sa podobá na reálne projekty lektorovho tímu (`manifest/`, priečinok na každý celok). Mená priečinkov musia presne sedieť s cestami v `.gitlab-ci.yml` — `01-simple_instance` s pomlčkou aj podčiarkovníkom.
+Štruktúra sa podobá na reálne projekty lektorovho tímu (`manifest/`, priečinok na každý celok). Mená priečinkov musia presne sedieť s cestami v `.gitlab-ci.yml` — `01-simple_instance` s pomlčkou aj podčiarkovníkom. A súbor sa musí volať presne **`.gitlab-ci.yml`** s bodkou na začiatku — v mojom projekte prvý pokus `gitlab-ci.yml` (bez bodky) žiadnu pipeline nespustil a opravoval sa ďalším commitom.
 
 ## Prechod na opentelekomcloud
 
@@ -189,7 +189,7 @@ stages:
   - plan_vm
   - apply_vm
 
-plan:01-simple_instance:
+plan:01-simple:
   stage: plan_vm
   script:
     - cd ./manifest/01-simple_instance
@@ -205,7 +205,7 @@ plan:01-simple_instance:
       - merge_requests
       - main
 
-apply:01-simple_instance:
+apply:01-simple:
   stage: apply_vm
   script:
     - cd ./manifest/01-simple_instance
@@ -214,8 +214,8 @@ apply:01-simple_instance:
     - terraform init
     - terraform apply -input=false $PLAN
     - terraform state list
-  needs:
-    - plan:01-simple_instance
+  dependencies:
+    - plan:01-simple
   when: manual
   only:
     changes:
@@ -229,7 +229,7 @@ apply:01-simple_instance:
 - **plan**: `cd` do priečinka (job beží v koreni repozitára), `init` (každý job začína nanovo), `plan -out=$PLAN`. Plán sa uloží ako **artefakt** — odovzdá sa jobu apply. Presne kvôli tomuto sa na bastione cvičilo `-out` ([2. kapitola](/devops-notes/terraform/prvy-resource/#uložený-plán)).
 - **`only: changes`** — job beží len pri zmene súborov v `manifest/01-simple_instance/`. **`only: refs`** — plán v merge requeste a na `main`, apply **len na `main`**.
 - **apply**: kľúč z premennej typu File do `~/.ssh/id_ed25519` (meno musí sedieť s cestou v `local-exec`), `chmod 600`, `init`, **`apply -input=false $PLAN`** — vykoná artefakt plánu. `-input=false` vypne všetky interaktívne otázky (v CI by job len visel). `state list` na konci vypíše, čo je nasadené.
-- **`needs`** — apply čaká na plán a berie jeho artefakt. **`when: manual`** — apply spustí človek tlačidlom ▶ po prečítaní plánu.
+- **`dependencies`** — apply stiahne artefakt (plán) z jobu `plan:01-simple`. Poradie dáva stage (`apply_vm` je po `plan_vm`). Na 4. deň lektor `dependencies` nahradil novším `needs` ([14. kapitola](/devops-notes/terraform/gitlab-elb/#needs-vs-dependencies)). **`when: manual`** — apply spustí človek tlačidlom ▶ po prečítaní plánu.
 
 :::tip[rules namiesto only]
 `only`/`except` je v GitLabe staršia syntax. Lektor ju mal z minulého roka a spomenul, že novšie projekty používajú `rules`. Plán by vyzeral takto:
@@ -318,7 +318,7 @@ Kľúč má viac riadkov a provisioner ho potrebuje ako súbor. GitLab obsah zap
 </Question>
 
 <Question q="Ako sa plán dostane z jobu plan do jobu apply?">
-Ako artefakt — `plan -out=$PLAN` a `artifacts: paths`. Job apply má `needs: [plan:…]`, takže artefakt stiahne a spustí `terraform apply -input=false $PLAN`.
+Ako artefakt — `plan -out=$PLAN` a `artifacts: paths`. Job apply má `dependencies: [plan:…]` (neskôr `needs`), takže artefakt stiahne a spustí `terraform apply -input=false $PLAN`.
 </Question>
 
 <Question q="Prečo je apply `when: manual`?">
@@ -351,7 +351,7 @@ uuidgen    # → nový key v manifest/02-simple_instance/backend.tf
 V `02`: `locals.tf` → `<IP_VM2>`, `instance.tf` → meno VM `student-vm02`. Do `.gitlab-ci.yml` skopíruj oba joby a všade zmeň `01-simple_instance` na `02-simple_instance` (aj v `changes`, `artifacts` a `needs`):
 
 ```yaml
-plan:02-simple_instance:
+plan:02-simple:
   stage: plan_vm
   script:
     - cd ./manifest/02-simple_instance

@@ -54,9 +54,9 @@ plan:elb:
     paths:
       - ./manifest/04-elb/$PLAN
   needs:
-    - job: apply:01-simple_instance
+    - job: apply:01-simple
       optional: true
-    - job: apply:02-simple_instance
+    - job: apply:02-simple
       optional: true
   only:
     changes:
@@ -88,6 +88,7 @@ apply:elb:
 - **`optional: true`** — if the `apply:…` job **isn't** in the pipeline (only `04-elb` changed, so the VM jobs weren't created because of `only: changes`), `needs` causes no configuration error and the load balancer plan starts right away.
 - The load balancer plan passes even if the VMs aren't running yet — it doesn't know. The apply would pass too; the health check would just report the members as *unhealthy*.
 - The job name in `needs` must match the job name exactly (one participant had `apply:03-…` as the job and `apply:03-instances` in `needs` → the ELB plan didn't wait).
+- When pasting the `plan:elb` block, the first line with the job name is easily lost. The `stage`, `script`… keys then end up at the top level of the file and GitLab reports an invalid configuration. In my project the *fix: pipeline* commit repaired exactly that.
 
 Check: the VMs show *Best training Ever* on their IPs; the load balancer on `http://<IP_ELB>:8080` alternates between them.
 
@@ -100,7 +101,7 @@ A participant's question:
 | what it controls | only **which artifacts** are downloaded | the **order** (the job starts right after the listed jobs, even across stages) **and** the artifacts |
 | status | older, still valid | newer, recommended |
 
-Whatever goes through `dependencies` works with `needs`, not the other way round. Don't combine them in one job. In new code only `needs`. The lecturer had AI rewrite old code ("refactor `dependencies` to `needs`") — `only` can be turned into `rules` the same way.
+Whatever goes through `dependencies` works with `needs`, not the other way round. Don't combine them in one job. In new code only `needs`. The lecturer had AI rewrite old code ("refactor `dependencies` to `needs`") — `only` can be turned into `rules` the same way. In my project the apply jobs used `dependencies` until the afternoon of day 4. `needs` came in the commit that added `03-multiple-instances`.
 
 ## One directory with for_each
 
@@ -129,7 +130,7 @@ If an apply fails and you rerun it from an old pipeline, it may report *Saved pl
 
 ## The final .gitlab-ci.yml
 
-This is what the file in my project looked like at the end of the course (the `01`/`02` jobs already removed). The `destroy:…` jobs, for deleting without commenting out code, aren't in the recording — they were added to the project afterwards:
+This is what the file in my project looked like at the end of the course (the `01`/`02` jobs already removed). The `destroy:…` jobs, for deleting without commenting out code, came in the same commit as `03-multiple-instances` and `needs` (the afternoon of day 4, `destroy:elb` a little later), with the lecturer's template. They weren't discussed in the recording:
 
 ```yaml title=".gitlab-ci.yml"
 image:

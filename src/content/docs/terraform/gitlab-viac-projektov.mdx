@@ -40,7 +40,7 @@ Rovnaké meno dvoch VM OTC zožerie — líšia sa ID. Ale v konzole ich nerozl�
 V `.gitlab-ci.yml` skopíruj oba joby a v kópii zmeň **všetky** výskyty `01-simple_instance` na `02-simple_instance` — v názve jobu, `cd`, `artifacts`, `changes` aj `needs`:
 
 ```yaml
-plan:02-simple_instance:
+plan:02-simple:
   stage: plan_vm
   script:
     - cd ./manifest/02-simple_instance
@@ -56,7 +56,7 @@ plan:02-simple_instance:
       - merge_requests
       - main
 
-apply:02-simple_instance:
+apply:02-simple:
   stage: apply_vm
   script:
     - cd ./manifest/02-simple_instance
@@ -65,8 +65,8 @@ apply:02-simple_instance:
     - terraform init
     - terraform apply -input=false $PLAN
     - terraform state list
-  needs:
-    - plan:02-simple_instance
+  dependencies:
+    - plan:02-simple
   when: manual
   only:
     changes:
@@ -81,7 +81,7 @@ Joby v rovnakom stage bežia súbežne — `plan:01` a `plan:02` naraz, oba appl
 
 | Príznak | Príčina |
 | --- | --- |
-| dva joby `apply:01-…` (jeden s `needs` na `plan:02-…`) | kópia jobu nebola premenovaná všade |
+| dva joby `apply:01-…` (jeden s `dependencies` na `plan:02-…`) | kópia jobu nebola premenovaná všade |
 | `02` sa plánuje pri zmene `01` | v kópii ostalo `changes: manifest/01-…` |
 | plán `01` ukazuje *No changes*, stránka na prvej IP nejde | v `01` ostal zakomentovaný `instance.tf` z 3. dňa. Job bol zelený, ale nič nevytvoril |
 | stránka nejde, v logu `Permission denied (publickey)` | v skopírovanom `instance.tf` ostala cesta ku kľúču kolegu |
@@ -207,7 +207,7 @@ git add -A && git commit -m "chore: trigger pipeline for 01"
 git push
 ```
 
-V merge requeste pobeží `plan:01-simple_instance`. Plán: žiadne zmeny okrem nahradenia `null_resource` (kvôli `timestamp()`, Ansible prebehne znova). Alternatíva bez commitu: *Build → Pipelines → Run pipeline*.
+V merge requeste pobeží `plan:01-simple`. Plán: žiadne zmeny okrem nahradenia `null_resource` (kvôli `timestamp()`, Ansible prebehne znova). Alternatíva bez commitu: *Build → Pipelines → Run pipeline*.
 
 </Solution>
 

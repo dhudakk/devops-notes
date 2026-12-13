@@ -15,7 +15,7 @@ import Solution from '../../../../components/Solution.astro';
 <KeyPoints>
 - The manifests live in **`manifest/<directory>/`**, `.gitlab-ci.yml` in the repository **root**. Every directory has its own `backend.tf` with a new UUID.
 - **`provider "opentelekomcloud" {}`** is empty — credentials come from the project's **CI/CD variables** (`OS_*`, `AWS_*`, masked). The private key is a **File**-type variable that the job copies into `~/.ssh`.
-- The pipeline: **plan** (`plan -out`, the plan as an **artifact**) runs in the merge request and on `main`. **apply** (`apply -input=false $PLAN`) only on `main`, **manually** (`when: manual`), and after the plan (`needs`).
+- The pipeline: **plan** (`plan -out`, the plan as an **artifact**) runs in the merge request and on `main`. **apply** (`apply -input=false $PLAN`) only on `main`, **manually** (`when: manual`), and with the plan artifact (`dependencies`, `needs` from day 4).
 - The flow: branch → push (no pipeline) → **merge request** (plan) → review → merge → plan on `main` → **manual apply**.
 - Deleting: comment out the content of `instance.tf` (not `backend.tf`, `provider.tf`) → merge request → plan *N to destroy* → merge → apply.
 </KeyPoints>
@@ -44,7 +44,7 @@ mkdir -p manifest/01-simple_instance
         └── index.html
 ```
 
-The layout resembles the lecturer's team's real projects (`manifest/`, a directory per unit). The directory names must match the paths in `.gitlab-ci.yml` exactly — `01-simple_instance` with both a dash and an underscore.
+The layout resembles the lecturer's team's real projects (`manifest/`, a directory per unit). The directory names must match the paths in `.gitlab-ci.yml` exactly — `01-simple_instance` with both a dash and an underscore. And the file must be named exactly **`.gitlab-ci.yml`**, with the leading dot — in my project the first attempt, `gitlab-ci.yml` (no dot), started no pipeline at all and was fixed in the next commit.
 
 ## Switching to opentelekomcloud
 
@@ -189,7 +189,7 @@ stages:
   - plan_vm
   - apply_vm
 
-plan:01-simple_instance:
+plan:01-simple:
   stage: plan_vm
   script:
     - cd ./manifest/01-simple_instance
@@ -205,7 +205,7 @@ plan:01-simple_instance:
       - merge_requests
       - main
 
-apply:01-simple_instance:
+apply:01-simple:
   stage: apply_vm
   script:
     - cd ./manifest/01-simple_instance
@@ -214,8 +214,8 @@ apply:01-simple_instance:
     - terraform init
     - terraform apply -input=false $PLAN
     - terraform state list
-  needs:
-    - plan:01-simple_instance
+  dependencies:
+    - plan:01-simple
   when: manual
   only:
     changes:
@@ -229,7 +229,7 @@ apply:01-simple_instance:
 - **plan**: `cd` into the directory (the job runs in the repository root), `init` (every job starts from scratch), `plan -out=$PLAN`. The plan is saved as an **artifact** — handed over to the apply job. This is exactly why `-out` was practised on the bastion ([chapter 2](/devops-notes/en/terraform/prvy-resource/#a-saved-plan)).
 - **`only: changes`** — the job runs only when files in `manifest/01-simple_instance/` change. **`only: refs`** — the plan in a merge request and on `main`, the apply **only on `main`**.
 - **apply**: the key from the File variable into `~/.ssh/id_ed25519` (the name must match the path in `local-exec`), `chmod 600`, `init`, **`apply -input=false $PLAN`** — carries out the plan artifact. `-input=false` turns off all interactive prompts (in CI the job would just hang). `state list` at the end prints what's deployed.
-- **`needs`** — apply waits for the plan and takes its artifact. **`when: manual`** — a person starts apply with the ▶ button after reading the plan.
+- **`dependencies`** — apply downloads the artifact (the plan) from the `plan:01-simple` job. The stage gives the order (`apply_vm` comes after `plan_vm`). On day 4 the lecturer replaced `dependencies` with the newer `needs` ([chapter 14](/devops-notes/en/terraform/gitlab-elb/#needs-vs-dependencies)). **`when: manual`** — a person starts apply with the ▶ button after reading the plan.
 
 :::tip[rules instead of only]
 `only`/`except` is GitLab's older syntax. The lecturer had it from last year and mentioned that newer projects use `rules`. The plan would look like this:
@@ -318,7 +318,7 @@ The key has several lines and the provisioner needs it as a file. GitLab writes 
 </Question>
 
 <Question q="How does the plan get from the plan job to the apply job?">
-As an artifact — `plan -out=$PLAN` and `artifacts: paths`. The apply job has `needs: [plan:…]`, so it downloads the artifact and runs `terraform apply -input=false $PLAN`.
+As an artifact — `plan -out=$PLAN` and `artifacts: paths`. The apply job has `dependencies: [plan:…]` (later `needs`), so it downloads the artifact and runs `terraform apply -input=false $PLAN`.
 </Question>
 
 <Question q="Why is apply `when: manual`?">
@@ -351,7 +351,7 @@ uuidgen    # → a new key in manifest/02-simple_instance/backend.tf
 In `02`: `locals.tf` → `<IP_VM2>`, `instance.tf` → VM name `student-vm02`. In `.gitlab-ci.yml` copy both jobs and change `01-simple_instance` to `02-simple_instance` everywhere (in `changes`, `artifacts`, and `needs` too):
 
 ```yaml
-plan:02-simple_instance:
+plan:02-simple:
   stage: plan_vm
   script:
     - cd ./manifest/02-simple_instance
