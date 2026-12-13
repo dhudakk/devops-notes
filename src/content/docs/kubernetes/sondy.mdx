@@ -1,0 +1,272 @@
+---
+title: Sondy – liveness, readiness a startup
+description: Ako Kubernetes zistí, či aplikácia v kontajneri žije a či je pripravená prijímať požiadavky. Liveness, readiness a startup sonda, httpGet, tcpSocket a exec, parametre, ukážka so službou a reštartom, sondy pri rolling update a ladenie.
+kind: chapter
+sidebar:
+  order: 16
+  label: 16 · Sondy
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+
+:::note[Mimo osnovy kurzu]
+Sondy na kurze neboli, ale patria k základom a sú aj v [kostre na TAC](/devops-notes/tac/kubernetes/). Kapitola je doplnená podľa dokumentácie Kubernetes.
+:::
+
+<KeyPoints>
+- **Sonda** (probe) je kontrola, ktorú **kubelet** pravidelne robí na kontajneri: HTTP požiadavka, TCP spojenie alebo príkaz v kontajneri.
+- **Liveness** sa pýta „žije aplikácia?“. Keď zlyhá, kubelet kontajner **reštartuje** (`RESTARTS` rastie).
+- **Readiness** sa pýta „môže prijímať požiadavky?“. Keď zlyhá, pod **vypadne zo služby** (`READY 0/1`), ale **nereštartuje sa**.
+- **Startup** chráni pomaly štartujúce aplikácie: kým neprejde, liveness ani readiness nebežia.
+- Bez sond Kubernetes vie iba to, či proces v kontajneri beží. Zaseknutú aplikáciu, ktorá stále beží, nespozná.
+</KeyPoints>
+
+## Prečo sondy
+
+V kapitole [Deploymenty](/devops-notes/kubernetes/deploymenty/#samoobnova) sme videli samoobnovu: keď proces v kontajneri skončí, Kubernetes ho reštartuje. To však pokryje iba **pád**. Dve situácie bez sond nespozná:
+
+1. **Aplikácia sa zasekne.** Proces beží, ale na požiadavky neodpovedá (deadlock, vyčerpané vlákna). Kubernetes vidí `Running` a nerobí nič.
+2. **Aplikácia ešte nie je pripravená.** Kontajner naštartoval, ale aplikácia ešte načítava konfiguráciu, pripája sa k databáze alebo zahrieva cache. Služba na ňu aj tak posiela požiadavky a používateľ dostane chybu.
+
+Na prvú je **liveness** sonda, na druhú **readiness** sonda.
+
+## Tri sondy
+
+| Sonda | Otázka | Keď zlyhá | Kedy beží |
+| --- | --- | --- | --- |
+| `livenessProbe` | Žije? Nie je zaseknutá? | kubelet kontajner **reštartuje** | celý čas behu kontajnera |
+| `readinessProbe` | Môže prijímať požiadavky? | pod sa **vyradí zo služby** (z Endpoints), nereštartuje sa | celý čas behu kontajnera |
+| `startupProbe` | Už naštartovala? | po vyčerpaní pokusov **reštart** | iba na začiatku, kým raz neprejde |
+
+Readiness nie je len pri štarte. Keď aplikácia neskôr dočasne nestíha (napr. stratí spojenie s databázou), readiness zlyhá, pod dočasne vypadne zo služby a po zotavení sa vráti — bez reštartu.
+
+Kontajner **bez readiness sondy** je pripravený hneď, ako naštartuje. Kontajner **bez liveness sondy** sa reštartuje iba vtedy, keď proces skončí.
+
+## Ako sonda kontroluje
+
+Každá sonda používa jeden zo spôsobov:
+
+```yaml
+# HTTP GET — úspech = stavový kód 200–399
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: 8080
+
+# TCP — úspech = podarí sa otvoriť spojenie
+readinessProbe:
+  tcpSocket:
+    port: 3306
+
+# príkaz v kontajneri — úspech = návratový kód 0
+livenessProbe:
+  exec:
+    command: ["cat", "/tmp/healthy"]
+```
+
+Sondu robí **kubelet na uzle** priamo na IP podu, nie služba ani Ingress. Port je port **kontajnera** (`containerPort`), nie port služby. Existuje aj `grpc` pre aplikácie s gRPC health checkom.
+
+## Parametre
+
+```yaml
+livenessProbe:
+  httpGet: { path: /, port: 80 }
+  initialDelaySeconds: 10   # počkaj po štarte kontajnera (predvolene 0)
+  periodSeconds: 10         # ako často (predvolene 10)
+  timeoutSeconds: 1         # koľko čakať na odpoveď (predvolene 1)
+  failureThreshold: 3       # koľko neúspechov za sebou = zlyhanie (predvolene 3)
+  successThreshold: 1       # koľko úspechov = znova OK (pri liveness a startup musí byť 1)
+```
+
+Liveness s týmito hodnotami reštartuje kontajner približne po `periodSeconds × failureThreshold` = 30 sekundách bez odpovede.
+
+## Kde sú v manifeste
+
+Sondy patria **ku kontajneru**, vedľa `image`, `ports` a `resources`:
+
+```yaml title="web.yaml"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+      - name: web
+        image: nginx:1.27-alpine
+        ports:
+        - containerPort: 80
+        readinessProbe:            # kým neprejde, služba naň neposiela
+          httpGet:
+            path: /ready
+            port: 80
+          periodSeconds: 5
+        livenessProbe:             # keď zlyhá, kontajner sa reštartuje
+          httpGet:
+            path: /
+            port: 80
+          initialDelaySeconds: 5
+          periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector:
+    app: web
+  ports:
+  - port: 80
+    targetPort: 80
+```
+
+`kubectl create deployment` sondy nastaviť nevie. Vygeneruj si manifest (`kubectl create deployment web --image nginx:1.27-alpine --dry-run=client -o yaml > web.yaml`) a sondy doplň. Polia si pripomenieš cez `kubectl explain pod.spec.containers.livenessProbe`.
+
+## Ukážka
+
+Manifest vyššie má readiness sondu na `/ready`. Taký súbor nginx nemá, takže sonda dostane `404`.
+
+### Readiness: pod beží, ale nie je pripravený
+
+```bash
+kubectl apply -f web.yaml
+kubectl get pods
+# NAME                   READY   STATUS    RESTARTS   AGE
+# web-6d4b7c9f8-k2x7p    0/1     Running   0          20s
+# web-6d4b7c9f8-q9m4z    0/1     Running   0          20s
+
+kubectl describe service web | grep Endpoints
+# Endpoints:         <none>
+```
+
+Pody sú `Running`, ale `0/1` — kontajner beží, ale nie je pripravený. Služba preto nemá žiadne Endpoints a na pody neposiela nič. Prečo, ukáže `describe`:
+
+```bash
+kubectl describe pod web-6d4b7c9f8-k2x7p
+# Events:
+#   Warning  Unhealthy  …  Readiness probe failed: HTTP probe failed with statuscode: 404
+```
+
+Readiness sa vyhodnocuje **pre každý pod zvlášť**. Vytvor súbor iba v jednom z nich:
+
+```bash
+kubectl exec web-6d4b7c9f8-k2x7p -- sh -c 'echo ok > /usr/share/nginx/html/ready'
+kubectl get pods
+# web-6d4b7c9f8-k2x7p    1/1     Running   0          1m
+# web-6d4b7c9f8-q9m4z    0/1     Running   0          1m
+
+kubectl describe service web | grep Endpoints
+# Endpoints:         10.42.0.15:80
+```
+
+Služba teraz posiela požiadavky iba na pripravený pod.
+
+### Liveness: kontajner sa reštartuje
+
+Liveness kontroluje `/`. Zmaž v pripravenom pode `index.html` — nginx potom na `/` vráti `403`:
+
+```bash
+kubectl exec web-6d4b7c9f8-k2x7p -- rm /usr/share/nginx/html/index.html
+kubectl get pods --watch
+# web-6d4b7c9f8-k2x7p    1/1     Running   0          2m
+# web-6d4b7c9f8-k2x7p    0/1     Running   1 (1s ago) 2m
+```
+
+Po troch neúspechoch (asi 15 s) kubelet kontajner reštartoval: `RESTARTS` je `1`. V udalostiach:
+
+```bash
+kubectl describe pod web-6d4b7c9f8-k2x7p
+#   Warning  Unhealthy  …  Liveness probe failed: HTTP probe failed with statuscode: 403
+#   Normal   Killing    …  Container web failed liveness probe, will be restarted
+```
+
+Reštart vytvorí **nový kontajner z obrazu**: `index.html` je späť, ale aj `/ready` zmizol, takže pod je znova `0/1`. Všetko, čo bolo zapísané v kontajneri mimo zväzku, reštart zahodí.
+
+## Startup sonda
+
+Niektoré aplikácie (napr. Java) štartujú minútu aj dlhšie. Liveness s krátkym čakaním by ich reštartovala skôr, ako by naštartovali — a tak dookola (`CrashLoopBackOff`). Riešenie je startup sonda:
+
+```yaml
+startupProbe:
+  httpGet: { path: /healthz, port: 8080 }
+  periodSeconds: 10
+  failureThreshold: 30      # až 30 × 10 s = 5 minút na štart
+livenessProbe:
+  httpGet: { path: /healthz, port: 8080 }
+  periodSeconds: 10         # beží až potom, čo startup raz prejde
+```
+
+Kým startup sonda neprejde, liveness ani readiness sa nespúšťajú. Keď prejde, už sa nevolá.
+
+## Sondy a rolling update
+
+Pri [rolling update](/devops-notes/kubernetes/aktualizacie/) deployment ruší staré pody až vtedy, keď sú nové **pripravené**. S readiness sondou to znamená „aplikácia naozaj odpovedá“, nie iba „kontajner naštartoval“.
+
+Ak nová verzia readiness nikdy nesplní, aktualizácia sa zastaví: nové pody ostanú `0/1`, staré bežia ďalej a obsluhujú požiadavky. `kubectl rollout status deployment/web` čaká a nakoniec ohlási, že aktualizácia prekročila limit. Chybnú verziu vrátiš cez `kubectl rollout undo deployment/web`.
+
+## Dobré zvyky
+
+- **Readiness daj takmer vždy**, keď pod stojí za službou. Je bezpečná — nič nereštartuje.
+- **Liveness nech kontroluje iba samotnú aplikáciu**, nie databázu alebo iné služby. Keď vypadne databáza, liveness by reštartovala všetky pody naraz a nepomohla by. Závislosti patria do readiness.
+- **Liveness nastav zhovievavo** (dlhší `initialDelaySeconds`, `failureThreshold`), aby pomalšia odpoveď pod záťažou nespôsobila zbytočné reštarty. Na pomalý štart použi startup sondu.
+- Ak aplikácia má endpoint na zdravie (`/healthz`, `/health`, `/actuator/health`), použi ho. Inak stačí `/` alebo `tcpSocket` na port.
+
+## Keď to nejde
+
+| Príznak | Príčina |
+| --- | --- |
+| `Running`, ale `0/1 READY`, služba nemá Endpoints | readiness zlyháva — zlá cesta, zlý port, aplikácia ešte štartuje |
+| `RESTARTS` stále rastie, v logoch žiadna chyba | liveness zlyháva — zlá cesta alebo port, prikrátky `initialDelaySeconds` či `timeoutSeconds` |
+| `CrashLoopBackOff` pri pomaly štartujúcej aplikácii | liveness ju zabíja pred dokončením štartu → `startupProbe` |
+| `connection refused` v udalostiach | aplikácia nepočúva na tom porte (alebo počúva iba na `127.0.0.1`) |
+| `context deadline exceeded` | aplikácia odpovedá pomalšie ako `timeoutSeconds` |
+| `rollout status` čaká donekonečna | nové pody nesplnia readiness → oprav sondu alebo `rollout undo` |
+
+Príčinu vždy hľadaj v `kubectl describe pod` v časti **Events**.
+
+## Otestuj sa
+
+<Question q="Aký je rozdiel medzi liveness a readiness sondou?">
+Liveness zisťuje, či aplikácia žije; keď zlyhá, kubelet kontajner reštartuje. Readiness zisťuje, či môže prijímať požiadavky; keď zlyhá, pod vypadne zo služby (Endpoints), ale nereštartuje sa.
+</Question>
+
+<Question q="Pod je `Running`, ale v stĺpci `READY` má `0/1`. Čo to znamená a kde hľadáš príčinu?">
+Kontajner beží, ale readiness sonda neprechádza, takže služba naň neposiela požiadavky. Príčinu ukáže `kubectl describe pod` v Events, napr. `Readiness probe failed: HTTP probe failed with statuscode: 404`.
+</Question>
+
+<Question q="Aplikácia sa zasekla, proces beží, ale na nič neodpovedá. Čo Kubernetes urobí bez sond a čo s liveness sondou?">
+Bez sond nič — vidí bežiaci proces a pod je `Running`. S liveness sondou kubelet po `failureThreshold` neúspechoch kontajner reštartuje.
+</Question>
+
+<Question q="Prečo by liveness sonda nemala kontrolovať databázu?">
+Keď vypadne databáza, liveness zlyhá vo všetkých podoch a kubelet ich všetky reštartuje. Reštart databázu neopraví. Závislosti patria do readiness — pody dočasne vypadnú zo služby a vrátia sa bez reštartu.
+</Question>
+
+<Question q="Na čo je startup sonda?">
+Pre pomaly štartujúce aplikácie. Kým neprejde, liveness ani readiness nebežia, takže liveness nezabije aplikáciu počas štartu. Čas na štart je `failureThreshold × periodSeconds`.
+</Question>
+
+<Question q="Ktorý stavový kód považuje `httpGet` sonda za úspech?">
+200 až 399. `404`, `403` alebo `500` sú neúspech, rovnako ako vypršaný čas alebo odmietnuté spojenie.
+</Question>
+
+<Question q="Kto sondu vykonáva a na aký port ide?">
+Kubelet na uzle, priamo na IP podu. Port je port kontajnera (`containerPort`), nie port služby.
+</Question>
+
+<Question q="Nová verzia má chybu a readiness jej nikdy neprejde. Čo sa stane pri rolling update?">
+Aktualizácia sa zastaví. Nové pody ostanú `0/1`, staré bežia ďalej a obsluhujú požiadavky. Vrátiš ju cez `kubectl rollout undo`.
+</Question>
+
+## Cvičenia
+
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Kubernetes](/devops-notes/cvicenia/kubernetes/#16--sondy): 3 cvičenia, spolu ~35 min.

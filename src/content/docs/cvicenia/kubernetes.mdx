@@ -1,6 +1,6 @@
 ---
 title: "Kubernetes"
-description: "24 cvičení z kurzu Kubernetes, spolu približne 5 h 38 min."
+description: "27 cvičení z kurzu Kubernetes, spolu približne 6 h 13 min."
 kind: exercises
 sidebar:
   order: 4
@@ -30,6 +30,7 @@ Všetky cvičenia z kapitol kurzu [Kubernetes](/devops-notes/kubernetes/) na jed
 | [12 · ConfigMapy a Secrety](#12--configmapy-a-secrety) | 2 | ~55 min |
 | [13 · Ingress](#13--ingress) | 2 | ~40 min |
 | [14 · Perzistencia](#14--perzistencia) | 3 | ~1 h 5 min |
+| [16 · Sondy](#16--sondy) | 3 | ~35 min |
 
 ## 2 · Architektúra
 
@@ -915,4 +916,89 @@ spec:                       # bez storageClassName → local-path vytvorí PV s�
 ```
 
 Po `kubectl delete -f manifest.yaml` (zmaže aj PVC → `local-path` s `Delete` zmaže aj dáta) by WordPress začínal od inštalácie. Po zmazaní iba podu databázy ostanú príspevky aj používatelia. Pri ručnom PV pridaj do PVC `storageClassName: ""`.
+</Solution>
+
+## 16 · Sondy
+
+<p class="exercise-source">Z kapitoly [Sondy – liveness, readiness a startup](/devops-notes/kubernetes/sondy/) · 3 cvičenia · ~35 min</p>
+
+### 16.1 · Readiness a služba
+
+<Duration min={10} />
+
+Napíš manifest s deploymentom `web` (obraz `nginx:1.27-alpine`, 2 repliky) a službou `web`. Daj mu readiness sondu na cestu `/ready`, ktorá v nginx neexistuje. Over, že pody sú `Running`, ale nie pripravené, a že služba nemá Endpoints. Potom sprav pripraveným iba jeden pod.
+
+<p class="practises">Precvičíš: `readinessProbe`, `READY 0/1`, Endpoints služby, `describe` a Events.</p>
+
+<Solution>
+```yaml
+        readinessProbe:           # v kontajneri, vedľa image a ports
+          httpGet:
+            path: /ready
+            port: 80
+          periodSeconds: 5
+```
+
+```bash
+kubectl apply -f web.yaml
+kubectl get pods                                   # 0/1 Running
+kubectl describe service web | grep Endpoints      # <none>
+kubectl describe pod <pod> | tail -5               # Readiness probe failed … 404
+kubectl exec <pod> -- sh -c 'echo ok > /usr/share/nginx/html/ready'
+kubectl get pods                                   # tento pod 1/1, druhý 0/1
+kubectl describe service web | grep Endpoints      # jedna IP
+```
+</Solution>
+
+### 16.2 · Liveness reštartuje
+
+<Duration min={10} />
+
+Pridaj do deploymentu `web` liveness sondu na `/` (`initialDelaySeconds: 5`, `periodSeconds: 5`). V jednom pode zmaž `/usr/share/nginx/html/index.html` a sleduj, čo sa stane. Odhadni vopred, za koľko sekúnd sa kontajner reštartuje a či po reštarte bude `index.html` späť.
+
+<p class="practises">Precvičíš: `livenessProbe`, `RESTARTS`, udalosti `Unhealthy` a `Killing`, reštart = nový kontajner z obrazu.</p>
+
+<Solution>
+```yaml
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 80
+          initialDelaySeconds: 5
+          periodSeconds: 5
+```
+
+```bash
+kubectl apply -f web.yaml
+kubectl exec <pod> -- rm /usr/share/nginx/html/index.html
+kubectl get pods --watch            # o ~15 s RESTARTS 1
+kubectl describe pod <pod> | tail -5
+# Liveness probe failed: HTTP probe failed with statuscode: 403
+# Container web failed liveness probe, will be restarted
+kubectl exec <pod> -- ls /usr/share/nginx/html     # index.html je späť
+```
+
+Bez `index.html` vráti nginx na `/` kód `403`. Po troch neúspechoch (3 × 5 s) kubelet kontajner reštartuje. Nový kontajner vznikne z obrazu, takže `index.html` je späť — a súbor `/ready` z cvičenia 16.1 zmizol.
+</Solution>
+
+### 16.3 · Zaseknutá aktualizácia
+
+<Duration min={15} />
+
+Deployment `web` má 3 repliky a readiness sondu na `/`, ktorá prechádza. Zmeň v manifeste cestu sondy na `/healthz` (nginx ju nemá) a aplikuj. Zisti, koľko starých a nových podov beží, či služba stále odpovedá a čo hlási `rollout status`. Potom aktualizáciu vráť.
+
+<p class="practises">Precvičíš: readiness pri rolling update, `rollout status`, `rollout undo`, Endpoints počas aktualizácie.</p>
+
+<Solution>
+```bash
+kubectl apply -f web.yaml                     # readinessProbe.httpGet.path: /healthz
+kubectl get pods
+# 3 staré pody 1/1, jeden nový 0/1
+kubectl rollout status deployment/web         # Waiting for deployment "web" rollout to finish: 1 out of 3 new replicas have been updated...
+kubectl describe service web | grep Endpoints # stále 3 IP starých podov
+kubectl rollout undo deployment/web
+kubectl get pods                              # nový pod zmizol, 3 × 1/1
+```
+
+Deployment ruší staré pody až vtedy, keď sú nové pripravené. Nový pod readiness nikdy nesplní, takže aktualizácia stojí a staré pody obsluhujú požiadavky ďalej. Po `rollout undo` vráť cestu `/` aj v manifeste, inak ďalší `apply` chybu zopakuje.
 </Solution>

@@ -115,6 +115,10 @@ kubectl delete deployment/weather
 Deployment si ho hneď vytvorí znova (s novými podmi). ReplicaSet sa stará o pody, deployment o ReplicaSet. Škáluje a maže sa preto **deployment**.
 :::
 
+:::tip[Čo samoobnova nespozná]
+Kubernetes takto reštartuje iba kontajner, ktorého proces **skončil**. Aplikáciu, ktorá beží, ale je zaseknutá alebo ešte nie je pripravená, spozná až so **sondami** (liveness a readiness) — pozri kapitolu [Sondy](/devops-notes/kubernetes/sondy/).
+:::
+
 ## Škálovanie
 
 ```bash

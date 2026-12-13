@@ -119,7 +119,7 @@ spec:
 
 </div>
 
-## Zdroje, autoškálovanie, konfigurácia
+## Zdroje, autoškálovanie, sondy, konfigurácia
 
 <div class="sheet-grid">
 
@@ -132,6 +132,21 @@ kubectl autoscale deployment weather --min 2 --max 5 --cpu 50
 kubectl get hpa --watch
 wrk http://localhost:8000/ --connections 400 --duration 2m --threads 20
 k9s
+```
+
+```yaml title="Sondy (v kontajneri)" wrap
+readinessProbe:              # zlyhá → pod vypadne zo služby (0/1)
+  httpGet: { path: /, port: 80 }
+  periodSeconds: 5
+livenessProbe:               # zlyhá → kontajner sa reštartuje
+  httpGet: { path: /, port: 80 }
+  initialDelaySeconds: 10
+startupProbe:                # pomalý štart: 30 × 10 s
+  httpGet: { path: /, port: 80 }
+  failureThreshold: 30
+  periodSeconds: 10
+# aj: tcpSocket: { port: 3306 }, exec: { command: [cat, /tmp/ok] }
+# kubectl describe pod → Events: Readiness/Liveness probe failed
 ```
 
 ```bash title="ConfigMapy a Secrety" wrap
@@ -254,6 +269,7 @@ sudo chown -R 10001:10001 /tmp/data-300   # RustFS
 | manifest | YAML opis objektu: apiVersion, kind, metadata, spec |
 | request / limit | garantované minimum pre plánovač / strop (throttling, OOM kill) |
 | HPA | automatické škálovanie počtu podov |
+| liveness / readiness / startup | sonda: žije? (inak reštart) / pripravený? (inak mimo služby) / naštartoval? |
 | Ingress / Ingress Controller | pravidlá HTTP smerovania / program, ktorý ich vykonáva (Traefik) |
 | PV / PVC / StorageClass | zväzok / požiadavka naň / automatické vytváranie PV |
 
@@ -282,6 +298,9 @@ sudo chown -R 10001:10001 /tmp/data-300   # RustFS
 | HPA % = % jadra | % requestu; bez `resources` nefunguje |
 | HPA hneď uberie pody | po 5 minútach |
 | `minReplicas` v deploymente | v objekte HPA |
+| zlyhaná readiness reštartuje pod | iba ho vyradí zo služby; reštartuje liveness |
+| `Running` = aplikácia odpovedá | proces beží; či odpovedá, vie až sonda |
+| liveness kontroluje databázu | iba aplikáciu; závislosti do readiness |
 | zmena ConfigMapy sa prejaví hneď | až v nových podoch |
 | `envFrom` s ľubovoľnými kľúčmi | kľúče = mená premenných aplikácie |
 | Secret je šifrovaný | iba base64 |

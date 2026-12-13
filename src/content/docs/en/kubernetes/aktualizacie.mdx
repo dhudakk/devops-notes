@@ -95,6 +95,8 @@ kubectl get pods --watch
 
 Kubernetes restarts the crashed container and `RESTARTS` grows. With repeated crashes it waits longer and longer before the next attempt (`CrashLoopBackOff`).
 
+With a **readiness probe** the deployment removes old pods only once the new ones really answer. A version that doesn't pass the probe never reaches users — see [Probes and a rolling update](/devops-notes/en/kubernetes/sondy/#probes-and-a-rolling-update).
+
 ## Selective updates
 
 *Added from day 3.* So that a bad update doesn't hit the whole service, it's good to update **gradually** — e.g. just one street, town, city, country, or continent. If the update is broken, it shows up on only some of the pods. OTA updates of IoT devices work the same way. Another reason: different countries can have different laws and licence terms.

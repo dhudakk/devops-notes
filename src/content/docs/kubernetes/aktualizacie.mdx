@@ -95,6 +95,8 @@ kubectl get pods --watch
 
 Kubernetes padnutý kontajner reštartuje, `RESTARTS` rastie. Pri opakovaných pádoch čaká pred ďalším pokusom čoraz dlhšie (`CrashLoopBackOff`).
 
+S **readiness sondou** deployment ruší staré pody až vtedy, keď nové naozaj odpovedajú. Verzia, ktorá sondu nesplní, sa k používateľom nedostane — pozri [Sondy a rolling update](/devops-notes/kubernetes/sondy/#sondy-a-rolling-update).
+
 ## Selektívne aktualizácie
 
 *Doplnené z dňa 3.* Aby zlá aktualizácia nepostihla celú službu, je dobré aktualizovať **postupne** — napr. len jednu ulicu, obec, mesto, krajinu, kontinent. Ak je aktualizácia chybná, prejaví sa iba na časti podov. Rovnako to robia OTA aktualizácie IoT zariadení. Ďalší dôvod: v rôznych krajinách môžu platiť iné zákony a licenčné podmienky.

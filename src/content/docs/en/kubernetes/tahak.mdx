@@ -119,7 +119,7 @@ spec:
 
 </div>
 
-## Resources, autoscaling, configuration
+## Resources, autoscaling, probes, configuration
 
 <div class="sheet-grid">
 
@@ -132,6 +132,21 @@ kubectl autoscale deployment weather --min 2 --max 5 --cpu 50
 kubectl get hpa --watch
 wrk http://localhost:8000/ --connections 400 --duration 2m --threads 20
 k9s
+```
+
+```yaml title="Probes (in the container)" wrap
+readinessProbe:              # fails → the pod drops out of the service (0/1)
+  httpGet: { path: /, port: 80 }
+  periodSeconds: 5
+livenessProbe:               # fails → the container is restarted
+  httpGet: { path: /, port: 80 }
+  initialDelaySeconds: 10
+startupProbe:                # slow start: 30 × 10 s
+  httpGet: { path: /, port: 80 }
+  failureThreshold: 30
+  periodSeconds: 10
+# also: tcpSocket: { port: 3306 }, exec: { command: [cat, /tmp/ok] }
+# kubectl describe pod → Events: Readiness/Liveness probe failed
 ```
 
 ```bash title="ConfigMaps and Secrets" wrap
@@ -254,6 +269,7 @@ sudo chown -R 10001:10001 /tmp/data-300   # RustFS
 | manifest | a YAML description of an object: apiVersion, kind, metadata, spec |
 | request / limit | the guaranteed minimum for the scheduler / the ceiling (throttling, OOM kill) |
 | HPA | automatic scaling of the number of pods |
+| liveness / readiness / startup | probe: alive? (else restart) / ready? (else out of the service) / started? |
 | Ingress / Ingress Controller | HTTP routing rules / the program that carries them out (Traefik) |
 | PV / PVC / StorageClass | a volume / a request for one / automatic PV creation |
 
@@ -282,6 +298,9 @@ sudo chown -R 10001:10001 /tmp/data-300   # RustFS
 | HPA % = % of a core | % of the request; without `resources` it doesn't work |
 | the HPA scales down immediately | after 5 minutes |
 | `minReplicas` in the deployment | in the HPA object |
+| a failed readiness restarts the pod | it only takes it out of the service; liveness restarts |
+| `Running` = the application answers | the process runs; only a probe knows if it answers |
+| liveness checks the database | only the application; dependencies go in readiness |
 | a ConfigMap change applies immediately | only in new pods |
 | `envFrom` with arbitrary keys | keys = the application's variable names |
 | a Secret is encrypted | only base64 |

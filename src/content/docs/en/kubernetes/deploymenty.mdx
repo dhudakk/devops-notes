@@ -115,6 +115,10 @@ kubectl delete deployment/weather
 The deployment recreates it straight away (with new pods). The ReplicaSet looks after the pods, the deployment after the ReplicaSet. That's why you scale and delete the **deployment**.
 :::
 
+:::tip[What self-healing doesn't spot]
+Kubernetes restarts a container this way only when its process has **exited**. An application that runs but is stuck, or isn't ready yet, needs **probes** (liveness and readiness) — see the [Probes](/devops-notes/en/kubernetes/sondy/) chapter.
+:::
+
 ## Scaling
 
 ```bash

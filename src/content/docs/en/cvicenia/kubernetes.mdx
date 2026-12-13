@@ -1,6 +1,6 @@
 ---
 title: "Kubernetes"
-description: "24 exercises from the Kubernetes course, about 5 h 38 min in total."
+description: "27 exercises from the Kubernetes course, about 6 h 13 min in total."
 kind: exercises
 sidebar:
   order: 4
@@ -30,6 +30,7 @@ All exercises from the chapters of the [Kubernetes](/devops-notes/en/kubernetes/
 | [12 · ConfigMaps and Secrets](#12--configmaps-and-secrets) | 2 | ~55 min |
 | [13 · Ingress](#13--ingress) | 2 | ~40 min |
 | [14 · Persistence](#14--persistence) | 3 | ~1 h 5 min |
+| [16 · Probes](#16--probes) | 3 | ~35 min |
 
 ## 2 · Architecture
 
@@ -915,4 +916,89 @@ spec:                       # no storageClassName → local-path creates the PV 
 ```
 
 After `kubectl delete -f manifest.yaml` (which also deletes the PVC → `local-path` with `Delete` deletes the data too) WordPress would start from the installation. After deleting just the database pod, posts and users remain. With a manual PV, add `storageClassName: ""` to the PVC.
+</Solution>
+
+## 16 · Probes
+
+<p class="exercise-source">From the chapter [Probes – liveness, readiness and startup](/devops-notes/en/kubernetes/sondy/) · 3 exercises · about 35 min</p>
+
+### 16.1 · Readiness and a service
+
+<Duration min={10} />
+
+Write a manifest with a deployment `web` (image `nginx:1.27-alpine`, 2 replicas) and a service `web`. Give it a readiness probe on the path `/ready`, which doesn't exist in nginx. Check that the pods are `Running` but not ready, and that the service has no Endpoints. Then make just one pod ready.
+
+<p class="practises">Practises: `readinessProbe`, `READY 0/1`, a service's Endpoints, `describe` and Events.</p>
+
+<Solution>
+```yaml
+        readinessProbe:           # in the container, next to image and ports
+          httpGet:
+            path: /ready
+            port: 80
+          periodSeconds: 5
+```
+
+```bash
+kubectl apply -f web.yaml
+kubectl get pods                                   # 0/1 Running
+kubectl describe service web | grep Endpoints      # <none>
+kubectl describe pod <pod> | tail -5               # Readiness probe failed … 404
+kubectl exec <pod> -- sh -c 'echo ok > /usr/share/nginx/html/ready'
+kubectl get pods                                   # this pod 1/1, the other 0/1
+kubectl describe service web | grep Endpoints      # one IP
+```
+</Solution>
+
+### 16.2 · Liveness restarts
+
+<Duration min={10} />
+
+Add a liveness probe on `/` to the `web` deployment (`initialDelaySeconds: 5`, `periodSeconds: 5`). In one pod delete `/usr/share/nginx/html/index.html` and watch what happens. Guess beforehand how many seconds it takes for the container to restart and whether `index.html` will be back afterwards.
+
+<p class="practises">Practises: `livenessProbe`, `RESTARTS`, the `Unhealthy` and `Killing` events, a restart = a new container from the image.</p>
+
+<Solution>
+```yaml
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 80
+          initialDelaySeconds: 5
+          periodSeconds: 5
+```
+
+```bash
+kubectl apply -f web.yaml
+kubectl exec <pod> -- rm /usr/share/nginx/html/index.html
+kubectl get pods --watch            # after ~15 s RESTARTS 1
+kubectl describe pod <pod> | tail -5
+# Liveness probe failed: HTTP probe failed with statuscode: 403
+# Container web failed liveness probe, will be restarted
+kubectl exec <pod> -- ls /usr/share/nginx/html     # index.html is back
+```
+
+Without `index.html` nginx answers `/` with `403`. After three failures (3 × 5 s) the kubelet restarts the container. The new container is created from the image, so `index.html` is back — and the `/ready` file from exercise 16.1 is gone.
+</Solution>
+
+### 16.3 · A stuck update
+
+<Duration min={15} />
+
+The `web` deployment has 3 replicas and a readiness probe on `/` that passes. Change the probe's path in the manifest to `/healthz` (nginx doesn't have it) and apply. Find out how many old and new pods are running, whether the service still answers and what `rollout status` reports. Then roll the update back.
+
+<p class="practises">Practises: readiness during a rolling update, `rollout status`, `rollout undo`, Endpoints during an update.</p>
+
+<Solution>
+```bash
+kubectl apply -f web.yaml                     # readinessProbe.httpGet.path: /healthz
+kubectl get pods
+# 3 old pods 1/1, one new 0/1
+kubectl rollout status deployment/web         # Waiting for deployment "web" rollout to finish: 1 out of 3 new replicas have been updated...
+kubectl describe service web | grep Endpoints # still the 3 IPs of the old pods
+kubectl rollout undo deployment/web
+kubectl get pods                              # the new pod is gone, 3 × 1/1
+```
+
+The deployment removes old pods only once the new ones are ready. The new pod never passes readiness, so the update stalls and the old pods keep serving requests. After `rollout undo`, set the path back to `/` in the manifest too, or the next `apply` repeats the mistake.
 </Solution>

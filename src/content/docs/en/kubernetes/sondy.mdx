@@ -1,0 +1,272 @@
+---
+title: Probes – liveness, readiness and startup
+description: How Kubernetes finds out whether the application in a container is alive and ready to take requests. Liveness, readiness and startup probes, httpGet, tcpSocket and exec, the parameters, a demo with a service and a restart, probes during a rolling update, and debugging.
+kind: chapter
+sidebar:
+  order: 16
+  label: 16 · Probes
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+
+:::note[Beyond the course]
+Probes weren't covered on the course, but they're part of the basics and they're in the [TAC skeleton](/devops-notes/en/tac/kubernetes/). This chapter was added from the Kubernetes documentation.
+:::
+
+<KeyPoints>
+- A **probe** is a check the **kubelet** runs on a container at regular intervals: an HTTP request, a TCP connection or a command inside the container.
+- **Liveness** asks "is the application alive?". When it fails, the kubelet **restarts** the container (`RESTARTS` goes up).
+- **Readiness** asks "can it take requests?". When it fails, the pod **drops out of the service** (`READY 0/1`), but it **isn't restarted**.
+- **Startup** protects slow-starting applications: until it passes, neither liveness nor readiness runs.
+- Without probes Kubernetes only knows whether the process in the container is running. It can't tell that an application is stuck while still running.
+</KeyPoints>
+
+## Why probes
+
+In the [Deployments](/devops-notes/en/kubernetes/deploymenty/#self-healing) chapter we saw self-healing: when the process in a container exits, Kubernetes restarts it. That only covers a **crash**, though. Without probes it can't spot two situations:
+
+1. **The application hangs.** The process is running but doesn't answer requests (a deadlock, exhausted threads). Kubernetes sees `Running` and does nothing.
+2. **The application isn't ready yet.** The container has started, but the application is still loading its configuration, connecting to the database or warming up a cache. The service sends it requests anyway and the user gets an error.
+
+The **liveness** probe handles the first, the **readiness** probe the second.
+
+## Three probes
+
+| Probe | Question | When it fails | When it runs |
+| --- | --- | --- | --- |
+| `livenessProbe` | Is it alive? Not stuck? | the kubelet **restarts** the container | the whole time the container runs |
+| `readinessProbe` | Can it take requests? | the pod is **removed from the service** (from Endpoints), no restart | the whole time the container runs |
+| `startupProbe` | Has it started yet? | **restart** once the attempts run out | only at the start, until it passes once |
+
+Readiness isn't only about startup. When the application later can't keep up for a while (it loses its database connection, say), readiness fails, the pod temporarily drops out of the service and comes back once it recovers — without a restart.
+
+A container **without a readiness probe** is ready as soon as it starts. A container **without a liveness probe** is only restarted when its process exits.
+
+## How a probe checks
+
+Each probe uses one of these methods:
+
+```yaml
+# HTTP GET — success = status code 200–399
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: 8080
+
+# TCP — success = a connection can be opened
+readinessProbe:
+  tcpSocket:
+    port: 3306
+
+# a command in the container — success = exit code 0
+livenessProbe:
+  exec:
+    command: ["cat", "/tmp/healthy"]
+```
+
+The probe is run by the **kubelet on the node**, straight to the pod's IP — not by the service or the Ingress. The port is the **container** port (`containerPort`), not the service port. There's also `grpc` for applications with a gRPC health check.
+
+## Parameters
+
+```yaml
+livenessProbe:
+  httpGet: { path: /, port: 80 }
+  initialDelaySeconds: 10   # wait after the container starts (default 0)
+  periodSeconds: 10         # how often (default 10)
+  timeoutSeconds: 1         # how long to wait for an answer (default 1)
+  failureThreshold: 3       # failures in a row = failed (default 3)
+  successThreshold: 1       # successes = OK again (must be 1 for liveness and startup)
+```
+
+With these values liveness restarts the container after roughly `periodSeconds × failureThreshold` = 30 seconds without an answer.
+
+## Where they go in a manifest
+
+Probes belong **to the container**, next to `image`, `ports` and `resources`:
+
+```yaml title="web.yaml"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+      - name: web
+        image: nginx:1.27-alpine
+        ports:
+        - containerPort: 80
+        readinessProbe:            # the service sends nothing until it passes
+          httpGet:
+            path: /ready
+            port: 80
+          periodSeconds: 5
+        livenessProbe:             # when it fails, the container is restarted
+          httpGet:
+            path: /
+            port: 80
+          initialDelaySeconds: 5
+          periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector:
+    app: web
+  ports:
+  - port: 80
+    targetPort: 80
+```
+
+`kubectl create deployment` can't set probes. Generate a manifest (`kubectl create deployment web --image nginx:1.27-alpine --dry-run=client -o yaml > web.yaml`) and add them. `kubectl explain pod.spec.containers.livenessProbe` reminds you of the fields.
+
+## Demo
+
+The manifest above has a readiness probe on `/ready`. nginx has no such file, so the probe gets a `404`.
+
+### Readiness: the pod runs but isn't ready
+
+```bash
+kubectl apply -f web.yaml
+kubectl get pods
+# NAME                   READY   STATUS    RESTARTS   AGE
+# web-6d4b7c9f8-k2x7p    0/1     Running   0          20s
+# web-6d4b7c9f8-q9m4z    0/1     Running   0          20s
+
+kubectl describe service web | grep Endpoints
+# Endpoints:         <none>
+```
+
+The pods are `Running` but `0/1` — the container runs but isn't ready. So the service has no Endpoints and sends the pods nothing. `describe` shows why:
+
+```bash
+kubectl describe pod web-6d4b7c9f8-k2x7p
+# Events:
+#   Warning  Unhealthy  …  Readiness probe failed: HTTP probe failed with statuscode: 404
+```
+
+Readiness is evaluated **for each pod separately**. Create the file in just one of them:
+
+```bash
+kubectl exec web-6d4b7c9f8-k2x7p -- sh -c 'echo ok > /usr/share/nginx/html/ready'
+kubectl get pods
+# web-6d4b7c9f8-k2x7p    1/1     Running   0          1m
+# web-6d4b7c9f8-q9m4z    0/1     Running   0          1m
+
+kubectl describe service web | grep Endpoints
+# Endpoints:         10.42.0.15:80
+```
+
+The service now sends requests only to the ready pod.
+
+### Liveness: the container is restarted
+
+Liveness checks `/`. Delete `index.html` in the ready pod — nginx then answers `/` with a `403`:
+
+```bash
+kubectl exec web-6d4b7c9f8-k2x7p -- rm /usr/share/nginx/html/index.html
+kubectl get pods --watch
+# web-6d4b7c9f8-k2x7p    1/1     Running   0          2m
+# web-6d4b7c9f8-k2x7p    0/1     Running   1 (1s ago) 2m
+```
+
+After three failures (about 15 s) the kubelet restarted the container: `RESTARTS` is `1`. In the events:
+
+```bash
+kubectl describe pod web-6d4b7c9f8-k2x7p
+#   Warning  Unhealthy  …  Liveness probe failed: HTTP probe failed with statuscode: 403
+#   Normal   Killing    …  Container web failed liveness probe, will be restarted
+```
+
+A restart creates a **new container from the image**: `index.html` is back, but `/ready` is gone too, so the pod is `0/1` again. A restart throws away everything written inside the container outside a volume.
+
+## The startup probe
+
+Some applications (Java, for example) take a minute or more to start. A liveness probe with a short delay would restart them before they finished starting — over and over (`CrashLoopBackOff`). The fix is a startup probe:
+
+```yaml
+startupProbe:
+  httpGet: { path: /healthz, port: 8080 }
+  periodSeconds: 10
+  failureThreshold: 30      # up to 30 × 10 s = 5 minutes to start
+livenessProbe:
+  httpGet: { path: /healthz, port: 8080 }
+  periodSeconds: 10         # runs only after startup has passed once
+```
+
+Until the startup probe passes, liveness and readiness don't run. Once it passes, it isn't called again.
+
+## Probes and a rolling update
+
+During a [rolling update](/devops-notes/en/kubernetes/aktualizacie/) the deployment removes old pods only once the new ones are **ready**. With a readiness probe that means "the application really answers", not just "the container started".
+
+If the new version never passes readiness, the update stops: the new pods stay `0/1`, the old ones keep running and serving requests. `kubectl rollout status deployment/web` waits and eventually reports that the update exceeded its deadline. Roll the broken version back with `kubectl rollout undo deployment/web`.
+
+## Good habits
+
+- **Add readiness almost always** when a pod sits behind a service. It's safe — it restarts nothing.
+- **Liveness should check only the application itself**, not the database or other services. When the database goes down, liveness would restart every pod at once and fix nothing. Dependencies belong in readiness.
+- **Make liveness lenient** (a longer `initialDelaySeconds`, `failureThreshold`) so that a slower answer under load doesn't cause pointless restarts. For a slow start, use a startup probe.
+- If the application has a health endpoint (`/healthz`, `/health`, `/actuator/health`), use it. Otherwise `/` or a `tcpSocket` on the port is enough.
+
+## When it doesn't work
+
+| Symptom | Cause |
+| --- | --- |
+| `Running` but `0/1 READY`, the service has no Endpoints | readiness fails — wrong path, wrong port, the application is still starting |
+| `RESTARTS` keeps going up, no error in the logs | liveness fails — wrong path or port, `initialDelaySeconds` or `timeoutSeconds` too short |
+| `CrashLoopBackOff` with a slow-starting application | liveness kills it before it finishes starting → `startupProbe` |
+| `connection refused` in the events | the application doesn't listen on that port (or listens only on `127.0.0.1`) |
+| `context deadline exceeded` | the application answers more slowly than `timeoutSeconds` |
+| `rollout status` waits forever | the new pods don't pass readiness → fix the probe or `rollout undo` |
+
+Always look for the cause in `kubectl describe pod`, under **Events**.
+
+## Test yourself
+
+<Question q="What's the difference between a liveness and a readiness probe?">
+Liveness checks whether the application is alive; when it fails, the kubelet restarts the container. Readiness checks whether it can take requests; when it fails, the pod drops out of the service (Endpoints) but isn't restarted.
+</Question>
+
+<Question q="A pod is `Running` but shows `0/1` in the `READY` column. What does that mean and where do you look for the cause?">
+The container runs but the readiness probe doesn't pass, so the service sends it no requests. `kubectl describe pod` shows the cause in Events, e.g. `Readiness probe failed: HTTP probe failed with statuscode: 404`.
+</Question>
+
+<Question q="The application hangs: the process runs but answers nothing. What does Kubernetes do without probes, and with a liveness probe?">
+Without probes, nothing — it sees a running process and the pod is `Running`. With a liveness probe the kubelet restarts the container after `failureThreshold` failures.
+</Question>
+
+<Question q="Why shouldn't a liveness probe check the database?">
+When the database goes down, liveness fails in every pod and the kubelet restarts them all. A restart doesn't fix the database. Dependencies belong in readiness — the pods drop out of the service for a while and come back without a restart.
+</Question>
+
+<Question q="What is the startup probe for?">
+For slow-starting applications. Until it passes, liveness and readiness don't run, so liveness can't kill the application while it starts. The time allowed for starting is `failureThreshold × periodSeconds`.
+</Question>
+
+<Question q="Which status codes does an `httpGet` probe count as success?">
+200 to 399. `404`, `403` or `500` are failures, as are a timeout or a refused connection.
+</Question>
+
+<Question q="Who runs the probe and which port does it use?">
+The kubelet on the node, straight to the pod's IP. The port is the container port (`containerPort`), not the service port.
+</Question>
+
+<Question q="A new version has a bug and never passes readiness. What happens during a rolling update?">
+The update stops. The new pods stay `0/1`, the old ones keep running and serving requests. Roll it back with `kubectl rollout undo`.
+</Question>
+
+## Exercises
+
+This chapter's exercises are on the [Exercises → Kubernetes](/devops-notes/en/cvicenia/kubernetes/#16--probes) page with the rest of the course: 3 exercises, about 35 min in total.
