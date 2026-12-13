@@ -233,7 +233,25 @@ Z wheelu `weather-2024.4-py3-none-any.whl` zostav obraz `weather:debian` na `pyt
 <p class="practises">Precvičíš: `COPY`, `apt-get`, venv cez `ENV PATH`, `EXPOSE`, `CMD`.</p>
 
 <Solution>
-Dockerfile z časti *Debian slim* vyššie, potom:
+Dockerfile z kapitoly [Balenie aplikácie](/devops-notes/docker/balenie-aplikacie/#debian-slim):
+
+```dockerfile title="Dockerfile"
+FROM python:3.13-slim
+
+COPY weather-2024.4-py3-none-any.whl /tmp/
+
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends build-essential python3-dev
+
+RUN python3 -m venv /venv
+ENV PATH="/venv/bin:$PATH"
+RUN pip install --no-cache-dir /tmp/weather-2024.4-py3-none-any.whl
+
+EXPOSE 8000
+CMD ["/usr/bin/env", "python3", "-m", "weather"]
+```
+
+Potom:
 
 ```bash
 docker image build --tag weather:debian .
@@ -275,7 +293,39 @@ Doplň do obrazu používateľa `pythonista`, healthcheck a over: `whoami` v kon
 <p class="practises">Precvičíš: `USER`, `HEALTHCHECK`, grype.</p>
 
 <Solution>
-Výsledný Dockerfile vyššie, potom:
+Výsledný Dockerfile z kapitoly [Multi-stage build, bezpečnosť a healthcheck](/devops-notes/docker/multi-stage-a-bezpecnost/#výsledný-dockerfile):
+
+```dockerfile title="Dockerfile"
+FROM python:3.13-slim AS builder
+
+WORKDIR /app
+COPY weather-2024.4-py3-none-any.whl /tmp/
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends build-essential python3-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN python3 -m venv /app/venv
+ENV PATH="/app/venv/bin:$PATH"
+RUN pip install --no-cache-dir /tmp/weather-2024.4-py3-none-any.whl
+
+FROM python:3.13-slim AS main
+
+RUN groupadd --gid 1000 pythonista \
+    && useradd --uid 1000 --gid 1000 --no-create-home pythonista
+
+WORKDIR /app
+COPY --from=builder /app/venv /app/venv
+RUN chown pythonista:pythonista /app
+ENV PATH="/app/venv/bin:$PATH"
+
+HEALTHCHECK --interval=10s --timeout=3s --retries=3 --start-period=30s \
+    CMD python3 -c "import urllib.request; urllib.request.urlopen('http://localhost:8000')" || exit 1
+
+EXPOSE 8000
+USER pythonista
+CMD ["/usr/bin/env", "python3", "-m", "weather"]
+```
+
+Potom:
 
 ```bash
 docker image build --tag weather:secure .
