@@ -1,0 +1,789 @@
+---
+title: "Helm"
+description: "27 cvičení z kurzu Helm, spolu približne 5 h 12 min."
+kind: exercises
+sidebar:
+  order: 8
+  label: "Helm"
+---
+
+import Solution from '../../../components/Solution.astro';
+import Duration from '../../../components/Duration.astro';
+
+Všetky cvičenia z kapitol kurzu [Helm](/devops-notes/helm/) na jednom mieste. Pri každom je odhad, koľko by malo trvať, keď ho robíš sám a látku už poznáš.
+
+| Kapitola | Cvičenia | Čas |
+| --- | --- | --- |
+| [1 · Čo je Helm](#1--čo-je-helm) | 2 | ~4 min |
+| [2 · Repozitáre](#2--repozitáre) | 3 | ~15 min |
+| [3 · Anatómia chartu](#3--anatómia-chartu) | 2 | ~15 min |
+| [4 · Inštalácia a releasy](#4--inštalácia-a-releasy) | 2 | ~20 min |
+| [5 · Upgrade a rollback](#5--upgrade-a-rollback) | 2 | ~23 min |
+| [6 · Vlastné hodnoty](#6--vlastné-hodnoty) | 2 | ~45 min |
+| [7 · Headlamp cez Helm](#7--headlamp-cez-helm) | 2 | ~35 min |
+| [8 · Vlastný chart](#8--vlastný-chart) | 3 | ~25 min |
+| [9 · Šablóny](#9--šablóny) | 3 | ~45 min |
+| [10 · Startery a závislosti](#10--startery-a-závislosti) | 3 | ~50 min |
+| [11 · Repozitár a pluginy](#11--repozitár-a-pluginy) | 3 | ~35 min |
+
+## 1 · Čo je Helm
+
+<p class="exercise-source">Z kapitoly [Čo je Helm](/devops-notes/helm/co-je-helm/) · 2 cvičenia · ~4 min</p>
+
+### 1.1 · Over Helm na stroji
+
+<Duration min={2} />
+
+Prihlás sa na laboratórny stroj (Kubernetes profil, K3s) a zisti verziu Helmu a či vidí klaster.
+
+<p class="practises">Precvičíš: `helm version`, `kubectl`.</p>
+
+<Solution>
+
+```bash
+helm version              # verzia klienta, napr. v4.3.1
+kubectl get nodes         # klaster beží
+helm list                 # zatiaľ prázdny zoznam releasov
+```
+
+`helm list` sa už pýta klastra — ak by `kubectl` nemal prístup ku klastru (chýba `~/.kube/config`), Helm by ho nemal tiež. Oba používajú tú istú konfiguráciu.
+
+</Solution>
+
+### 1.2 · Pojmy vlastnými slovami
+
+<Duration min={2} />
+
+K príkazu `helm install www bitnami/nginx` priraď pojmy: chart, release, repozitár. Kde by bol hub?
+
+<Solution>
+
+- `bitnami` — **repozitár** (lokálne meno, ktoré si mu dal pri `helm repo add`),
+- `nginx` — **chart** v tom repozitári,
+- `www` — meno **releasu**, ktorý inštaláciou vznikne,
+- **hub** (Artifact Hub) v príkaze nie je — použil si ho, keď si repozitár hľadal.
+
+</Solution>
+
+## 2 · Repozitáre
+
+<p class="exercise-source">Z kapitoly [Repozitáre a Artifact Hub](/devops-notes/helm/repozitare/) · 3 cvičenia · ~15 min</p>
+
+### 2.1 · Nájdi Nginx
+
+<Duration min={5} />
+
+Na Artifact Hube nájdi chart Nginx od Bitnami. Zisti jeho najnovšiu chart version, app version, kedy bol aktualizovaný a aký má bezpečnostný report. Potom zisti chart version a app version z príkazového riadku.
+
+<p class="practises">Precvičíš: Artifact Hub, `helm search hub`, `helm search repo`.</p>
+
+<Solution>
+
+Na [artifacthub.io ↗](https://artifacthub.io/) hľadaj `nginx`, filter *Kind: Helm charts*, vydavateľ Bitnami. Verzie a dátumy sú vpravo, *Security report* pod nimi.
+
+```bash
+helm search hub nginx | grep bitnami
+# alebo cez pridaný repozitár:
+helm repo add bitnami https://charts.bitnami.com/bitnami
+helm repo update
+helm search repo bitnami/nginx
+```
+
+</Solution>
+
+### 2.2 · Druhý repozitár
+
+<Duration min={5} />
+
+Pridaj repozitár `krakazyabra` (`https://krakazyabra.github.io/microservices`), over ho v zozname, vyhľadaj `nginx` vo všetkých repozitároch a potom iba v `bitnami`. Nakoniec repozitár odober.
+
+<p class="practises">Precvičíš: `helm repo add`, `list`, `remove`, `helm search repo`.</p>
+
+<Solution>
+
+```bash
+helm repo add krakazyabra https://krakazyabra.github.io/microservices
+helm repo list
+helm search repo nginx              # bitnami/… aj krakazyabra/nginx
+helm search repo bitnami/nginx      # iba bitnami
+helm repo remove krakazyabra
+helm repo list                      # ostal iba bitnami
+```
+
+</Solution>
+
+### 2.3 · Koľko verzií?
+
+<Duration min={5} />
+
+Zisti, koľko verzií chartu `bitnami/nginx` je v repozitári a ktoré z nich obsahujú Nginx 1.29.2.
+
+<p class="practises">Precvičíš: `--versions`, `awk`, `wc`.</p>
+
+<Solution variant="hint">
+Stĺpce výstupu sú oddelené tabulátormi a medzerami — `awk` ich rozdelí sám, `$1` je meno, `$2` chart version, `$3` app version.
+</Solution>
+
+<Solution>
+
+```bash
+helm search repo bitnami/nginx --versions | awk '$1 == "bitnami/nginx"' | wc -l
+helm search repo bitnami/nginx --versions | awk '$1 == "bitnami/nginx" && $3 == "1.29.2" {print $2}'
+# 22.2.1
+# 22.1.1
+# 22.0.11
+# 22.0.10
+```
+
+Podmienka `$1 == "bitnami/nginx"` vylúči `nginx-ingress-controller` a `nginx-intel`. Pri overovaní v decembri 2026 malo repozitár 287 verzií chartu; číslo časom rastie.
+
+</Solution>
+
+## 3 · Anatómia chartu
+
+<p class="exercise-source">Z kapitoly [Anatómia chartu](/devops-notes/helm/anatomia-chartu/) · 2 cvičenia · ~15 min</p>
+
+### 3.1 · Rozober chart
+
+<Duration min={10} />
+
+Stiahni chart `bitnami/nginx` vo verzii 22.0.7 a rozbaľ ho. Zisti z neho verziu aplikácie a predvolený počet replík. Over oba údaje cez `helm show`.
+
+<p class="practises">Precvičíš: `helm pull --version`, `tar`, `Chart.yaml`, `values.yaml`, `helm show`.</p>
+
+<Solution>
+
+```bash
+helm pull bitnami/nginx --version 22.0.7
+tar xvf nginx-22.0.7.tgz           # alebo rovno: helm pull … --untar
+grep appVersion nginx/Chart.yaml
+# appVersion: 1.29.1
+grep '^replicaCount' nginx/values.yaml
+# replicaCount: 1
+
+helm show chart bitnami/nginx --version 22.0.7 | grep appVersion
+helm show values bitnami/nginx --version 22.0.7 | grep '^replicaCount'
+```
+
+</Solution>
+
+### 3.2 · Ktoré objekty?
+
+<Duration min={5} />
+
+Podľa priečinka `templates/` odhadni, aké Kubernetes objekty chart Nginxu vytvorí. Potom si ich nechaj vypísať bez klastra cez `helm template` (príkaz sme na 1. deň nepoužili — iba vyrenderuje šablóny na výstup).
+
+<p class="practises">Precvičíš: `templates/`, `helm template`.</p>
+
+<Solution>
+
+```bash
+ls nginx/templates/
+helm template nginx bitnami/nginx --version 25.2.13 | grep '^kind:' | sort | uniq -c
+#   1 kind: Deployment
+#   1 kind: NetworkPolicy
+#   1 kind: PodDisruptionBudget
+#   1 kind: Secret
+#   1 kind: Service
+#   1 kind: ServiceAccount
+```
+
+Šablón je viac ako objektov: `hpa.yaml`, `ingress.yaml` a ďalšie sa vyrenderujú iba vtedy, keď ich zapneš v hodnotách (napr. `ingress.enabled: true`). Šablóna môže obsahovať podmienku `{{ if … }}`.
+
+</Solution>
+
+## 4 · Inštalácia a releasy
+
+<p class="exercise-source">Z kapitoly [Inštalácia a releasy](/devops-notes/helm/instalacia/) · 2 cvičenia · ~20 min</p>
+
+### 4.1 · Nginx od inštalácie po odinštalovanie
+
+<Duration min={10} />
+
+Nainštaluj `bitnami/nginx` pod menom `www`, otvor ho v prehliadači cez NodePort, pozri si manifest, ktorý Helm použil, a nakoniec ho odinštaluj. Po každom kroku over stav cez `helm list` aj `kubectl get all`.
+
+<p class="practises">Precvičíš: `helm install`, `status`, `list`, `get manifest`, `uninstall`, `kubectl get all`.</p>
+
+<Solution>
+
+```bash
+helm install www bitnami/nginx
+helm status www
+helm list
+kubectl get all                         # NodePort vo stĺpci PORT(S), napr. 80:30497/TCP
+curl http://localhost:30497             # alebo v prehliadači http://<IP>:30497
+helm get manifest www | grep '^kind:'
+helm uninstall www
+helm list
+kubectl get all                         # ostala iba service/kubernetes
+```
+
+</Solution>
+
+### 4.2 · Dva releasy z jedného chartu
+
+<Duration min={10} />
+
+Nainštaluj ten istý chart dvakrát — ako `web1` a `web2`. Aké mená budú mať deploymenty? Čo urobí `helm install web1 bitnami/nginx` tretíkrát?
+
+<p class="practises">Precvičíš: release vs. chart, mená objektov.</p>
+
+<Solution>
+
+```bash
+helm install web1 bitnami/nginx
+helm install web2 bitnami/nginx
+kubectl get deployments
+# web1-nginx   1/1 …
+# web2-nginx   1/1 …
+helm install web1 bitnami/nginx
+# Error: INSTALLATION FAILED: release name check failed: cannot reuse a name that is still in use
+helm uninstall web1 web2
+```
+
+Z jedného chartu môže byť ľubovoľne veľa releasov, ale meno releasu musí byť v mennom priestore jedinečné — ako meno kontajnera v Dockeri alebo súbor v priečinku. Na zmenu existujúceho releasu je `helm upgrade` ([kapitola 5](/devops-notes/helm/upgrade-a-rollback/)).
+
+</Solution>
+
+## 5 · Upgrade a rollback
+
+<p class="exercise-source">Z kapitoly [Upgrade a rollback](/devops-notes/helm/upgrade-a-rollback/) · 2 cvičenia · ~23 min</p>
+
+### 5.1 · Celý scenár
+
+<Duration min={20} />
+
+Zopakuj lektorov scenár: nainštaluj `bitnami/nginx` 22.0.7 ako `nginx`, aktualizuj na 22.0.10 a 22.0.11, vráť sa na revíziu 1 a potom aktualizuj na 22.2.3. V druhom okne sleduj pody. Pred každým krokom si tipni, aká bude revízia.
+
+<p class="practises">Precvičíš: `--version`, `upgrade`, `history`, `rollback`, `watch`, tmux.</p>
+
+<Solution variant="hint">
+tmux: `tmux`, potom `Ctrl+b "` rozdelí okno vodorovne, `Ctrl+b šípka` prepína medzi panelmi.
+</Solution>
+
+<Solution>
+
+```bash
+# panel 1
+watch -n1 kubectl get pods
+
+# panel 2
+helm install nginx bitnami/nginx --version 22.0.7     # revízia 1
+helm upgrade nginx bitnami/nginx --version 22.0.10    # 2
+helm upgrade nginx bitnami/nginx --version 22.0.11    # 3
+helm history nginx
+helm rollback nginx 1                                 # 4 (Rollback to 1)
+helm upgrade nginx bitnami/nginx --version 22.2.3     # 5
+helm history nginx
+helm list
+```
+
+</Solution>
+
+### 5.2 · Rollback bez čísla
+
+<Duration min={3} />
+
+Release `nginx` je v revízii 5 (22.2.3). Čo urobí `helm rollback nginx` bez čísla revízie? Over v `helm history`.
+
+<Solution>
+
+```bash
+helm rollback nginx
+helm history nginx
+# 6  …  deployed  nginx-22.0.7  1.29.1  Rollback to 4
+```
+
+Bez čísla sa vráti na **predchádzajúcu** revíziu — tu revíziu 4 (ktorá bola sama rollbackom na 1, teda chart 22.0.7). Vznikne revízia 6.
+
+</Solution>
+
+## 6 · Vlastné hodnoty
+
+<p class="exercise-source">Z kapitoly [Vlastné hodnoty](/devops-notes/helm/hodnoty/) · 2 cvičenia · ~45 min</p>
+
+### 6.1 · Lab #1: Nginx Mods
+
+<Duration min={20} />
+
+Zadanie z kurzu:
+
+> Nainštalujte balík nginx z repozitára bitnami s nasledujúcimi vlastnosťami:
+>
+> - HTTP port nastavte na hodnotu 8000
+> - HTTPS port nastavte na hodnotu 8443
+> - spustite ho v 2 replikách
+>
+> Overte správnosť svojho riešenia.
+
+<p class="practises">Precvičíš: `helm show values`, `--set`, `-f`, `kubectl get`.</p>
+
+<Solution variant="hint">
+V predvolených hodnotách hľadaj `port`. Porty sú na dvoch miestach: `containerPorts` (kde Nginx počúva vo vnútri kontajnera) a `service.ports` (na akých portoch je služba).
+</Solution>
+
+<Solution>
+
+Lektorovo riešenie:
+
+```bash
+helm install nginx bitnami/nginx \
+  --set replicaCount=2 \
+  --set containerPorts.http=8000 \
+  --set containerPorts.https=8443 \
+  --set service.ports.http=8000 \
+  --set service.ports.https=8443
+```
+
+To isté so súborom:
+
+```yaml title="nginx-mods.yaml"
+replicaCount: 2
+containerPorts:
+  http: 8000
+  https: 8443
+service:
+  ports:
+    http: 8000
+    https: 8443
+```
+
+```bash
+helm install nginx bitnami/nginx -f nginx-mods.yaml
+```
+
+Overenie:
+
+```bash
+kubectl get pods                    # 2 pody nginx-…
+kubectl get svc nginx               # PORT(S): 8000:3xxxx/TCP,8443:3xxxx/TCP
+helm get values nginx               # hodnoty, ktoré si zadal
+helm get manifest nginx | grep -E 'replicas:|containerPort:|port:'
+```
+
+Na kurze stačilo aj zmeniť iba `service.ports` — služba je potom na 8000/8443 a posiela ďalej na pomenovaný port `http`/`https` kontajnera, ktorý ostal na 8080/8443. Zadanie sa dá čítať oboma spôsobmi; lektorovo riešenie mení oboje.
+
+</Solution>
+
+### 6.2 · Lab #2: WordPress
+
+<Duration min={25} />
+
+Zadanie z kurzu:
+
+> Nainštalujte balík *Wordpress* od *Bitnami*. Zabezpečte tieto vlastnosti:
+>
+> - heslo pre používateľa root pre DBS nastavte na `secret` (ale nie je nutné)
+> - do WordPress-u sa budete vedieť prihlásiť ako používateľ `jano` s heslom `kolobezka`
+> - zabezpečte perzistenciu na úrovni WordPress-u, ako aj databázy
+>   - veľkosť zväzku v prípade WordPress-u nastavte na 100MB
+>   - veľkosť zväzku v prípade databázy nastavte na 200MB
+> - balík nainštalujte do menného priestoru `wordpress`
+> - vytvorte Ingress pomocou host pravidla, kde výsledná aplikácia bude dostupná na adrese `www.wordpress-training.sk`
+>
+> Zistite, čo všetko sa v rámci balíka nainštalovalo.
+
+Na Ingress s host pravidlom potrebuješ upraviť lokálny súbor `hosts` (Windows: `C:\Windows\System32\drivers\etc\hosts`, Linux/macOS: `/etc/hosts`). Ak k nemu prístup nemáš, sprav pravidlo bez hostiteľa, aby bol WordPress dostupný priamo na adrese stroja. Ak je správne nastavená StorageClass (v K3s je), PV ani PVC nemusíš vytvárať — vzniknú samy.
+
+<p class="practises">Precvičíš: values súbor, hodnoty závislostí (MariaDB), `-n`, `--create-namespace`, Ingress, perzistencia.</p>
+
+<Solution variant="hint">
+WordPress je chart s **viacerými aplikáciami**: MariaDB je jeho závislosť. Jej hodnoty sa nastavujú pod kľúčom `mariadb:` (`mariadb.auth…`, `mariadb.primary.persistence…`). V `helm show values bitnami/wordpress` hľadaj `wordpressUsername`, `persistence`, `ingress` a `mariadb`.
+</Solution>
+
+<Solution>
+
+```yaml title="wordpress-values.yaml"
+wordpressUsername: jano
+wordpressPassword: kolobezka
+
+persistence:            # zväzok WordPressu
+  size: 100Mi
+
+ingress:
+  enabled: true
+  hostname: www.wordpress-training.sk
+
+mariadb:                # hodnoty závislosti MariaDB
+  auth:
+    rootPassword: secret
+  primary:
+    persistence:
+      size: 200Mi
+```
+
+```bash
+helm install wp bitnami/wordpress -n wordpress --create-namespace -f wordpress-values.yaml
+```
+
+Do `hosts` na svojom počítači pridaj riadok `<IP> www.wordpress-training.sk` a otvor `http://www.wordpress-training.sk/wp-admin` (jano / kolobezka).
+
+Čo sa nainštalovalo:
+
+```bash
+helm list -n wordpress
+kubectl get all -n wordpress          # deployment WordPressu, StatefulSet MariaDB, služby
+kubectl get pvc,ingress,secrets -n wordpress
+```
+
+Vyrenderovaný chart (overené cez `helm template` s chartom 34.2.6) obsahuje Deployment (WordPress), StatefulSet (MariaDB), tri služby, Ingress, PVC pre WordPress (100Mi; PVC pre MariaDB vznikne zo StatefulSetu s 200Mi), dva Secrety s heslami, ConfigMap, ServiceAccounty, NetworkPolicy a PodDisruptionBudgety. `--create-namespace` je nutný, lebo menný priestor `wordpress` ešte neexistuje.
+
+:::caution[Na kurze labák nevyšiel]
+Na kurze MariaDB nenabehla nikomu: databáza sa pri inicializácii zasekla a sonda *liveness* pod po čase zostrelila. Najprv to vyzeralo na chybný obraz. Ráno 2. dňa lektor povedal skutočnú príčinu: laboratórne stroje bežali na novom **Ubuntu 26.04** a jeho **AppArmor** zakazoval kontajneru poslať signál sám sebe — a inicializácia MariaDB na takom signáli čakala. Chart ani values za to nemohli. Návrat na starší chart by nepomohol ani pri chybnom obraze: Bitnami charty sťahujú obraz s *rolling* tagom `latest` (`registry-1.docker.io/bitnami/mariadb:latest`), takže každá verzia chartu dostane ten istý obraz; iný sa dá nastaviť cez `mariadb.image.tag` (overené cez `helm template`). Ponaučenie od lektora: keď sa zasekneš, ozvi sa. Hodinu sa trápili všetci s tým istým problémom a nikto nič nepovedal.
+:::
+
+</Solution>
+
+## 7 · Headlamp cez Helm
+
+<p class="exercise-source">Z kapitoly [Headlamp cez Helm](/devops-notes/helm/headlamp/) · 2 cvičenia · ~35 min</p>
+
+### 7.1 · Headlamp s katalógom
+
+<Duration min={20} />
+
+Splň zadanie labáku: Headlamp z repozitára `headlamp`, menný priestor aj release `headlamp`, values z labáku, dostupný na porte 8080 cez LoadBalancer. Over cez `helm` aj `kubectl` a v rozhraní nájdi katalóg aplikácií.
+
+<p class="practises">Precvičíš: `helm repo add`, `install -n --create-namespace -f`, `upgrade --reuse-values`, `kubectl create token`.</p>
+
+<Solution>
+
+```bash
+helm repo add headlamp https://kubernetes-sigs.github.io/headlamp/
+helm repo update
+
+# do headlamp-values.yaml pridaj aj:
+# service:
+#   type: LoadBalancer
+#   port: 8080
+helm install headlamp headlamp/headlamp -n headlamp --create-namespace -f headlamp-values.yaml
+
+helm list -n headlamp
+kubectl get all -n headlamp           # service/headlamp LoadBalancer … 8080:…/TCP
+kubectl create token headlamp --namespace headlamp
+```
+
+V prehliadači `http://<IP>:8080`, vlož token, vľavo **Apps → Artifact Hub**.
+
+</Solution>
+
+### 7.2 · Tri cesty k LoadBalanceru
+
+<Duration min={15} />
+
+Headlamp je nainštalovaný iba s values z labáku (ClusterIP). Sprístupni ho najprv cez `kubectl expose`, potom tú službu zmaž a sprav to cez `helm upgrade`. Porovnaj `helm get values headlamp -n headlamp` pred a po upgrade.
+
+<Solution>
+
+```bash
+kubectl expose deploy headlamp -n headlamp --type LoadBalancer \
+  --port 8080 --target-port 4466 --name headlamp-lb
+kubectl get svc -n headlamp
+kubectl delete svc headlamp-lb -n headlamp
+
+helm get values headlamp -n headlamp            # iba values z labáku
+helm upgrade headlamp headlamp/headlamp -n headlamp \
+  --reuse-values --set service.type=LoadBalancer --set service.port=8080
+helm get values headlamp -n headlamp            # navyše service: type, port
+helm history headlamp -n headlamp               # revízia 2
+```
+
+</Solution>
+
+## 8 · Vlastný chart
+
+<p class="exercise-source">Z kapitoly [Vlastný chart](/devops-notes/helm/vlastny-chart/) · 3 cvičenia · ~25 min</p>
+
+### 8.1 · Hello World od kostry po balík
+
+<Duration min={15} />
+
+Vytvor chart `hello-world`, skontroluj ho linterom, vyrenderuj službu s menom releasu `demo` a portom 8000, nainštaluj ho ako `hello`, zabaľ ho a sprav upgrade z archívu.
+
+<p class="practises">Precvičíš: `helm create`, `lint`, `template --show-only --set`, `install` z priečinka, `package`, `upgrade` z archívu.</p>
+
+<Solution>
+
+```bash
+helm create hello-world
+helm lint hello-world
+helm template demo hello-world --show-only templates/service.yaml --set service.port=8000
+helm install hello ./hello-world
+helm package hello-world
+helm upgrade hello hello-world-0.1.0.tgz
+helm list                     # hello, REVISION 2
+helm test hello               # spustí test-connection
+```
+
+</Solution>
+
+### 8.2 · Zapni Ingress
+
+<Duration min={5} />
+
+V charte `hello-world` zapni Ingress pre hostiteľa `hello.local` tak, aby si to overil bez inštalácie. Pozri sa do `values.yaml`, ako vyzerá sekcia `ingress`.
+
+<Solution variant="hint">
+V `values.yaml` je `ingress.hosts` zoznam s kľúčmi `host` a `paths`. Cez `--set` sa prvok zoznamu zapíše indexom: `ingress.hosts[0].host=…`.
+</Solution>
+
+<Solution>
+
+```bash
+grep -n -A12 '^ingress:' hello-world/values.yaml
+helm template demo hello-world --show-only templates/ingress.yaml \
+  --set ingress.enabled=true --set 'ingress.hosts[0].host=hello.local'
+```
+
+Vo výstupe je `kind: Ingress`, meno `demo-hello-world` a pravidlo pre `hello.local`. Indexy v `--set` daj do úvodzoviek, aby shell nebral `[0]` ako vzor.
+
+</Solution>
+
+### 8.3 · Rozbi chart
+
+<Duration min={5} />
+
+V kópii chartu urob dve chyby: v jednej šablóne zmaž `{{`, v druhej napíš `.values` namiesto `.Values`. Čo povie `helm lint`, `helm template` a `helm install --dry-run=client`?
+
+<Solution>
+
+Všetky tri chartu odmietnu. `helm lint` vypíše `[ERROR]` s menom súboru a riadkom (`parse error … unexpected {{end}}`, `nil pointer evaluating interface {}.ingress`). `helm template` aj `install` skončia chybou renderovania — do klastra sa nič nepošle. Preto sa oplatí púšťať `helm lint` a `helm template` pred každou inštaláciou.
+
+</Solution>
+
+## 9 · Šablóny
+
+<p class="exercise-source">Z kapitoly [Šablóny](/devops-notes/helm/sablony/) · 3 cvičenia · ~45 min</p>
+
+### 9.1 · Rambo od nuly
+
+<Duration min={25} />
+
+Zopakuj lektorov postup: chart `rambo` iba s `Chart.yaml`, šablóny deployment a service, potom `values.yaml` s `part` a `service.port` a mená `{{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}`. Nainštaluj `rambo` (diel 1), `rambo-2` (diel 2) a `rambo-2b` (diel 2, port 9000) do jedného menného priestoru.
+
+<p class="practises">Precvičíš: šablóny, `.Values`, `.Release.Name`, `.Chart.Name`, `helm template --show-only`.</p>
+
+<Solution>
+
+Šablóny sú v sekcii [Meno chartu](/devops-notes/helm/sablony/#meno-chartu), values:
+
+```yaml
+part: 2
+service:
+  port: 8000
+```
+
+```bash
+helm lint rambo
+helm template xxx rambo --show-only templates/service.yaml
+helm install rambo ./rambo --set part=1
+helm install rambo-2 ./rambo
+helm install rambo-2b ./rambo --set service.port=9000
+kubectl get svc
+# rambo-rambo-1      NodePort … 8000:…
+# rambo-2-rambo-2    NodePort … 8000:…
+# rambo-2b-rambo-2   NodePort … 9000:…
+```
+
+</Solution>
+
+### 9.2 · Predvolený počet replík
+
+<Duration min={10} />
+
+Pridaj do chartu `rambo` nastaviteľný počet replík so štandardným menom kľúča a predvolenou hodnotou 1, aj keď kľúč vo values chýba. Over pre hodnoty „nezadané“ a 3.
+
+<Solution>
+
+```yaml title="templates/deployment.yaml (časť)"
+spec:
+  replicas: {{ .Values.replicaCount | default 1 }}
+```
+
+```bash
+helm template x rambo --show-only templates/deployment.yaml | grep replicas
+#   replicas: 1
+helm template x rambo --show-only templates/deployment.yaml --set replicaCount=3 | grep replicas
+#   replicas: 3
+```
+
+Kľúč `replicaCount` je štandardný (kostra z `helm create`, Bitnami). Bez `quote` — je to číslo.
+
+</Solution>
+
+### 9.3 · Rambo cez kostru
+
+<Duration min={10} />
+
+Sprav chart `rambo-de` cez `helm create` a bez úpravy šablón ho nasaď tak, aby spúšťal `bletvaska/rambo:1` na porte 8000.
+
+<Solution>
+
+```bash
+helm create rambo-de
+cat > rambo-values.yaml <<'EOF'
+image:
+  repository: bletvaska/rambo
+  tag: "1"
+service:
+  port: 8000
+EOF
+helm template rambo-de ./rambo-de -f rambo-values.yaml | grep -E 'image:|port:|containerPort'
+helm install rambo-de ./rambo-de -f rambo-values.yaml
+```
+
+Tag daj do úvodzoviek — `1` bez nich je v YAML číslo.
+
+</Solution>
+
+## 10 · Startery a závislosti
+
+<p class="exercise-source">Z kapitoly [Startery a závislosti](/devops-notes/helm/zavislosti/) · 3 cvičenia · ~50 min</p>
+
+### 10.1 · Firemný starter
+
+<Duration min={15} />
+
+Sprav starter `company`, v ktorom bude mať každý nový chart README so svojím menom a v `values.yaml` predvolene 2 repliky. Vytvor z neho chart `shop` a over oboje.
+
+<p class="practises">Precvičíš: `helm create --starter`, `<CHARTNAME>`, absolútna cesta.</p>
+
+<Solution variant="hint">
+`<CHARTNAME>` sa nahrádza v šablónach a values, nie v README. README môže zostať všeobecné — alebo ho vygeneruj inak.
+</Solution>
+
+<Solution>
+
+```bash
+helm create company
+sed -i 's/^replicaCount: 1/replicaCount: 2/' company/values.yaml
+printf '# Chart\n\nMaintained by the platform team.\n' > company/README.md
+helm create shop --starter "$(pwd)/company"
+grep '^replicaCount' shop/values.yaml      # replicaCount: 2
+head -n 3 shop/README.md
+grep '^name:' shop/Chart.yaml              # name: shop
+```
+
+</Solution>
+
+### 10.2 · Umbrella s hodnotami
+
+<Duration min={20} />
+
+Sprav umbrella chart `shop-stack` so subchartmi `web` a `api`. Nainštaluj ho tak, aby `web` mal 2 repliky a `api` 3, a over, že hodnota bez mena subchartu nič nezmení.
+
+<Solution>
+
+```bash
+helm create shop-stack
+rm -rf shop-stack/templates/* shop-stack/values.yaml
+helm create shop-stack/charts/web
+helm create shop-stack/charts/api
+cat > stack-values.yaml <<'EOF'
+web:
+  replicaCount: 2
+api:
+  replicaCount: 3
+EOF
+helm template s ./shop-stack --set replicaCount=5 | grep replicas    # všade 1
+helm template s ./shop-stack -f stack-values.yaml | grep -E '^  name: s-|replicas'
+helm install s ./shop-stack -f stack-values.yaml
+```
+
+</Solution>
+
+### 10.3 · WordPress + Adminer
+
+<Duration min={15} />
+
+Zopakuj chart `wordpress-deps` so závislosťami WordPress 34.2.6 (Bitnami) a Adminer 1.1.1 (startechnica). Zabaľ ho bez ručného `helm dependency update` a pozri sa, čo je v archíve.
+
+<Solution>
+
+```bash
+helm create wordpress-deps
+rm -rf wordpress-deps/templates/* wordpress-deps/values.yaml wordpress-deps/charts
+# do wordpress-deps/Chart.yaml dopíš dependencies (pozri vyššie)
+helm dependency list wordpress-deps                 # missing
+helm package wordpress-deps --dependency-update
+tar tzf wordpress-deps-0.1.0.tgz | cut -d/ -f1-3 | sort -u
+# wordpress-deps/Chart.lock
+# wordpress-deps/Chart.yaml
+# wordpress-deps/charts/adminer
+# wordpress-deps/charts/wordpress
+```
+
+</Solution>
+
+## 11 · Repozitár a pluginy
+
+<p class="exercise-source">Z kapitoly [Vlastný repozitár a pluginy](/devops-notes/helm/repozitar-a-pluginy/) · 3 cvičenia · ~35 min</p>
+
+### 11.1 · Vlastný repozitár
+
+<Duration min={15} />
+
+Zabaľ dva svoje charty, vyrob z nich repozitár, sprístupni ho na porte 9000 a pridaj si ho pod menom `moje`. Nainštaluj z neho chart.
+
+<p class="practises">Precvičíš: `helm package`, `helm repo index`, `python3 -m http.server`, `helm repo add`.</p>
+
+<Solution>
+
+```bash
+helm package hello-world
+helm package umbrella
+mkdir -p charts && mv *.tgz charts/
+helm repo index charts/
+cd charts && python3 -m http.server 9000 &      # alebo v druhom termináli
+cd ..
+helm repo add moje http://localhost:9000
+helm repo update
+helm search repo moje/
+helm install u moje/umbrella
+```
+
+Na laboratórnom stroji musí byť port otvorený, ak sa má repozitár dať pridať aj z iného počítača.
+
+</Solution>
+
+### 11.2 · Nová verzia v repozitári
+
+<Duration min={10} />
+
+Zvýš verziu chartu `hello-world` na 0.2.0, zabaľ ho, pridaj do repozitára a sprav upgrade releasu z repozitára. Čo musí spraviť správca repozitára a čo používateľ?
+
+<Solution>
+
+```bash
+sed -i 's/^version: 0.1.0/version: 0.2.0/' hello-world/Chart.yaml
+helm package hello-world -d charts/       # -d = cieľový priečinok
+helm repo index charts/                   # správca: aktualizuje index.yaml
+helm repo update                          # používateľ: stiahne nový katalóg
+helm search repo moje/hello-world --versions
+# moje/hello-world  0.2.0 …
+# moje/hello-world  0.1.0 …
+helm upgrade hello moje/hello-world
+```
+
+Bez `helm repo index` index o novom balíku nevie; bez `helm repo update` o ňom nevie lokálny katalóg používateľa.
+
+</Solution>
+
+### 11.3 · Rozdiel pred upgradom
+
+<Duration min={10} />
+
+S pluginom `diff` zisti, čo by zmenil upgrade releasu `www` z `bitnami/nginx` 13.0.0 na 14.0.0, potom upgrade sprav a porovnaj revízie. Nakoniec plugin odinštaluj.
+
+<Solution>
+
+```bash
+helm plugin install https://github.com/databus23/helm-diff --verify=false
+helm install www bitnami/nginx --version 13.0.0
+helm diff upgrade www bitnami/nginx --version 14.0.0
+helm upgrade www bitnami/nginx --version 14.0.0
+helm diff revision www 1 2
+helm plugin uninstall diff
+```
+
+</Solution>

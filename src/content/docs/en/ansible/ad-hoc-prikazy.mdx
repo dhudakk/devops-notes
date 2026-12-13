@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - An **ad-hoc command** = one task from the command line: `ansible <hosts> -m <module> -a "<param>=<value> …"`. Without `-m` the **`command`** module is used.
@@ -131,7 +130,7 @@ On Ubuntu (only there for now), everything with ad-hoc commands:
 8. Delete the file and the whole `/tmp/test` directory.
 9. Install the `cmatrix` package (the `apt` and `package` modules).
 
-The solutions are in the [exercises](#exercises). Below is what came up along the way.
+The solutions are in the [exercises](/devops-notes/en/cvicenia/ansible/#4--ad-hoc-commands). Below is what came up along the way.
 
 ## Become and the sudo password
 
@@ -371,102 +370,4 @@ From the facts: `ansible ubuntu -m setup -a "filter=ansible_hostname"`.
 
 ## Exercises
 
-### 4.1 · Rebooting four ways
-
-Reboot Ubuntu all four ways. Each time, note what Ansible prints and when it returns. Check `uptime` between attempts.
-
-<p class="practises">Practises: `-a`, `command`, `shell`, `reboot`, `-b`.</p>
-
-<Solution>
-
-```bash
-ansible ubuntu -a "uptime"
-ansible ubuntu -a "/sbin/reboot" -b                 # connection drops → UNREACHABLE/FAILED
-ansible ubuntu -a "uptime"                          # after a while: up 0 min
-ansible ubuntu -m command -a "/sbin/reboot" -b      # same behaviour
-ansible ubuntu -m shell -a "/sbin/reboot" -b        # same behaviour
-ansible ubuntu -m reboot -b                         # waits and returns CHANGED with "rebooted": true
-```
-
-The first three return immediately with an error (the reboot happened, but Ansible doesn't know). `reboot` returns only after the machine is up, successfully and with how long it took (`elapsed`).
-
-</Solution>
-
-### 4.2 · Hostname there and back
-
-Find out Ubuntu's hostname, change it to your first and last name (run it twice and compare the output), and restore the original.
-
-<p class="practises">Practises: `setup` with `filter`, `hostname`, CHANGED vs. SUCCESS.</p>
-
-<Solution>
-
-```bash
-ansible ubuntu -m setup -a "filter=ansible_hostname"     # e.g. "ubuntu" or ip-172-…
-ansible ubuntu -m hostname -a "name=firstlast" -b        # CHANGED
-ansible ubuntu -m hostname -a "name=firstlast" -b        # SUCCESS, "changed": false
-ansible ubuntu -m hostname -a "name=<ORIGINAL_NAME>" -b  # back
-```
-
-On AWS the machine's original name is derived from its private IP (e.g. `ip-172-31-…`).
-
-</Solution>
-
-### 4.3 · Files
-
-Create `test.txt` on Debian, copy it to Ubuntu into `/tmp`, create `/tmp/test`, move the file into it, and finally delete the file and the directory.
-
-<p class="practises">Practises: `copy`, `remote_src`, `file` (`directory`, `absent`).</p>
-
-<Solution>
-
-```bash
-echo "Hello World" > test.txt
-ansible ubuntu -m copy -a "src=test.txt dest=/tmp/test.txt"
-ansible ubuntu -m file -a "path=/tmp/test state=directory"
-
-# move = copy on the host + delete the original
-ansible ubuntu -m copy -a "src=/tmp/test.txt dest=/tmp/test/ remote_src=yes"
-ansible ubuntu -m file -a "path=/tmp/test.txt state=absent"
-ansible ubuntu -a "ls -l /tmp/test"
-
-ansible ubuntu -m file -a "path=/tmp/test/test.txt state=absent"
-ansible ubuntu -m file -a "path=/tmp/test state=absent"     # deletes the directory with its contents
-```
-
-Run each command twice — the second time it returns SUCCESS.
-
-</Solution>
-
-### 4.4 · cmatrix
-
-Install the `cmatrix` package on Ubuntu with `apt`, then try to "install" it again with `package`. What does the second command return?
-
-<p class="practises">Practises: `apt`, `update_cache`, `package`, `state`.</p>
-
-<Solution>
-
-```bash
-ansible ubuntu -m apt -a "name=cmatrix update_cache=yes" -b   # CHANGED
-ansible ubuntu -m package -a "name=cmatrix" -b                # SUCCESS — already installed
-ansible ubuntu -m apt -a "name=cmatrix state=absent" -b       # uninstall
-```
-
-`package` calls `apt` on Ubuntu. Without the earlier `update_cache` it wouldn't find the package on a fresh machine.
-
-</Solution>
-
-### 4.5 · Facts about all hosts
-
-Find out the distribution and its version for all hosts with one command.
-
-<p class="practises">Practises: `setup`, `filter` with a wildcard.</p>
-
-<Solution>
-
-```bash
-ansible all -m setup -a "filter=ansible_distribution*"
-```
-
-It returns `ansible_distribution` (Debian, Ubuntu, RedHat), `ansible_distribution_version`, `ansible_distribution_major_version`, and more. `filter` supports shell-style wildcards.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Ansible](/devops-notes/en/cvicenia/ansible/#4--ad-hoc-commands) page with the rest of the course: 5 exercises, about 30 min in total.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - `count` sleduje resourcy podľa **poradia** (`[0]`, `[1]`…). **`for_each`** podľa **kľúča** — pri VM je kľúčom IP: `openstack_compute_instance_v2.student-vm["<IP_VM1>"]`.
@@ -225,96 +224,4 @@ Meno sa počíta z poradia v zozname (`index(ip_address_list, each.key) + 1`). K
 
 ## Cvičenia
 
-### 9.1 · for_each lokálne
-
-Prepíš cvičenie 8.1 (súbory `env-01.txt` … pre `dev`, `test`, `prod`) na `for_each`. Súbory nech sa volajú podľa prostredia (`dev.txt`…). Potom zmaž `dev` a pozri plán.
-
-<p class="practises">Precvičíš: `for_each`, `toset`, `each.key`.</p>
-
-<Solution>
-
-```hcl
-locals {
-  prostredia = toset(["dev", "test", "prod"])
-}
-
-resource "local_file" "env" {
-  for_each = local.prostredia
-  filename = "${path.module}/${each.key}.txt"
-  content  = "${each.value}\n"
-}
-```
-
-```bash
-terraform apply
-terraform state list
-# local_file.env["dev"]
-# local_file.env["prod"]
-# local_file.env["test"]
-```
-
-Po zmazaní `"dev"`:
-
-```text
-  # local_file.env["dev"] will be destroyed
-  # (because key ["dev"] is not in for_each map)
-Plan: 0 to add, 0 to change, 1 to destroy.
-```
-
-Ostatné dva súbory sa nemenia — porovnaj s cvičením 8.2.
-
-</Solution>
-
-### 9.2 · Mapa namiesto množiny
-
-Uprav VM z kapitoly tak, aby kľúčom bolo meno a hodnotou IP: `{ "vm-a" = "<IP_VM1>", "vm-b" = "<IP_VM2>" }`. Meno VM nech je kľúč (bez `index`).
-
-<p class="practises">Precvičíš: `for_each` nad mapou, `each.key` vs. `each.value`.</p>
-
-<Solution>
-
-```hcl
-locals {
-  vms = {
-    "vm-a" = "<IP_VM1>"
-    "vm-b" = "<IP_VM2>"
-  }
-}
-
-resource "openstack_networking_port_v2" "primary_port" {
-  for_each   = local.vms
-  name       = "port-${each.key}"
-  network_id = local.network_id
-  fixed_ip {
-    subnet_id  = local.subnet_id
-    ip_address = each.value
-  }
-}
-
-resource "openstack_compute_instance_v2" "student-vm" {
-  for_each = local.vms
-  name     = "student-${each.key}"
-  # …
-  network {
-    port = openstack_networking_port_v2.primary_port[each.key].id
-  }
-}
-```
-
-Mapa netreba `toset` (je to už mapa). Po zmazaní `vm-a` sa `vm-b` vôbec nezmení — meno nezávisí od poradia. Takto je postavený aj load balancer v [10. kapitole](/devops-notes/terraform/elb/) (`node1`, `node2`).
-
-</Solution>
-
-### 9.3 · Count, alebo for_each?
-
-Rozhodni a zdôvodni: (1) tri pravidlá pre porty 80, 443, 8080, (2) VM pre každého člena tímu, (3) päť rovnakých pracovných VM, ktoré sa vždy pridávajú aj uberajú na konci.
-
-<p class="practises">Precvičíš: voľba `count` vs. `for_each`.</p>
-
-<Solution>
-
-1. Stačí `count` (ako na kurze) — ale ak by si niekedy odobral 443 zo stredu, posunie sa 8080. Bezpečnejšie je `for_each = toset(["80", "443", "8080"])`.
-2. **`for_each`** s menom ako kľúčom — ľudia odchádzajú v ľubovoľnom poradí.
-3. `count` ide — pridávanie a uberanie na konci indexy neposúva. Ale `for_each` nič nestojí a chráni pred chybou.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Terraform](/devops-notes/cvicenia/terraform/#9--for_each): 3 cvičenia, spolu ~28 min.

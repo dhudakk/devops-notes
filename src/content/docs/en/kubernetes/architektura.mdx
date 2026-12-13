@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **Cluster** = at least one **master** (*control plane*, the conductor) + **worker nodes** (the musicians) that run containers in **pods**. Images are pulled from a registry.
@@ -143,18 +142,4 @@ No. A node needs any container runtime that implements CRI — K3s uses containe
 
 ## Exercises
 
-### 2.1 · Get to know your cluster
-
-Check that both the client and the server respond, find the API server's address, and find in the configuration the name of the cluster and the current context.
-
-<p class="practises">Practises: `version`, `cluster-info`, `config view`.</p>
-
-<Solution>
-```bash
-kubectl version              # Client Version and Server Version
-kubectl cluster-info         # https://127.0.0.1:6443
-kubectl config view          # clusters, contexts, current-context (certificates hidden)
-```
-
-In K3s both the cluster and the context are called `default`.
-</Solution>
+This chapter's exercises are on the [Exercises → Kubernetes](/devops-notes/en/cvicenia/kubernetes/#2--architecture) page with the rest of the course: 1 exercise, about 3 min in total.

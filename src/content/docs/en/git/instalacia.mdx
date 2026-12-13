@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Windows: [gitforwindows.org](https://gitforwindows.org/) → work in **Git Bash**. Linux: `sudo apt-get install git`. Check: `git --version`.
@@ -144,39 +143,4 @@ No. Git just writes it into the commit. That is why you can put anything there �
 
 ## Exercises
 
-### 2.1 · Check and configure
-
-Check that Git is installed, set your name and e-mail, and verify they were saved.
-
-<p class="practises">Practises: `git --version`, `git config`.</p>
-
-<Solution>
-```bash
-git --version
-git config --global user.name "First Last"
-git config --global user.email "name@example.com"
-git config --global --list
-```
-
-The output contains `user.name=…` and `user.email=…`. The same lines are in `~/.gitconfig` (`cat ~/.gitconfig`).
-</Solution>
-
-### 2.2 · A walk through the terminal
-
-Find out where you are, create a folder `git-course`, enter it, create `notes.txt` with two lines, and print it. Then go one level up.
-
-<p class="practises">Practises: `pwd`, `mkdir`, `cd`, `echo >`, `echo >>`, `cat`.</p>
-
-<Solution>
-```bash
-pwd
-mkdir git-course
-cd git-course
-echo "first line" > notes.txt
-echo "second line" >> notes.txt
-cat notes.txt
-cd ..
-```
-
-Mind the difference: `>` overwrites the file, `>>` appends.
-</Solution>
+This chapter's exercises are on the [Exercises → Git](/devops-notes/en/cvicenia/git/#2--installation-and-setup) page with the rest of the course: 2 exercises, about 5 min in total.

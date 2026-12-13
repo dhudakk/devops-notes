@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Pracovný priečinok** = jeden Terraform projekt. Terraform načíta **všetky `.tf` súbory** v ňom a spojí ich — názvy súborov sú len pre ľudí. Iné priečinky nevidí.
@@ -303,98 +302,4 @@ Súbor ide do Gitu — heslo by videl každý s prístupom (a skenery ako GitGua
 
 ## Cvičenia
 
-Prvé dve cvičenia sa dajú robiť bez cloudu — providery `hashicorp/local` (súbory) a vstavaný `terraform_data` netreba nikde prihlasovať.
-
-### 2.1 · Prvý resource lokálne
-
-V novom priečinku vytvor `provider.tf` s providerom `hashicorp/local` (verzia `~> 2.5`) a `subor.tf` s resourcom `local_file`, ktorý vytvorí `pozdrav.txt` s textom `Ahoj, Terraform!`. Urob init, uložený plán, apply a over `state list`.
-
-<p class="practises">Precvičíš: `required_providers`, blok `resource`, `init`, `plan -out`, `apply`, `state list`.</p>
-
-<Solution variant="hint">
-Argumenty `local_file` sú `filename` a `content`. Cesta k aktuálnemu priečinku: `${path.module}`.
-</Solution>
-
-<Solution>
-
-```hcl title="provider.tf"
-terraform {
-  required_providers {
-    local = {
-      source  = "hashicorp/local"
-      version = "~> 2.5"
-    }
-  }
-}
-```
-
-```hcl title="subor.tf"
-resource "local_file" "pozdrav" {
-  filename = "${path.module}/pozdrav.txt"
-  content  = "Ahoj, Terraform!\n"
-}
-```
-
-```bash
-terraform init
-terraform plan -out=tfplan     # Plan: 1 to add, 0 to change, 0 to destroy.
-terraform apply tfplan
-cat pozdrav.txt                # Ahoj, Terraform!
-terraform state list           # local_file.pozdrav
-terraform plan                 # No changes.
-```
-
-</Solution>
-
-### 2.2 · Prečítaj uložený plán
-
-Zmeň text v `subor.tf`, ulož plán do `zmena.tfplan` a prečítaj ho bez toho, aby si ho aplikoval. Čo sa stane s `pozdrav.txt`?
-
-<p class="practises">Precvičíš: `plan -out`, `terraform show`, čítanie plánu.</p>
-
-<Solution>
-
-```bash
-terraform plan -out=zmena.tfplan
-terraform show zmena.tfplan
-```
-
-```text
-  # local_file.pozdrav must be replaced
--/+ resource "local_file" "pozdrav" {
-      ~ content              = <<-EOT # forces replacement
-…
-Plan: 1 to add, 0 to change, 1 to destroy.
-```
-
-`local_file` nevie obsah zmeniť na mieste — zmena `content` **vynúti nahradenie** (`-/+`: zmaže a vytvorí znova). `cat zmena.tfplan` by vypísal len binárny zip.
-
-</Solution>
-
-### 2.3 · Keypair v OpenStacku
-
-Napíš `keypair.tf` pre svoj verejný kľúč (resource `openstack_compute_keypair_v2`). Label aj meno v cloude nech obsahujú tvoje meno. Ak máš prístup k OpenStack cloudu, aplikuj ho. Inak aspoň `init` a `validate` s providerom z tejto kapitoly.
-
-<p class="practises">Precvičíš: blok `resource`, `public_key` bez komentára.</p>
-
-<Solution>
-
-```bash
-cat ~/.ssh/id_ed25519.pub
-# ssh-ed25519 AAAAC3Nza… jano@notebook   ← komentár na konci vynechaj
-```
-
-```hcl title="keypair.tf"
-resource "openstack_compute_keypair_v2" "jano-keypair" {
-  name       = "jano-keypair"
-  public_key = "ssh-ed25519 AAAAC3Nza…"
-}
-```
-
-```bash
-terraform init
-terraform validate     # Success! The configuration is valid.
-terraform plan -out=tfplan && terraform apply tfplan
-```
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Terraform](/devops-notes/cvicenia/terraform/#2--provider-a-prvý-resource): 3 cvičenia, spolu ~25 min.

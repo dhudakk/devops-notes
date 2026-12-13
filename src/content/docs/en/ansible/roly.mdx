@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A **role** bundles tasks, handlers, templates, files, and variables into one **independent unit**. The playbook says *where* (hosts), the role *what*. You use a role in different playbooks and can share it (e.g. via **Ansible Galaxy**).
@@ -296,67 +295,4 @@ They're mostly published by individuals, not the software vendor. Quality varies
 
 ## Exercises
 
-### 9.1 · The common role
-
-Move all tasks and templates from `common.yml` (chapters 5–8) into a `common` role and the variables into its `defaults`. After the change, `common.yml` should contain only `hosts`, `vars_files`, and `roles`.
-
-<p class="practises">Practises: `ansible-galaxy init`, role structure, `defaults`.</p>
-
-<Solution>
-
-```bash
-ansible-galaxy init common
-mv cpu.txt.j2 planet.txt.j2 common/templates/
-```
-
-```yaml title="common.yml"
----
-- name: Common playbook
-  hosts:
-    - ubuntu
-  vars_files:
-    - secrets.yml
-  roles:
-    - common
-```
-
-Copy the list of tasks into `common/tasks/main.yml` (without `tasks:` and aligned to the start of the line), and the whole `vars` block into `common/defaults/main.yml`. `ansible-playbook common.yml` should run without `changed` (the machine is already set up).
-
-</Solution>
-
-### 9.2 · Administration
-
-Create an `office` role (packages `libreoffice`, `pidgin`), an `administrative_machines` group in the inventory, and an `administrative.yml` playbook with the `common` and `office` roles and its own image saved as `administrative_bg.jpg`.
-
-<p class="practises">Practises: combining roles, overriding `defaults` from a playbook.</p>
-
-<Solution>
-
-The solution is in [Lab: common and office](#lab-common-and-office). After running it:
-
-```bash
-ansible-playbook administrative.yml
-ansible administrative_machines -a "ls Pictures"   # both bg.jpg and administrative_bg.jpg
-```
-
-You'll see both images on the one host, because we set it up with several playbooks.
-
-</Solution>
-
-### 9.3 · `defaults` vs. `vars`
-
-Put `tempdir: /tmp` into `roles/common/vars/main.yml` and `php_version: "8.3"` into `defaults`. Print them in a role task (`debug`). In the playbook set `tempdir: /home` and `php_version: "8.5"` in `vars`. What gets printed?
-
-<p class="practises">Practises: precedence of role variables.</p>
-
-<Solution>
-
-```yaml
-- name: Show role variables
-  ansible.builtin.debug:
-    msg: "php={{ php_version }} tempdir={{ tempdir }}"
-```
-
-Output: `php=8.5 tempdir=/tmp`. The playbook overrode the role default but not the variable from the role's `vars/`. Only a stronger source could override it, e.g. `-e tempdir=/home`.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Ansible](/devops-notes/en/cvicenia/ansible/#9--roles) page with the rest of the course: 3 exercises, about 40 min in total.

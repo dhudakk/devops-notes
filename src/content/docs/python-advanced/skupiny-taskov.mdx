@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 import Pipeline from '../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -35,7 +34,6 @@ Zoznam paralelných healthcheckov, ktorý sme mali priamo v `main()`, vystrihnem
 
 ```python
 from airflow.sdk import dag, task, task_group
-
 
 @task_group(
     group_id="tg_healthcheck",
@@ -72,7 +70,6 @@ def tg_weather_ingestion(query: str):
     valid_data = validate_data(data)
     line = process_data(valid_data)
     publish_data(line)
-
 
 @dag("weather_scraper", ...)
 def main(query: str = Variable.get("weather_city", default="kosice,sk")):
@@ -133,12 +130,4 @@ V červenom odznaku *DAG Import Errors* hore v UI (alebo `airflow dags list-impo
 
 ## Cvičenia
 
-### 16.1 · Čo keď skupina vráti hodnotu?
-
-Na koniec `tg_weather_ingestion` niekto pridá `return data` (výsledok `scrape_data`). `main()` ostane `tg_healthcheck() >> tg_weather_ingestion(query)`. Čo sa zmení v grafe? A čo keby vracala výsledok `validate_data`?
-
-<Solution>
-Pri `return data` sa `>>` pripojí k tasku `scrape_data` — ten je v skupine prvý, takže sa v praxi nič nezmení: `scrape_data` stále čaká na healthchecky a ostatné tasky naň nadväzujú.
-
-Pri `return valid_data` (výsledok `validate_data`) sa `>>` pripojí k `validate_data`. `scrape_data` už nemá žiadneho predchodcu a **spustí sa hneď**, súbežne s healthcheckmi — presne tomu mali healthchecky zabrániť. Preto: skupina, ktorú reťazíš operátorom `>>`, nech nič nevracia.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – pokročilé](/devops-notes/cvicenia/python-advanced/#16--skupiny-taskov): 1 cvičenie, spolu ~5 min.

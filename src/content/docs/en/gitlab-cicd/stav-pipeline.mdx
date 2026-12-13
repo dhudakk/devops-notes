@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - An artifact can be named (`artifacts: name:`), and a cache separated with a key (`cache: key:`, e.g. `$CI_COMMIT_REF_SLUG`).
@@ -30,7 +29,7 @@ The day started with a question from the *Pipelines* lab: where do `artifacts` g
 The instructor recommended: `cache` in the job that creates the result; in the job that should save it, `cache` (to receive it) and `artifacts` (so it can be downloaded). An artifact in both jobs works too.
 
 :::caution[Correction]
-On the course it was said that only the cache carries a result to the next job, otherwise you have to compile again. According to the documentation, jobs in later stages **get the artifacts of earlier stages automatically** — an artifact in `compiling` is enough, and both `testing_file` and `uploading` have it. See [exercise 4.2](/devops-notes/en/gitlab-cicd/cache-a-artefakty/#42--artifacts-only).
+On the course it was said that only the cache carries a result to the next job, otherwise you have to compile again. According to the documentation, jobs in later stages **get the artifacts of earlier stages automatically** — an artifact in `compiling` is enough, and both `testing_file` and `uploading` have it. See [exercise 4.2](/devops-notes/en/cvicenia/gitlab-cicd/#42--artifacts-only).
 :::
 
 Both can take more properties (see the [CI/CD YAML syntax reference ↗](https://docs.gitlab.com/ee/ci/yaml/)):
@@ -116,54 +115,4 @@ It's expensive or long (e.g. building an ISO image). A quick check is enough for
 
 ## Exercises
 
-### 6.1 · Status and schedule
-
-From the slides (Lab):
-
-- look at the status of earlier failed pipelines and the log of the failed job,
-- run the last successful job again,
-- schedule a pipeline that runs every day at 02:00.
-
-<p class="practises">Practises: *Pipelines*, *Retry*, *Pipeline schedules*, cron.</p>
-
-<Solution>
-1. *Build → Pipelines* — a pipeline with the status *failed*, click the red job → the log (the error and the *exit code* are usually at the end).
-2. On the page of a successful job, the **Retry** button.
-3. *Build → Pipeline schedules → New schedule*: description e.g. `nightly build`, *Custom* `0 2 * * *`, your time zone, branch `main`, *Activated* → *Create pipeline schedule*. The list shows the next run time; the ▶ button tries it right away.
-</Solution>
-
-### 6.2 · Java Hello World
-
-From the slides (Lab):
-
-1. Clone the repository `https://github.com/kriru/firstJava.git` into a new project.
-2. Use the `ubuntu` image and install the `default-jdk` package.
-3. The pipeline compiles and runs `HelloWorld.java` — `javac HelloWorld.java`, `java HelloWorld`.
-4. Download the compiled `HelloWorld.class` as an artifact and run it on your machine.
-
-<p class="practises">Practises: *Import project*, `artifacts`, Java in a container.</p>
-
-<Solution variant="hint">
-*Import project → Repository by URL*. One job is enough: `apt update && apt install -y default-jdk`, `javac`, `java`, and `artifacts` with `HelloWorld.class`.
-</Solution>
-
-<Solution>
-The instructor's solution (sent on the course untested; students found a typo `scripts:` instead of `script:`, fixed here):
-
-```yaml title=".gitlab-ci.yml"
-image: ubuntu
-
-run:
-  script:
-    - apt update && apt install -y default-jdk
-    - javac HelloWorld.java
-    - java HelloWorld
-  artifacts:
-    paths:
-      - HelloWorld.class
-```
-
-Run the downloaded `HelloWorld.class` with `java HelloWorld` in the folder where the file is. If you have an **older Java** at home, it won't run a class compiled by a newer one — a student solved it with `javac --release 8 HelloWorld.java` (Java 8 bytecode also runs on newer versions).
-
-The pipeline wasn't run while writing the notes (no Java or runner available); it passed for students on the course.
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#6--status-and-schedules) page with the rest of the course: 2 exercises, about 20 min in total.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - `git init name` creates a folder with a repository. The whole history lives in the hidden **`.git/`** — do not delete it.
@@ -234,68 +233,4 @@ The second — it says the type of change and what exactly was fixed. In the his
 
 ## Exercises
 
-### 3.1 · The first repository
-
-Create a repository `git-day1` with a `README.md` containing a heading and a short description, and make the first commit. Check that the history has one commit and the working tree is clean.
-
-<p class="practises">Practises: `git init`, `git add`, `git commit`, `git log --oneline`.</p>
-
-<Solution>
-```bash
-git init git-day1
-cd git-day1
-echo "# My project" > README.md
-echo "Practice repository from the Git course." >> README.md
-git status
-git add README.md
-git commit -m "docs: add README"
-git log --oneline
-git status
-```
-
-`git log --oneline` shows one line, `git status` reports *working tree clean*.
-</Solution>
-
-### 3.2 · Committing only a selected file
-
-Create `plan.txt` and `notes.txt`. The first commit must contain only `plan.txt`, the second only `notes.txt`.
-
-<p class="practises">Practises: the staging area, `git status`.</p>
-
-<Solution>
-```bash
-echo "plan" > plan.txt
-echo "notes" > notes.txt
-git add plan.txt
-git status            # plan.txt green, notes.txt red
-git commit -m "docs: add plan"
-git add notes.txt
-git commit -m "docs: add notes"
-git log --oneline
-```
-
-A commit takes only what is staged.
-</Solution>
-
-### 3.3 · Three commits: add, rename, delete
-
-In the same repository make three separate commits: add `a.txt`, rename it to `b.txt` with `git mv`, and finally delete it with `git rm`. Check `git status` after each step.
-
-<p class="practises">Practises: `git mv`, `git rm`, `git status`.</p>
-
-<Solution>
-```bash
-echo "content" > a.txt
-git add a.txt
-git commit -m "feat: add a.txt"
-
-git mv a.txt b.txt
-git status            # renamed: a.txt -> b.txt
-git commit -m "refactor: rename a.txt to b.txt"
-
-git rm b.txt
-git status            # deleted: b.txt
-git commit -m "chore: remove b.txt"
-git log --oneline
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Git](/devops-notes/en/cvicenia/git/#3--staging-and-commit) page with the rest of the course: 3 exercises, about 11 min in total.

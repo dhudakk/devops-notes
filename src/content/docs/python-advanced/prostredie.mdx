@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Pracujeme na **Ubuntu serveri** (každý účastník má vlastný) cez **SSH** z **VS Code** — všetci máme rovnaké prostredie.
@@ -200,17 +199,4 @@ VS Code sa pri pripojení heslom pýta na heslo opakovane. S kľúčom je pripoj
 
 ## Cvičenia
 
-### 2.1 · Projekt s vlastným prostredím
-
-Na serveri vytvor priečinok `weather/`, v ňom virtuálne prostredie a nainštaluj `httpx`, `ipython` a `ruff`. Zapíš závislosti do `requirements.txt` a over, že `ipython` beží z prostredia.
-
-<Solution>
-```bash
-mkdir weather && cd weather
-python3 -m venv venv
-source venv/bin/activate
-pip install httpx ipython ruff
-pip freeze > requirements.txt
-which ipython        # /home/ubuntu/weather/venv/bin/ipython
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – pokročilé](/devops-notes/cvicenia/python-advanced/#2--príprava-prostredia): 1 cvičenie, spolu ~5 min.

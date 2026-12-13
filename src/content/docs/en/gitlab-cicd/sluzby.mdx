@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **`services`** starts **another container** next to the job's container — most often a database.
@@ -102,65 +101,4 @@ No — it runs only while the job runs, on the containers' internal network, and
 
 ## Exercises
 
-### 13.1 · The sample database
-
-From the slides (Lab):
-
-- a pipeline with a MySQL service,
-- import the sample data `mysqlsampledatabase.zip` (the **classicmodels** database from [mysqltutorial.org ↗](https://www.mysqltutorial.org/mysql-sample-database.aspx); the instructor linked their own copy),
-- select all data from the `customers` table of the `classicmodels` database.
-
-The hint from the slide:
-
-```bash
-unzip mysqlsampledatabase.zip
-cat mysqlsampledatabase.sql | mysql --skip-ssl -u root --password=heslo -h mysql
-echo "select * from customers" | mysql --skip-ssl -u root --password=heslo -h mysql classicmodels
-```
-
-(`heslo` = "password".)
-
-<p class="practises">Practises: `services`, the `mysql` image's variables, a MySQL client in a job.</p>
-
-<Solution variant="hint">
-You can download the file on your machine and commit the `.sql` to the repository, or download it in the job with `wget` (without `-O`, so it keeps its original name) and unpack it with `unzip`. Don't forget `-h "$MYSQL_HOST"` — otherwise the client looks for a server in the job's own container.
-</Solution>
-
-<Solution>
-A student's solution from the course (the `.sql` committed to the repository root):
-
-```yaml title=".gitlab-ci.yml"
-variables:
-  MYSQL_DATABASE: "classicmodels"
-  MYSQL_ROOT_PASSWORD: "heslo"
-  MYSQL_USER: "username"
-  MYSQL_PASSWORD: "dbpass"
-  MYSQL_HOST: "mysql"
-
-test:
-  image: python:latest
-  services:
-    - name: mysql:5.7
-      alias: mysql
-  script:
-    - apt-get update && apt-get install -y git curl libmcrypt-dev default-mysql-client
-    - mysql --version
-    - sleep 10
-    - cat mysqlsampledatabase.sql | mysql --skip-ssl -u root --password="$MYSQL_ROOT_PASSWORD" -h "$MYSQL_HOST"
-    - echo "SELECT * FROM customers;" | mysql --skip-ssl -u root --password="$MYSQL_ROOT_PASSWORD" -h "$MYSQL_HOST" classicmodels
-```
-
-- `services` in its long form — `name` and `alias` (the host name),
-- the `.sql` script creates and fills `classicmodels` itself, so the import has no database name; the `SELECT` does,
-- if you download the `.sql` in the job: `wget <URL>` and `unzip mysqlsampledatabase.zip` before the import (the `python` image needs `unzip` installed).
-
-Mistakes students ran into:
-
-- **`https` instead of `http`** in `wget` of the instructor's link — the server had no HTTPS,
-- **a missing `-h "$MYSQL_HOST"`** — the client tried to connect to a local server in the job's container,
-- **an SSL error** — `--skip-ssl` helped, as in the demo,
-- **`create database kurz` from the demo** — the database already existed; comment the line out with `#`,
-- **a user without privileges** — for importing a whole database, `-u root` with `$MYSQL_ROOT_PASSWORD` is simpler.
-
-The pipeline wasn't run while writing the notes; on the course it printed the whole `customers` table for students.
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#13--services) page with the rest of the course: 1 exercise, about 25 min in total.

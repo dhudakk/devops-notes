@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Viac balíkov naraz: `name` modulu `apt` prijme **zoznam** — jedna úloha, jeden `apt-get install`. `update_cache: yes` s **`cache_valid_time: 3600`** obnoví cache, iba ak je staršia ako hodina.
@@ -22,7 +21,7 @@ import Solution from '../../../components/Solution.astro';
 
 ## Inštalácia viacerých balíkov
 
-Úloha z [5. kapitoly](/devops-notes/ansible/playbook/#cvičenia) — päť balíkov na Ubuntu. Prvý nápad: päť úloh, každá s `update_cache: yes`:
+Úloha z [5. kapitoly](/devops-notes/cvicenia/ansible/#5--prvý-playbook) — päť balíkov na Ubuntu. Prvý nápad: päť úloh, každá s `update_cache: yes`:
 
 ```yaml
 - name: Install htop
@@ -350,102 +349,4 @@ Z `-e` — extra premenné majú najvyššiu prioritu. Bez nej z úlohy, potom z
 
 ## Cvičenia
 
-### 6.1 · Dynamický zoznam balíkov
-
-Prepíš inštaláciu z 5.1 tak, aby zoznam balíkov bol v premennej `apt_packages`, a pridaj `git` iba úpravou premennej.
-
-<p class="practises">Precvičíš: `vars`, Jinja2, úvodzovky, `cache_valid_time`.</p>
-
-<Solution>
-
-```yaml
-- name: Common playbook
-  hosts:
-    - ubuntu
-  vars:
-    apt_packages:
-      - htop
-      - vim
-      - kazam
-      - filezilla
-      - bluefish
-      - git
-  tasks:
-    - name: Install base packages
-      become: yes
-      ansible.builtin.apt:
-        name: "{{ apt_packages }}"
-        state: present
-        update_cache: yes
-        cache_valid_time: 3600
-      tags:
-        - install
-```
-
-</Solution>
-
-### 6.2 · Súbory zo zoznamu objektov
-
-V premennej `zaluby` maj tri objekty s `filename` a `dir` (dva v `/tmp`, jeden v domovskom priečinku z faktov). Vytvor prázdne súbory `<filename>.txt` v príslušnom priečinku.
-
-<p class="practises">Precvičíš: `loop`, `item.atribút`, `file state=touch`, `ansible_facts`.</p>
-
-<Solution>
-
-```yaml
-  vars:
-    zaluby:
-      - filename: futbal
-        dir: /tmp
-      - filename: manikura
-        dir: "{{ ansible_facts.user_dir }}"
-      - filename: kriket
-        dir: /tmp
-  tasks:
-    - name: Create txt files with hobbies
-      ansible.builtin.file:
-        path: "{{ item.dir }}/{{ item.filename }}.txt"
-        state: touch
-      loop: "{{ zaluby }}"
-      tags: files
-```
-
-```bash
-ansible-playbook common.yml --tags files
-ansible ubuntu -a "ls ~/manikura.txt /tmp/futbal.txt"
-```
-
-`state: touch` hlási vždy `changed` (aktualizuje čas súboru).
-
-</Solution>
-
-### 6.3 · Priorita premenných
-
-Do inventára pridaj k Ubuntu `special_pkg=git`, do `vars` playu `special_pkg: cmatrix` a úlohu `debug`, ktorá premennú vypíše. Spusti bez a s `-e special_pkg=htop`.
-
-<p class="practises">Precvičíš: inventár vs. play vs. `-e`, modul `debug`.</p>
-
-<Solution>
-
-```ini title="hosts"
-ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu  special_pkg=git
-```
-
-```yaml
-  vars:
-    special_pkg: cmatrix
-  tasks:
-    - name: Show special package
-      ansible.builtin.debug:
-        msg: "{{ special_pkg }}"
-      tags: vars
-```
-
-```bash
-ansible-playbook common.yml --tags vars                     # "cmatrix"
-ansible-playbook common.yml --tags vars -e special_pkg=htop # "htop"
-```
-
-Po zmazaní `special_pkg` z `vars` playu vypíše `git` z inventára.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Ansible](/devops-notes/cvicenia/ansible/#6--premenné-a-cykly): 3 cvičenia, spolu ~25 min.

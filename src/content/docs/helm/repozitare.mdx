@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - `helm search hub nginx` hľadá v **Artifact Hube**, `helm search repo nginx` v **repozitároch, ktoré si pridal**. Hľadať sa oplatí skôr na webe [artifacthub.io ↗](https://artifacthub.io/).
@@ -210,66 +209,4 @@ Meno chartu je `repozitár/chart`, takže `helm search repo bitnami/` (hľadanie
 
 ## Cvičenia
 
-### 2.1 · Nájdi Nginx
-
-Na Artifact Hube nájdi chart Nginx od Bitnami. Zisti jeho najnovšiu chart version, app version, kedy bol aktualizovaný a aký má bezpečnostný report. Potom zisti chart version a app version z príkazového riadku.
-
-<p class="practises">Precvičíš: Artifact Hub, `helm search hub`, `helm search repo`.</p>
-
-<Solution>
-
-Na [artifacthub.io ↗](https://artifacthub.io/) hľadaj `nginx`, filter *Kind: Helm charts*, vydavateľ Bitnami. Verzie a dátumy sú vpravo, *Security report* pod nimi.
-
-```bash
-helm search hub nginx | grep bitnami
-# alebo cez pridaný repozitár:
-helm repo add bitnami https://charts.bitnami.com/bitnami
-helm repo update
-helm search repo bitnami/nginx
-```
-
-</Solution>
-
-### 2.2 · Druhý repozitár
-
-Pridaj repozitár `krakazyabra` (`https://krakazyabra.github.io/microservices`), over ho v zozname, vyhľadaj `nginx` vo všetkých repozitároch a potom iba v `bitnami`. Nakoniec repozitár odober.
-
-<p class="practises">Precvičíš: `helm repo add`, `list`, `remove`, `helm search repo`.</p>
-
-<Solution>
-
-```bash
-helm repo add krakazyabra https://krakazyabra.github.io/microservices
-helm repo list
-helm search repo nginx              # bitnami/… aj krakazyabra/nginx
-helm search repo bitnami/nginx      # iba bitnami
-helm repo remove krakazyabra
-helm repo list                      # ostal iba bitnami
-```
-
-</Solution>
-
-### 2.3 · Koľko verzií?
-
-Zisti, koľko verzií chartu `bitnami/nginx` je v repozitári a ktoré z nich obsahujú Nginx 1.29.2.
-
-<p class="practises">Precvičíš: `--versions`, `awk`, `wc`.</p>
-
-<Solution variant="hint">
-Stĺpce výstupu sú oddelené tabulátormi a medzerami — `awk` ich rozdelí sám, `$1` je meno, `$2` chart version, `$3` app version.
-</Solution>
-
-<Solution>
-
-```bash
-helm search repo bitnami/nginx --versions | awk '$1 == "bitnami/nginx"' | wc -l
-helm search repo bitnami/nginx --versions | awk '$1 == "bitnami/nginx" && $3 == "1.29.2" {print $2}'
-# 22.2.1
-# 22.1.1
-# 22.0.11
-# 22.0.10
-```
-
-Podmienka `$1 == "bitnami/nginx"` vylúči `nginx-ingress-controller` a `nginx-intel`. Pri overovaní v decembri 2026 malo repozitár 287 verzií chartu; číslo časom rastie.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Helm](/devops-notes/cvicenia/helm/#2--repozitáre): 3 cvičenia, spolu ~15 min.

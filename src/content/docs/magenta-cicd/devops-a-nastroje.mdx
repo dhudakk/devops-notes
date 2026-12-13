@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 import Pipeline from '../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -163,22 +162,4 @@ Virtuálny oddiel klastra — izolovaný priestor (napr. pre tím), v ktorom sú
 
 ## Cvičenia
 
-### 1.1 · Zaraď nástroj
-
-Ku každej situácii priraď nástroj platformy: (a) pipeline potrebuje heslo do Artifactory a nechceš ho ukladať, (b) kolegovi treba poslať heslo k testovaciemu účtu, (c) niekto commitol AWS kľúč do repozitára mimo pipeline, (d) obraz v registri obsahuje balík so známou CVE, (e) treba vytvoriť service account pre tím.
-
-<p class="practises">Precvičíš: nástroje Magenta CICD.</p>
-
-<Solution>
-(a) **Keysmith**, (b) **Secret Share**, (c) **GitGuardian** (skenuje všetky repozitáre nepretržite, nielen v pipeline), (d) **JFrog XRay**, (e) **CI/CD Portal**.
-</Solution>
-
-### 1.2 · Delivery alebo Deployment?
-
-Tím má pipeline: build → unit testy → integračné testy → nasadenie na staging automaticky → nasadenie do produkcie po kliknutí vedúceho. Ide o Continuous Delivery, alebo Continuous Deployment? Čo by musel tím zmeniť, aby to bol ten druhý?
-
-<p class="practises">Precvičíš: CI, Continuous Delivery, Continuous Deployment.</p>
-
-<Solution>
-**Continuous Delivery** — produkcia má ručnú bránu. Na Continuous Deployment treba bránu odstrániť (produkcia sa nasadí automaticky po zelenej pipeline) a mať testy, ktorým tím verí natoľko, že zastavia zlú zmenu namiesto človeka.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Magenta CI/CD workshop](/devops-notes/cvicenia/magenta-cicd/#1--devops-a-nástroje): 2 cvičenia, spolu ~5 min.

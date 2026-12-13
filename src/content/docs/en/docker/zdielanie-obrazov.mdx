@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Where an image goes is decided by its **name**: `docker image tag nyancat ttl.sh/mirek/nyancat:30m`, then `docker image push ttl.sh/mirek/nyancat:30m`.
@@ -139,21 +138,4 @@ Interactively inspecting an image's layers — what each layer changed in the fi
 
 ## Exercises
 
-### 11.1 · Push and pull via ttl.sh
-
-Tag the `nyancat` image with two ttl.sh tags (`30m` and `1h`) in your namespace and push both. Remove it locally, pull it, and run it.
-
-<p class="practises">Practises: `image tag`, `image push`, `image rm`, `image pull`.</p>
-
-<Solution>
-```bash
-docker image tag nyancat ttl.sh/jano/nyancat:30m
-docker image tag nyancat ttl.sh/jano/nyancat:1h
-docker image ls | grep nyancat           # same IMAGE ID
-docker image push ttl.sh/jano/nyancat:30m
-docker image push ttl.sh/jano/nyancat:1h
-docker image rm nyancat ttl.sh/jano/nyancat:30m ttl.sh/jano/nyancat:1h
-docker image pull ttl.sh/jano/nyancat:30m
-docker container run --rm -it ttl.sh/jano/nyancat:30m
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Docker](/devops-notes/en/cvicenia/docker/#11--sharing-images) page with the rest of the course: 1 exercise, about 5 min in total.

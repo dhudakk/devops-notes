@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 import Pipeline from '../../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -169,41 +168,4 @@ An approval is for the code the reviewer saw. Otherwise a commit added after app
 
 ## Exercises
 
-### 5.1 · A test only in MRs
-
-Add a job `integration-test` (stage `test`, script `gradle integrationTest`) that runs **only** in merge request pipelines. The `build` job should run on a push to `main` and in MRs, but not on a push to a feature branch without an MR.
-
-<p class="practises">Practises: `rules`, `$CI_PIPELINE_SOURCE`, `$CI_COMMIT_BRANCH`.</p>
-
-<Solution>
-```yaml
-build:
-  stage: build
-  script:
-    - gradle assemble
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "main"
-
-integration-test:
-  stage: test
-  script:
-    - gradle integrationTest
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-```
-
-On a push to a feature branch without an MR no rule matches, the jobs aren't created (and a pipeline without jobs doesn't start).
-</Solution>
-
-### 5.2 · Configure the project
-
-List the settings (where in GitLab and what value) so that nobody pushes to `main` directly, an MR can't be merged with a red pipeline or an unresolved discussion, authors can't approve themselves, and an approval lapses after a new commit.
-
-<p class="practises">Practises: protected branches, approval rules, merge checks.</p>
-
-<Solution>
-- **Settings → Repository → Protected branches**: `main` — Allowed to merge: Maintainers, Allowed to push: No one.
-- **Settings → Merge Requests → Merge checks**: Pipelines must succeed, All threads must be resolved.
-- **Settings → Merge Requests → Approval rules / settings**: Minimum approvals 1, Prevent approval by author, Remove all approvals when commits are added.
-</Solution>
+This chapter's exercises are on the [Exercises → Magenta CI/CD Workshop](/devops-notes/en/cvicenia/magenta-cicd/#5--merge-requests) page with the rest of the course: 2 exercises, about 25 min in total.

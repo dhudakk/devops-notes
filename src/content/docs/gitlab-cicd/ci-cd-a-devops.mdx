@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **SDLC** (*software development life cycle*) — plánovanie, analýza, návrh, vývoj, testovanie, nasadenie. Vývoj, testovanie a nasadenie sa dnes **automatizujú** a tvoria **pipeline**.
@@ -125,19 +124,4 @@ Je verziovaná spolu s kódom — vidíš históriu zmien, rozdiely a vieš sa v
 
 ## Cvičenia
 
-### 1.1 · Pipeline tvojho projektu
-
-Vyber si projekt, na ktorom robíš (alebo vymysli jednoduchú webovú aplikáciu). Napíš, čo by robila každá časť pipeline: source, build, test, deploy. Ktoré kroky by boli CI a ktoré CD? Bolo by to delivery, alebo deployment?
-
-<p class="practises">Precvičíš: `SDLC`, `CI`, `CD`.</p>
-
-<Solution>
-Príklad pre webovú aplikáciu v Pythone:
-
-- **source** — Git repozitár v GitLabe, vetva `main`,
-- **build** — `pip install`, zbalenie do Docker obrazu,
-- **test** — unit testy (`pytest`), lint,
-- **deploy** — nasadenie obrazu na staging, potom do produkcie.
-
-Build a testy sú **CI**, nasadenie je **CD**. Ak do produkcie posiela človek tlačidlom, je to continuous **delivery**; ak ide všetko samo, continuous **deployment**.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#1--cicd-a-devops): 1 cvičenie, spolu ~10 min.

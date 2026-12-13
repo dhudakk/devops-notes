@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Images belong in **Artifactory** (Docker repositories, OCI artifacts, Helm charts). The old **MTR** registry is read-only from October 2026 and reaches end of life in November 2026.
@@ -157,52 +156,4 @@ Switch to a newer, specific base image tag with the fix (e.g. `17.0.11_9-jre-alp
 
 ## Exercises
 
-### 8.1 · config.json by hand
-
-For user `svc` with token `abc123` and registry `registry.example.com`, produce the Kaniko `config.json` with a shell command. Check that `auth` decodes back.
-
-<p class="practises">Practises: the Docker `config.json` format, `base64`, `printf`.</p>
-
-<Solution>
-```bash
-REGISTRY=registry.example.com
-AUTH=$(printf '%s:%s' svc abc123 | base64 | tr -d '\n')
-echo "{\"auths\":{\"${REGISTRY}\":{\"auth\":\"${AUTH}\"}}}"
-# {"auths":{"registry.example.com":{"auth":"c3ZjOmFiYzEyMw=="}}}
-
-echo c3ZjOmFiYzEyMw== | base64 --decode
-# svc:abc123
-```
-
-The decoding shows why it's still a secret — base64 is just an encoding.
-</Solution>
-
-### 8.2 · Push safely
-
-Change the chapter's job so that it pushes the image tagged with the commit SHA **only** on `main`, and never prints `config.json` to the log.
-
-<p class="practises">Practises: Kaniko push, `rules`, handling secrets in a job.</p>
-
-<Solution>
-```yaml
-containerize:
-  stage: containerize
-  image:
-    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
-    entrypoint: [""]
-  before_script:
-    - mkdir -p /kaniko/.docker
-    - |
-      echo "{\"auths\":{\"${REGISTRY}\":{\"auth\":\"$(printf '%s:%s' "${ARTIFACTORY_USER}" "${ARTIFACTORY_TOKEN}" | base64 | tr -d '\n')\"}}}" \
-        > /kaniko/.docker/config.json
-  script:
-    - /kaniko/executor
-      --context "${CI_PROJECT_DIR}"
-      --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
-      --destination "${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-```
-
-No `cat` or `echo` of the file. Masking wouldn't hide the base64 value in the log — only the exact value of `ARTIFACTORY_TOKEN` is masked, not its encoded form.
-</Solution>
+This chapter's exercises are on the [Exercises → Magenta CI/CD Workshop](/devops-notes/en/cvicenia/magenta-cicd/#8--docker-in-artifactory) page with the rest of the course: 2 exercises, about 20 min in total.

@@ -9,7 +9,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Reťazec (`str`) je **nemenná** postupnosť znakov — indexuješ a režeš ho ako zoznam, ale znak neprepíšeš.
@@ -189,59 +188,4 @@ Stále `"eva"`. `upper()` vráti nový reťazec, ktorý sa nikam neuložil. Spr�
 
 ## Cvičenia
 
-### 6.1 · Iniciály a používateľské meno
-
-Načítaj celé meno (môže obsahovať nadbytočné medzery a zlú veľkosť písmen, napr. `"  jana  MÁRIA   nováková "`). Vypíš:
-
-- upravené meno: `Jana Mária Nováková`,
-- iniciály: `J. M. N.`,
-- používateľské meno z prvého písmena krstného mena a celého priezviska malými písmenami: `jnováková`.
-
-<p class="practises">Precvičíš: `split()`, `join()`, indexovanie, `.title()`, `.lower()`, list comprehension.</p>
-
-<Solution>
-```python title="iniciatly.py"
-raw_name = input("Celé meno: ")
-parts = raw_name.split()
-
-if parts:
-    full_name = " ".join(parts).title()
-    initials = " ".join(part[0].upper() + "." for part in parts)
-    username = (parts[0][0] + parts[-1]).lower()
-
-    print(f"Meno: {full_name}")
-    print(f"Iniciály: {initials}")
-    print(f"Používateľ: {username}")
-else:
-    print("Meno je prázdne.")
-```
-</Solution>
-
-### 6.2 · Palindróm
-
-Napíš funkciu `is_palindrome(text)`, ktorá vráti `True`, ak sa text číta rovnako odpredu aj odzadu. Ignoruj veľkosť písmen, medzery a interpunkciu.
-
-```python title="Očakávané správanie"
-is_palindrome("Jelenovi pivo nelej!")  # True
-is_palindrome("Python")                # False
-```
-
-<p class="practises">Precvičíš: `.casefold()`, `.isalnum()`, `join`, rez `[::-1]`.</p>
-
-<Solution variant="hint">
-Najprv si vytvor „čistý“ text iba z písmen a číslic. Potom ho porovnaj s jeho obrátenou verziou `clean[::-1]`.
-</Solution>
-
-<Solution>
-```python title="palindrom.py"
-def is_palindrome(text):
-    clean = "".join(char for char in text.casefold() if char.isalnum())
-    return clean == clean[::-1]
-
-
-print(is_palindrome("Jelenovi pivo nelej!"))  # True
-print(is_palindrome("Python"))               # False
-```
-
-`char for char in ... if ...` bez hranatých zátvoriek je **generátorový výraz** — funguje ako list comprehension, ale hodnoty posiela priamo do `join` bez vytvorenia zoznamu.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – základy](/devops-notes/cvicenia/python-basics/#6--reťazce): 2 cvičenia, spolu ~25 min.

@@ -1,0 +1,757 @@
+---
+title: "Magenta CI/CD Workshop"
+description: "26 exercises from the Magenta CI/CD Workshop course, about 4 h 30 min in total."
+kind: exercises
+sidebar:
+  order: 7
+  label: "Magenta CI/CD Workshop"
+---
+
+import Solution from '../../../../components/Solution.astro';
+import Duration from '../../../../components/Duration.astro';
+
+All exercises from the chapters of the [Magenta CI/CD Workshop](/devops-notes/en/magenta-cicd/) course in one place. Each has an estimate of how long it should take when you do it yourself and already know the material.
+
+| Chapter | Exercises | Time |
+| --- | --- | --- |
+| [1 · DevOps and tools](#1--devops-and-tools) | 2 | ~5 min |
+| [2 · Groups, branches, variables](#2--groups-branches-variables) | 2 | ~8 min |
+| [3 · First pipeline](#3--first-pipeline) | 2 | ~20 min |
+| [4 · Artifactory](#4--artifactory) | 2 | ~12 min |
+| [5 · Merge requests](#5--merge-requests) | 2 | ~25 min |
+| [6 · Security scanning](#6--security-scanning) | 2 | ~15 min |
+| [7 · Containers and Kaniko](#7--containers-and-kaniko) | 2 | ~25 min |
+| [8 · Docker in Artifactory](#8--docker-in-artifactory) | 2 | ~20 min |
+| [9 · include, needs, rules, cache](#9--include-needs-rules-cache) | 2 | ~25 min |
+| [10 · Kubernetes and CaaS](#10--kubernetes-and-caas) | 2 | ~20 min |
+| [11 · Environments and Stop](#11--environments-and-stop) | 2 | ~35 min |
+| [12 · Portal and Keysmith](#12--portal-and-keysmith) | 2 | ~20 min |
+| [13 · Complete pipeline](#13--complete-pipeline) | 2 | ~40 min |
+
+## 1 · DevOps and tools
+
+<p class="exercise-source">From the chapter [DevOps, CI/CD and the Magenta CICD Tools](/devops-notes/en/magenta-cicd/devops-a-nastroje/) · 2 exercises · about 5 min</p>
+
+### 1.1 · Match the tool
+
+<Duration min={3} />
+
+Match each situation to a platform tool: (a) the pipeline needs an Artifactory password and you don't want to store it, (b) you need to send a colleague the password of a test account, (c) someone committed an AWS key to a repository outside any pipeline, (d) an image in the registry contains a package with a known CVE, (e) you need a service account for the team.
+
+<p class="practises">Practises: Magenta CICD tools.</p>
+
+<Solution>
+(a) **Keysmith**, (b) **Secret Share**, (c) **GitGuardian** (scans every repository continuously, not only in pipelines), (d) **JFrog XRay**, (e) **CI/CD Portal**.
+</Solution>
+
+### 1.2 · Delivery or Deployment?
+
+<Duration min={2} />
+
+A team's pipeline: build → unit tests → integration tests → automatic deploy to staging → production deploy after the team lead clicks. Is this Continuous Delivery or Continuous Deployment? What would the team have to change to get the other one?
+
+<p class="practises">Practises: CI, Continuous Delivery, Continuous Deployment.</p>
+
+<Solution>
+**Continuous Delivery** — production has a manual gate. For Continuous Deployment the gate goes away (production deploys automatically after a green pipeline), and the team needs tests it trusts enough to stop a bad change instead of a person.
+</Solution>
+
+## 2 · Groups, branches, variables
+
+<p class="exercise-source">From the chapter [GitLab — Groups, Branches, and Variables](/devops-notes/en/magenta-cicd/gitlab-zaklady/) · 2 exercises · about 8 min</p>
+
+### 2.1 · Move an existing folder into GitLab
+
+<Duration min={5} />
+
+You have a folder `~/app` with files, not in Git, and an empty project `git@<gitlab>:<group>/app.git`. Write the commands: initialise with branch `main`, first commit, connect to GitLab, push, and create your own branch `feature/<name>`, which you push too.
+
+<p class="practises">Practises: `git init -b`, `git remote add`, `git push -u`, a feature branch.</p>
+
+<Solution>
+```bash
+cd ~/app
+git init -b main
+git add .
+git commit -m "Import app"
+git remote add origin git@<gitlab>:<group>/app.git
+git push -u origin main
+git checkout -b feature/<name>
+git push -u origin feature/<name>
+```
+
+You can try the whole thing locally too: instead of GitLab use a bare repository `git init --bare /tmp/app.git` and `git remote add origin /tmp/app.git`.
+</Solution>
+
+### 2.2 · Fix the variables
+
+<Duration min={3} />
+
+`.gitlab-ci.yml` contains:
+
+```yaml
+variables:
+  ARTIFACTORY_URL: "https://<artifactory>"
+  ARTIFACTORY_TOKEN: "<token>"
+  ARTIFACTORY_REPO: "<team>-maven-local"
+```
+
+What can stay, what has to move and with which flags? And what do you do about a token that is already in the Git history?
+
+<p class="practises">Practises: CI/CD variables, Masked, Protected, rotating a secret.</p>
+
+<Solution>
+`ARTIFACTORY_URL` and `ARTIFACTORY_REPO` aren't secrets — they can stay. Delete `ARTIFACTORY_TOKEN` from the file and set it as a project or group CI/CD variable with **Masked** (and **Protected** if you only publish from `main`). A token that was committed is **exposed** even after deletion (it stays in the history) — **revoke it and issue a new one** (rotate it) right away.
+</Solution>
+
+## 3 · First pipeline
+
+<p class="exercise-source">From the chapter [The First Pipeline — Build and Test](/devops-notes/en/magenta-cicd/prva-pipeline/) · 2 exercises · about 20 min</p>
+
+### 3.1 · Rewrite the pipeline with extends
+
+<Duration min={15} />
+
+Rewrite the minimal pipeline (build + test, both with the mirrored Gradle image and the runner tag) so that `image`, `tags`, and `GRADLE_USER_HOME` are written only once in a hidden job. Build saves `build/libs/` for 1 day, test uploads the JUnit report even on failure.
+
+<p class="practises">Practises: hidden job, `extends`, `artifacts`, `reports: junit`, `when: always`.</p>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+stages: [build, test]
+
+.gradle-base:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+  variables:
+    GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
+
+build:
+  extends: .gradle-base
+  stage: build
+  script:
+    - gradle assemble
+  artifacts:
+    paths: [build/libs/]
+    expire_in: 1 day
+
+test:
+  extends: .gradle-base
+  stage: test
+  script:
+    - gradle test
+  artifacts:
+    reports:
+      junit: build/test-results/test/*.xml
+    when: always
+```
+</Solution>
+
+### 3.2 · Fix a brittle test
+
+<Duration min={5} />
+
+A test of `GET /api/v1/machines?status=MAINTENANCE` checks `jsonPath("$", hasSize(2))`. Rewrite the assertions so they test the filter's behaviour, not the number of machines in the database.
+
+<p class="practises">Practises: behavioural assertions, `everyItem`, `greaterThanOrEqualTo`.</p>
+
+<Solution>
+```java
+        .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(1))))
+        .andExpect(jsonPath("$[*].status", everyItem(is("MAINTENANCE"))));
+```
+
+If the test prepares its own data (inserts a machine under maintenance), `greaterThanOrEqualTo(1)` always holds. The second assertion is what matters — the filter must not return a machine in another state.
+</Solution>
+
+## 4 · Artifactory
+
+<p class="exercise-source">From the chapter [Artifactory — Publishing the Build](/devops-notes/en/magenta-cicd/artifactory/) · 2 exercises · about 12 min</p>
+
+### 4.1 · Publish only from main
+
+<Duration min={10} />
+
+Complete the `publish` job so that it runs in stage `publish` only on `main`, has `ARTIFACTORY_REPO` = `<team>-maven-local`, and doesn't run if the tests fail.
+
+<p class="practises">Practises: `rules`, job `variables`, stage order.</p>
+
+<Solution>
+```yaml
+stages: [build, test, publish]
+
+publish:
+  stage: publish
+  variables:
+    ARTIFACTORY_REPO: <team>-maven-local
+  script:
+    - gradle publish
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+```
+
+The third condition holds by itself: stage `publish` comes after `test` and starts only when the whole `test` stage succeeds.
+</Solution>
+
+### 4.2 · Find the bug
+
+<Duration min={2} />
+
+The publish job fails and the Gradle error shows the URL `https://<artifactory>/artifactory/null/…`. What's missing?
+
+<p class="practises">Practises: `System.getenv` in `build.gradle`, job variables.</p>
+
+<Solution>
+The **`ARTIFACTORY_REPO`** variable — `System.getenv('ARTIFACTORY_REPO')` returned `null` and Groovy put it into the string. Set it in the job's `variables:` (or the project's).
+</Solution>
+
+## 5 · Merge requests
+
+<p class="exercise-source">From the chapter [Merge Requests](/devops-notes/en/magenta-cicd/merge-requesty/) · 2 exercises · about 25 min</p>
+
+### 5.1 · A test only in MRs
+
+<Duration min={15} />
+
+Add a job `integration-test` (stage `test`, script `gradle integrationTest`) that runs **only** in merge request pipelines. The `build` job should run on a push to `main` and in MRs, but not on a push to a feature branch without an MR.
+
+<p class="practises">Practises: `rules`, `$CI_PIPELINE_SOURCE`, `$CI_COMMIT_BRANCH`.</p>
+
+<Solution>
+```yaml
+build:
+  stage: build
+  script:
+    - gradle assemble
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
+
+integration-test:
+  stage: test
+  script:
+    - gradle integrationTest
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+```
+
+On a push to a feature branch without an MR no rule matches, the jobs aren't created (and a pipeline without jobs doesn't start).
+</Solution>
+
+### 5.2 · Configure the project
+
+<Duration min={10} />
+
+List the settings (where in GitLab and what value) so that nobody pushes to `main` directly, an MR can't be merged with a red pipeline or an unresolved discussion, authors can't approve themselves, and an approval lapses after a new commit.
+
+<p class="practises">Practises: protected branches, approval rules, merge checks.</p>
+
+<Solution>
+- **Settings → Repository → Protected branches**: `main` — Allowed to merge: Maintainers, Allowed to push: No one.
+- **Settings → Merge Requests → Merge checks**: Pipelines must succeed, All threads must be resolved.
+- **Settings → Merge Requests → Approval rules / settings**: Minimum approvals 1, Prevent approval by author, Remove all approvals when commits are added.
+</Solution>
+
+## 6 · Security scanning
+
+<p class="exercise-source">From the chapter [Security Scanning](/devops-notes/en/magenta-cicd/bezpecnost/) · 2 exercises · about 15 min</p>
+
+### 6.1 · Scans in a separate file
+
+<Duration min={10} />
+
+Move the three security templates into `ci/security.yml` and include it from the main `.gitlab-ci.yml`. Turn on Advanced SAST too. Mind the stages.
+
+<p class="practises">Practises: `include: local`, `include: template`, the `test` stage.</p>
+
+<Solution>
+```yaml title="ci/security.yml"
+include:
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
+
+variables:
+  GITLAB_ADVANCED_SAST_ENABLED: "true"
+```
+
+```yaml title=".gitlab-ci.yml"
+include:
+  - local: ci/security.yml
+
+stages: [build, test, publish]
+```
+
+A nested `include` in a local file is allowed. The templates put their jobs in the `test` stage, so `stages:` must contain it.
+</Solution>
+
+### 6.2 · Triage
+
+<Duration min={5} />
+
+Dependency Scanning reports `snakeyaml:1.33` (CVE-2022-1471, Critical) and `commons-text:1.9` (CVE-2022-42889, Critical). What do you do with each if (a) a patched version exists, (b) none exists and the library is used by a single function nobody calls?
+
+<p class="practises">Practises: fixing CVEs, Dismiss with comment, Renovate.</p>
+
+<Solution>
+(a) Bump the version in `build.gradle` (or merge Renovate's MR), let the pipeline prove the tests still pass, and the finding resolves after the next scan. (b) Assess the risk — best is to remove the library together with the unused function. If it must stay, **Dismiss** the finding with a comment (why the risk is acceptable), never silently.
+</Solution>
+
+## 7 · Containers and Kaniko
+
+<p class="exercise-source">From the chapter [Containers and Kaniko](/devops-notes/en/magenta-cicd/kontajnery/) · 2 exercises · about 25 min</p>
+
+### 7.1 · Multi-stage for another app
+
+<Duration min={15} />
+
+Write a multi-stage `Dockerfile` for a Node.js app: the build stage from `node:20` (via the mirror) runs `npm ci` and `npm run build` (output in `dist/`); the production stage from `node:20-alpine` copies `dist/` and `package*.json`, installs production dependencies only, runs as non-root, and starts `node dist/server.js` on port 3000.
+
+<p class="practises">Practises: multi-stage, `COPY --from`, non-root, layer order.</p>
+
+<Solution>
+```dockerfile
+FROM <mirror>/hub.docker.com/node:20 AS builder
+WORKDIR /build
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM <mirror>/hub.docker.com/node:20-alpine
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --omit=dev
+COPY --from=builder /build/dist ./dist
+USER node
+EXPOSE 3000
+CMD ["node", "dist/server.js"]
+```
+
+`package*.json` and `npm ci` come before `COPY . .` — dependencies change rarely, so their layer stays cached when the code changes. The `node` image ships a ready `node` user. On Magenta CICD you'd rather take `nodejs` from the MCC community catalogue.
+</Solution>
+
+### 7.2 · A Kaniko job
+
+<Duration min={10} />
+
+Write a `containerize` job that builds the image from the `Dockerfile` in the repository root, tags it with the commit SHA **and** the branch name, and doesn't upload it yet.
+
+<p class="practises">Practises: Kaniko, `--destination`, `--no-push`, predefined variables.</p>
+
+<Solution>
+```yaml
+containerize:
+  stage: containerize
+  image:
+    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
+    entrypoint: [""]
+  script:
+    - /kaniko/executor
+      --context "${CI_PROJECT_DIR}"
+      --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
+      --destination "${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
+      --destination "${IMAGE_NAME}:${CI_COMMIT_REF_SLUG}"
+      --no-push
+```
+
+`--destination` can be repeated. For the branch name `CI_COMMIT_REF_SLUG` (no slashes, lowercase) is better than `CI_COMMIT_REF_NAME`. Careful: the branch tag gets overwritten on the next push — with Keysmith tokens that push would fail (403).
+</Solution>
+
+## 8 · Docker in Artifactory
+
+<p class="exercise-source">From the chapter [Docker Repositories in Artifactory and XRay](/devops-notes/en/magenta-cicd/docker-v-artifactory/) · 2 exercises · about 20 min</p>
+
+### 8.1 · config.json by hand
+
+<Duration min={5} />
+
+For user `svc` with token `abc123` and registry `registry.example.com`, produce the Kaniko `config.json` with a shell command. Check that `auth` decodes back.
+
+<p class="practises">Practises: the Docker `config.json` format, `base64`, `printf`.</p>
+
+<Solution>
+```bash
+REGISTRY=registry.example.com
+AUTH=$(printf '%s:%s' svc abc123 | base64 | tr -d '\n')
+echo "{\"auths\":{\"${REGISTRY}\":{\"auth\":\"${AUTH}\"}}}"
+# {"auths":{"registry.example.com":{"auth":"c3ZjOmFiYzEyMw=="}}}
+
+echo c3ZjOmFiYzEyMw== | base64 --decode
+# svc:abc123
+```
+
+The decoding shows why it's still a secret — base64 is just an encoding.
+</Solution>
+
+### 8.2 · Push safely
+
+<Duration min={15} />
+
+Change the chapter's job so that it pushes the image tagged with the commit SHA **only** on `main`, and never prints `config.json` to the log.
+
+<p class="practises">Practises: Kaniko push, `rules`, handling secrets in a job.</p>
+
+<Solution>
+```yaml
+containerize:
+  stage: containerize
+  image:
+    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
+    entrypoint: [""]
+  before_script:
+    - mkdir -p /kaniko/.docker
+    - |
+      echo "{\"auths\":{\"${REGISTRY}\":{\"auth\":\"$(printf '%s:%s' "${ARTIFACTORY_USER}" "${ARTIFACTORY_TOKEN}" | base64 | tr -d '\n')\"}}}" \
+        > /kaniko/.docker/config.json
+  script:
+    - /kaniko/executor
+      --context "${CI_PROJECT_DIR}"
+      --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
+      --destination "${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+```
+
+No `cat` or `echo` of the file. Masking wouldn't hide the base64 value in the log — only the exact value of `ARTIFACTORY_TOKEN` is masked, not its encoded form.
+</Solution>
+
+## 9 · include, needs, rules, cache
+
+<p class="exercise-source">From the chapter [Organising the Pipeline — include, Catalog, needs, rules, cache](/devops-notes/en/magenta-cicd/pokrocila-pipeline/) · 2 exercises · about 25 min</p>
+
+### 9.1 · Split the pipeline
+
+<Duration min={15} />
+
+Split a pipeline with the jobs `build`, `test`, and `publish` into three files in `ci/`. Leave only `stages`, `default`, `variables`, and `include` in the main file.
+
+<p class="practises">Practises: `include: local`, project layout.</p>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+stages: [build, test, publish]
+
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+
+variables:
+  GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"
+
+include:
+  - local: '/ci/build.yml'
+  - local: '/ci/test.yml'
+  - local: '/ci/publish.yml'
+```
+
+```yaml title="ci/build.yml"
+build:
+  stage: build
+  script: [gradle assemble]
+  artifacts:
+    paths: [build/libs/]
+```
+
+```yaml title="ci/test.yml"
+test:
+  stage: test
+  script: [gradle test]
+  artifacts:
+    reports:
+      junit: build/test-results/test/*.xml
+    when: always
+```
+
+```yaml title="ci/publish.yml"
+publish:
+  stage: publish
+  variables:
+    ARTIFACTORY_REPO: <team>-maven-local
+  script: [gradle publish]
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+```
+</Solution>
+
+### 9.2 · DAG
+
+<Duration min={10} />
+
+A pipeline has the jobs `build` (build), `test` (test), `sast` and `dependency_scanning` (scan), `containerize` (containerize, needs the JAR from build), and `deploy` (deploy). Add `needs` so that the scans start immediately, `containerize` doesn't wait for the tests, and `deploy` waits for both the tests and the image.
+
+<p class="practises">Practises: `needs`, artifacts with `needs`.</p>
+
+<Solution>
+```yaml
+sast:
+  needs: []
+dependency_scanning:
+  needs: []
+test:
+  needs: [build]
+containerize:
+  needs: [build]          # also gets the build/libs/ artifact
+deploy:
+  needs: [test, containerize]
+```
+
+`sast` and `dependency_scanning` come from templates — you add `needs` to them by writing a job with the same name and just the `needs` key in `.gitlab-ci.yml`. GitLab merges it with the template.
+</Solution>
+
+## 10 · Kubernetes and CaaS
+
+<p class="exercise-source">From the chapter [Kubernetes and CaaS@DTIT](/devops-notes/en/magenta-cicd/kubernetes-caas/) · 2 exercises · about 20 min</p>
+
+### 10.1 · Render the manifests locally
+
+<Duration min={10} />
+
+No cluster needed: create a `k8s/` folder with `service.yaml` (from the chapter), set `NAMESPACE`, and run the deploy job's render loop. Then rename the variable to `NAMESPCE` (a typo) and see what you get.
+
+<p class="practises">Practises: `envsubst`, the render loop, debugging with `cat`.</p>
+
+<Solution>
+```bash
+export NAMESPACE=anna-telecoffee
+mkdir -p rendered
+for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+grep namespace rendered/service.yaml
+#   namespace: anna-telecoffee
+
+unset NAMESPACE; export NAMESPCE=anna-telecoffee
+for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+grep namespace rendered/service.yaml
+#   namespace:
+```
+
+With the typo `namespace` is left empty — `kubectl apply -n` would put the object into the namespace from `-n`, but the mistake is easy to miss. You can restrict `envsubst` to a list of variables: `envsubst '$NAMESPACE $IMAGE_NAME $IMAGE_TAG $INGRESS_HOST'` — it leaves every other `$…` alone.
+</Solution>
+
+### 10.2 · A ConfigMap for the app
+
+<Duration min={10} />
+
+Add a ConfigMap `telecoffee-config` with the key `SPRING_PROFILES_ACTIVE: production` to `k8s/` and load it in the deployment through `envFrom` instead of `env`. Does anything change in the deploy job?
+
+<p class="practises">Practises: ConfigMap, `envFrom`, `kubectl apply -f rendered/`.</p>
+
+<Solution>
+```yaml title="k8s/configmap.yaml"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: telecoffee-config
+  namespace: ${NAMESPACE}
+data:
+  SPRING_PROFILES_ACTIVE: "production"
+```
+
+```yaml title="k8s/deployment.yaml (container excerpt)"
+          envFrom:
+            - configMapRef:
+                name: telecoffee-config
+```
+
+The deploy job **doesn't change** — the render loop takes every `k8s/*.yaml` and `kubectl apply -f rendered/` applies the whole folder.
+</Solution>
+
+## 11 · Environments and Stop
+
+<p class="exercise-source">From the chapter [Environments, the Manual Gate, and the Stop Button](/devops-notes/en/magenta-cicd/prostredia/) · 2 exercises · about 35 min</p>
+
+### 11.1 · A review app for every MR
+
+<Duration min={25} />
+
+Design a job `deploy-review` that deploys the app in a merge request to a dynamic environment `review/<branch>` with the URL `https://<branch>.<caas-domain>`, and a job `stop-review` that tears it down (manually, or automatically after a week).
+
+<p class="practises">Practises: dynamic environments, `on_stop`, `auto_stop_in`, `action: stop`.</p>
+
+<Solution>
+```yaml
+deploy-review:
+  stage: deploy
+  script:
+    - export INGRESS_HOST="${CI_COMMIT_REF_SLUG}.<caas-domain>"
+    - mkdir -p rendered
+    - for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+    - kubectl apply -f rendered/ -n "$NAMESPACE"
+  environment:
+    name: review/$CI_COMMIT_REF_SLUG
+    url: https://$CI_COMMIT_REF_SLUG.<caas-domain>
+    on_stop: stop-review
+    auto_stop_in: 1 week
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+stop-review:
+  stage: deploy
+  variables:
+    GIT_STRATEGY: fetch
+  script:
+    - export INGRESS_HOST="${CI_COMMIT_REF_SLUG}.<caas-domain>"
+    - mkdir -p rendered
+    - for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+    - kubectl delete -f rendered/ -n "$NAMESPACE" --ignore-not-found=true
+  environment:
+    name: review/$CI_COMMIT_REF_SLUG
+    action: stop
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: manual
+      allow_failure: true
+```
+
+Careful: all review apps in one namespace would share the object names (`telecoffee`) and overwrite each other — the manifests would also need names with `${CI_COMMIT_REF_SLUG}`, or a namespace per branch. On the free tier they wouldn't fit anyway. The workshop roadmap lists review environments per MR as a next step ([13](/devops-notes/en/magenta-cicd/kompletna-pipeline/#roadmap-and-dora)).
+</Solution>
+
+### 11.2 · Tag automatic, main manual
+
+<Duration min={10} />
+
+Change `deploy-production` so that on a tag `v1.2.3` (and any tag starting with `v`) it deploys **automatically**, on `main` it waits for a **click**, and the pipeline on `main` still finishes successfully without the click. Anywhere else the job isn't created.
+
+<p class="practises">Practises: `rules` with different `when`, `$CI_COMMIT_TAG`, `allow_failure`.</p>
+
+<Solution>
+```yaml
+deploy-production:
+  stage: deploy-prod
+  script:
+    - kubectl apply -f rendered/
+  environment:
+    name: production
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual
+      allow_failure: true
+```
+
+The first matching rule wins: tag → `on_success` (automatic), `main` → manual. In a tag pipeline `$CI_COMMIT_BRANCH` is empty, so the second rule wouldn't match anyway. A single job-level `when: manual` can't do this — it would apply to both rules. `allow_failure: true` has to be in the rule: a manual job from `rules` defaults to `allow_failure: false`, and the pipeline would stay *blocked*.
+</Solution>
+
+## 12 · Portal and Keysmith
+
+<p class="exercise-source">From the chapter [CI/CD Portal and Keysmith](/devops-notes/en/magenta-cicd/keysmith/) · 2 exercises · about 20 min</p>
+
+### 12.1 · Keysmith as a template
+
+<Duration min={15} />
+
+The `publish` and `containerize` jobs share the same `variables: VAULT_SERVER_URL` and `id_tokens`. Pull them out into a hidden job `.keysmith` and use it in both jobs with `extends`.
+
+<p class="practises">Practises: `extends`, `id_tokens`, `secrets`, key merging.</p>
+
+<Solution>
+```yaml
+.keysmith:
+  variables:
+    VAULT_SERVER_URL: $KEYSMITH_VAULT_URL
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: $KEYSMITH_URL
+
+publish:
+  extends: .keysmith
+  stage: publish
+  variables:
+    ARTIFACTORY_REPO: <team>-maven-local
+  secrets:
+    ARTIFACTORY_TOKEN:
+      vault:
+        engine: { name: generic, path: artifactory/issue-ephemeral-token }
+        path: "service_account_<group>_<account>"
+        field: text/plain
+      file: false
+  script:
+    - gradle publish
+
+containerize:
+  extends: .keysmith
+  stage: containerize
+  secrets:
+    DOCKER_AUTH_CONFIG:
+      vault:
+        engine: { name: generic, path: artifactory/issue-ephemeral-token }
+        path: "service_account_<group>_<account>"
+        field: application/vnd.telekom.devops.docker-auth-config+json
+      file: true
+  # image and script as in the chapter
+```
+
+`extends` merges nested keys too — `publish` ends up with `variables` containing both `VAULT_SERVER_URL` **and** `ARTIFACTORY_REPO`. (A YAML anchor `<<: *keysmith` would replace `variables` wholesale.)
+</Solution>
+
+### 12.2 · Why 403
+
+<Duration min={5} />
+
+After switching to Keysmith, the image push fails with 403 although it used to work. The job pushes `--destination ${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}` and `--destination ${IMAGE_NAME}:latest`. Explain and fix.
+
+<p class="practises">Practises: Keysmith token permissions, immutable tags.</p>
+
+<Solution>
+Keysmith tokens lack the **Delete** permission Artifactory requires to overwrite an existing tag. `:latest` already exists from an earlier run → 403. The SHA tag is new → it goes through. Fix: push only unique tags (the commit SHA, maybe a version) and drop `:latest`.
+</Solution>
+
+## 13 · Complete pipeline
+
+<p class="exercise-source">From the chapter [The Complete Pipeline and Next Steps](/devops-notes/en/magenta-cicd/kompletna-pipeline/) · 2 exercises · about 40 min</p>
+
+### 13.1 · Fix my pipeline
+
+<Duration min={30} />
+
+Take my final `.gitlab-ci.yml` (above) and fix it following the "what I'd fix" list: bring back build and test with the cache, the scans through `ci/security.yml`, stages in the order build, test, scan, publish, containerize, deploy, remove the superfluous stage, and add `needs` so the deploy waits for both the tests and the image.
+
+<p class="practises">Practises: `stages`, `needs`, `include: local`, `rules`.</p>
+
+<Solution>
+The result is essentially the complete pipeline from this chapter. The key points:
+
+```yaml
+include:
+  - local: ci/security.yml
+
+stages: [build, test, scan, publish, containerize, deploy]
+
+containerize:
+  needs: [build]
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+deploy:
+  needs: [test, containerize]
+
+stop-staging:
+  stage: deploy
+  needs: []
+```
+
+`ci/security.yml` keeps the three templates. If the scans should go into the `scan` stage, add the jobs `secret_detection`, `sast`, `dependency_scanning` with `stage: scan` and `needs: []` to `ci/security.yml`.
+</Solution>
+
+### 13.2 · Scheduled expensive tests
+
+<Duration min={10} />
+
+Add a job `performance-test` (stage `test`, script `gradle performanceTest`) that runs only in a scheduled pipeline, can be cancelled by a new push, and doesn't fail the pipeline when it fails. Where in GitLab do you set up a schedule for every night at 2:00?
+
+<p class="practises">Practises: `rules` with `schedule`, `interruptible`, `allow_failure`.</p>
+
+<Solution>
+```yaml
+performance-test:
+  stage: test
+  script:
+    - gradle performanceTest
+  interruptible: true
+  allow_failure: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+```
+
+The schedule: *Build → Pipeline schedules → New schedule*, cron `0 2 * * *`, target branch `main`.
+</Solution>

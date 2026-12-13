@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **Compose** = a composition of several containers in one **`compose.yaml`** (or `docker-compose.yaml`) file. Long `docker container run` commands become YAML — which you can version in Git.
@@ -255,59 +254,4 @@ Compose added the project prefix and created a new volume (e.g. `wordpress_wp_db
 
 ## Exercises
 
-### 9.1 · RustFS as a composition
-
-Rewrite RustFS (volume `storage`, ports 9000 and 9001, variables from `rustfs.env`) into `compose.yaml`. Start it in the background, view the service's logs, get inside it, and finally stop the composition. Check the volume remained.
-
-<p class="practises">Practises: `services`, `volumes`, `env_file`, `ports`, `up -d`, `logs`, `exec`, `down`.</p>
-
-<Solution>
-```yaml title="rustfs/compose.yaml"
-services:
-  rustfs:
-    image: rustfs/rustfs
-    volumes:
-      - storage:/data
-    env_file:
-      - rustfs.env
-    ports:
-      - 9000:9000
-      - 9001:9001
-
-volumes:
-  storage: {}
-```
-
-```bash
-cd rustfs
-docker compose up --detach
-docker compose ps
-docker compose logs -f rustfs
-docker compose exec rustfs sh
-docker compose down
-docker volume ls          # rustfs_storage remained
-```
-</Solution>
-
-### 9.2 · WordPress with ordering
-
-Create the WordPress composition from the lab and add `depends_on` so `wp` and `ui` start after `db`. Check persistence with `down` and `up`.
-
-<p class="practises">Practises: a three-service composition, `depends_on`, persistence.</p>
-
-<Solution>
-The composition from the lab above; add to the `ui` and `wp` services:
-
-```yaml
-    depends_on:
-      - db
-```
-
-```bash
-docker compose up -d
-# install at http://localhost, write a post
-docker compose down
-docker compose up -d
-# the post is there — the data is in volumes wordpress_wp_db and wordpress_wp_wordpress
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Docker](/devops-notes/en/cvicenia/docker/#9--docker-compose) page with the rest of the course: 2 exercises, about 30 min in total.

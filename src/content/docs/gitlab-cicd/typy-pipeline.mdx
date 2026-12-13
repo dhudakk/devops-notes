@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Základná pipeline** — ďalšia stage začne, až keď skončia **všetky** joby predchádzajúcej.
@@ -147,73 +146,4 @@ Na stránke pipeline *Group jobs by → Job dependencies*, so zapnutým *Show de
 
 ## Cvičenia
 
-### 7.1 · Compile a execute na dvoch runneroch
-
-Zo slajdov (Lab):
-
-- pipeline so stage `compile` a `execute` pre projekt `https://github.com/kriru/firstJava.git`,
-- `compiling` (stage `compile`): `javac HelloWorld.java`; `executing` (stage `execute`): `java HelloWorld`; `HelloWorld.class` odovzdaj ďalej,
-- každá stage má **dva joby** — prvý na zdieľanom runneri, druhý na tvojom,
-- pipeline má byť čo najrýchlejšia. Porovnaj výsledky.
-
-<p class="practises">Precvičíš: `needs`, `tags`, `artifacts`, výber obrazu.</p>
-
-<Solution variant="hint">
-Obraz s JDK (`eclipse-temurin:21-jdk`). Dva joby v každej stage — jeden bez `tags`, druhý s tagom tvojho runnera. `needs` spojí každý `execute` s „jeho“ `compile`, takže vetvy nečakajú na seba.
-</Solution>
-
-<Solution>
-Riešenie študenta z kurzu:
-
-```yaml title=".gitlab-ci.yml"
-image: eclipse-temurin:21-jdk
-
-stages:
-  - compile
-  - execute
-
-compile_shared:
-  stage: compile
-  script:
-    - javac HelloWorld.java
-  artifacts:
-    paths:
-      - HelloWorld.class
-    expire_in: 1 hour
-
-compile_own:
-  stage: compile
-  tags:
-    - skolenie
-  script:
-    - javac HelloWorld.java
-  artifacts:
-    paths:
-      - HelloWorld.class
-    expire_in: 1 hour
-
-execute_shared:
-  stage: execute
-  needs:
-    - job: compile_shared
-      artifacts: true
-  script:
-    - java HelloWorld
-
-execute_own:
-  stage: execute
-  tags:
-    - skolenie
-  needs:
-    - job: compile_own
-      artifacts: true
-  script:
-    - java HelloWorld
-```
-
-- `needs` s `artifacts: true` — `execute_own` čaká iba na `compile_own` a stiahne jeho `HelloWorld.class`,
-- `expire_in: 1 hour` — artefakt sa po hodine zmaže (šetrí miesto),
-- slajd spomína `cache` s `HelloWorld.class`; artefakty s `needs` sú spoľahlivejšie (pozri [Opravy](/devops-notes/gitlab-cicd/zdroje/#opravy)).
-
-Pipeline nebola pri písaní poznámok spustená; YAML je overený parserom.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#7--typy-pipeline-a-needs): 1 cvičenie, spolu ~25 min.

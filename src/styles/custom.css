@@ -240,3 +240,9 @@ body {
   display: block;
   color: var(--sl-color-white);
 }
+
+/* "From the chapter …" line under each chapter heading on an Exercises page. */
+.sl-markdown-content .exercise-source {
+  color: var(--sl-color-gray-3);
+  font-size: var(--sl-text-sm);
+}

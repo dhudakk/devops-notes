@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **`terraform.tfstate`** is JSON mapping the code to real resources (IDs, attributes, `serial`, `lineage`). It's written after every `apply`. Without it Terraform doesn't know what already exists.
@@ -302,90 +301,4 @@ To expose values known only after apply (IP, MAC, ID) — for people and for oth
 
 ## Exercises
 
-### 6.1 · Migrating the state locally
-
-With the directory from exercise 2.1 (already applied, local state), add a `local` backend that stores the state in `../states/pozdrav.tfstate`. Migrate and check where the state is.
-
-<p class="practises">Practises: the `backend` block, `terraform init` with migration.</p>
-
-<Solution>
-
-```hcl title="backend.tf"
-terraform {
-  backend "local" {
-    path = "../states/pozdrav.tfstate"
-  }
-}
-```
-
-```bash
-mkdir -p ../states
-terraform plan        # Error: Backend initialization required
-terraform init        # Do you want to copy existing state to the new backend? → yes
-ls -la terraform.tfstate ../states/
-# terraform.tfstate          0 B
-# ../states/pozdrav.tfstate  ~2 kB
-terraform state list  # local_file.pozdrav — the state is read from the new path
-```
-
-The principle is the same as with S3 — only the backend type changes.
-
-</Solution>
-
-### 6.2 · A variable, a local, and an output
-
-In the same directory: take the file content from a variable `pozdrav` (default `"Ahoj"`) and the file name from `local.subor`. Add an output with the file path. Run `apply -var="pozdrav=Servus"` and print the output.
-
-<p class="practises">Practises: `variable`, `locals`, `output`, `-var`, `terraform output`.</p>
-
-<Solution>
-
-```hcl
-variable "pozdrav" {
-  type    = string
-  default = "Ahoj"
-}
-
-locals {
-  subor = "${path.module}/pozdrav.txt"
-}
-
-resource "local_file" "pozdrav" {
-  filename = local.subor
-  content  = "${var.pozdrav}, Terraform!\n"
-}
-
-output "cesta" {
-  value = local_file.pozdrav.filename
-}
-```
-
-```bash
-terraform apply -var="pozdrav=Servus"
-cat pozdrav.txt          # Servus, Terraform!
-terraform output cesta   # "./pozdrav.txt"
-```
-
-</Solution>
-
-### 6.3 · A new project from a copy
-
-You're copying `01-single-instance` to `05-test`. Write down the exact steps so the new project can't damage the old one's state.
-
-<p class="practises">Practises: copying a directory, a unique `key`.</p>
-
-<Solution>
-
-```bash
-mkdir ~/05-test && cd ~/05-test
-cp ../01-single-instance/*.tf ../01-single-instance/mount_VM.sh .
-uuidgen                                  # a new UUID
-vim backend.tf                           # key = "student-<NEW-UUID>/terraform.tfstate"
-vim locals.tf instance.tf                # a different IP, resource names…
-terraform init                           # a fresh, empty initialisation
-terraform plan                           # must show only additions, nothing "to destroy"
-```
-
-Copy only `*.tf` (and scripts), not `.terraform/` and `terraform.tfstate*`. If after changing the `key` the `plan` shows *destroy* or *No changes*, the `key` points to an existing state — stop.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Terraform](/devops-notes/en/cvicenia/terraform/#6--remote-state-and-variables) page with the rest of the course: 3 exercises, about 25 min in total.

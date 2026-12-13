@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A **namespace** (`ns`) is a logical division of K8s objects — like folders in a filesystem or a Docker composition. Typically per project, team, or environment (`dev`, `qa`, `prod`).
@@ -210,42 +209,4 @@ In `~/.kube/config`.
 
 ## Exercises
 
-### 7.1 · Project namespaces
-
-Create three namespaces for environments: `dev` (development), `qa` (testing), and `prod` (production). The agreement: LoadBalancer services only in `prod`; elsewhere only NodePort or `port-forward`. Make `dev` the default.
-
-<p class="practises">Practises: `create namespace`, `set-context`.</p>
-
-<Solution>
-```bash
-kubectl create namespace dev
-kubectl create namespace qa
-kubectl create namespace prod
-kubectl get ns
-kubectl config set-context --current --namespace dev
-kubectl config get-contexts
-```
-</Solution>
-
-### 7.2 · kns and kctx aliases
-
-Create the aliases `kns` and `kctx` — first without Krew plugins, then with them. Use the alias to switch to `qa`, check it, and go back to `default`.
-
-<p class="practises">Practises: aliases, Krew.</p>
-
-<Solution>
-```bash
-alias kns='kubectl config set-context --current --namespace'
-alias kctx='kubectl config use-context'
-kns qa
-kubectl config get-contexts        # NAMESPACE: qa
-kns default
-
-kubectl krew install ns ctx
-alias kns='kubectl ns'
-alias kctx='kubectl ctx'
-kns                                # pick with the arrow keys via fzf
-```
-
-To keep the aliases after logging out, put them in `~/.bashrc` (or `~/.zshrc`).
-</Solution>
+This chapter's exercises are on the [Exercises → Kubernetes](/devops-notes/en/cvicenia/kubernetes/#7--namespaces) page with the rest of the course: 2 exercises, about 15 min in total.

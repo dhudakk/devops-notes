@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Put a provisioner in a **`null_resource`** (or `terraform_data`), not in the VM. A changed command then replaces only the empty "null" resource, not the whole VM.
@@ -296,78 +295,4 @@ It waits until the VM can be reached over SSH (it has booted and cloud-init has 
 
 ## Exercises
 
-### 7.1 · local-exec, locally
-
-Without a cloud: create a `null_resource` with a `timestamp()` trigger and a `local-exec` that appends the date to `beh.log`. Run `apply` three times. How many lines does `beh.log` have, and what does `plan` show?
-
-<p class="practises">Practises: `null_resource`, `triggers`, `local-exec`.</p>
-
-<Solution>
-
-```hcl
-resource "null_resource" "beh" {
-  triggers = {
-    build_number = timestamp()
-  }
-
-  provisioner "local-exec" {
-    command = "date >> beh.log"
-  }
-}
-```
-
-```bash
-terraform init                         # downloads hashicorp/null
-terraform apply -auto-approve          # 3×
-wc -l beh.log                          # 3
-terraform plan                         # null_resource.beh must be replaced
-```
-
-`timestamp()` changes on every plan, so the provisioner runs on every apply.
-
-</Solution>
-
-### 7.2 · A trigger by content
-
-Change exercise 7.1 so the provisioner runs only when the file `skript.sh` that `local-exec` runs changes.
-
-<p class="practises">Practises: `triggers` with a file hash, the `filemd5`/`file` functions.</p>
-
-<Solution>
-
-```hcl
-resource "null_resource" "beh" {
-  triggers = {
-    skript = filemd5("${path.module}/skript.sh")
-  }
-
-  provisioner "local-exec" {
-    command = "sh skript.sh"
-  }
-}
-```
-
-As long as `skript.sh` doesn't change, `plan` reports *No changes*. After editing the script the hash changes and the null_resource is replaced. You can tie it to a VM the same way: `instance_id = openstack_compute_instance_v2.student-vm.id`.
-
-</Solution>
-
-### 7.3 · An inventory for two IPs
-
-Write a `printf` that writes a `[server]` group with two hosts `<IP_VM1>` and `<IP_VM2>` into `inventory-test`, each on its own line with `ansible_ssh_user=ubuntu`. Check it in a shell.
-
-<p class="practises">Practises: `printf` with several arguments.</p>
-
-<Solution>
-
-```bash
-printf '[server]\n' > inventory-test
-printf '%s ansible_ssh_user=ubuntu\n' '<IP_VM1>' '<IP_VM2>' >> inventory-test
-cat inventory-test
-# [server]
-# <IP_VM1> ansible_ssh_user=ubuntu
-# <IP_VM2> ansible_ssh_user=ubuntu
-```
-
-`printf` repeats the format for each extra argument. In the course, two VMs got two separate inventories instead ([chapter 8](/devops-notes/en/terraform/count/#two-vms-with-count)).
-
-</Solution>
+This chapter's exercises are on the [Exercises → Terraform](/devops-notes/en/cvicenia/terraform/#7--provisioners) page with the rest of the course: 3 exercises, about 25 min in total.

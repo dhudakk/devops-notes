@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A manifest is assembled from pieces: a `Namespace`, and for each service a **Deployment + Service** pair. Templates for each object type are a good start — in the end it's a jigsaw.
@@ -312,20 +311,4 @@ Requests from one IP always go to the same pod, so you aren't logged out when th
 
 ## Exercises
 
-### 9.1 · WordPress from scratch
-
-Without looking at the solution, write `database.yaml`, `application.yaml`, and `adminer.yaml` according to the assignment. Join them into `manifest.yaml`, apply it, install WordPress, and check in Adminer that tables appeared in the `wordpress` database.
-
-<p class="practises">Practises: Deployment + Service in YAML, labels, service types, debugging.</p>
-
-<Solution>
-The solution is in the [Solution](#solution) section above. Checking:
-
-```bash
-kubectl apply -f manifest.yaml
-kubectl get all -n wordpress --show-labels
-kubectl describe svc app -n wordpress        # Endpoints: 4 IP addresses
-# http://<IP>:8000 — WordPress installation
-# http://<IP>:31500 — Adminer, server db, wpuser / end321 → the wordpress database, wp_* tables
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Kubernetes](/devops-notes/en/cvicenia/kubernetes/#9--wordpress) page with the rest of the course: 1 exercise, about 30 min in total.

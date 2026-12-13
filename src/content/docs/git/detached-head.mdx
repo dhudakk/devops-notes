@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Detached HEAD** = HEAD ukazuje priamo na commit, nie na vetvu. Vznikne pri `git checkout <hash>`, `<tag>`, `HEAD~3` alebo `origin/main`.
@@ -148,62 +147,4 @@ Lokálny denník všetkých pohybov HEAD (commity, checkouty, resety, rebase). D
 
 ## Cvičenia
 
-### 13.1 · Výlet do minulosti a záchrana
-
-Prepni sa na commit `HEAD~3`, pozri `git status`, sprav tam commit a zachráň ho novou vetvou. Potom ho zlúč do hlavnej vetvy.
-
-<p class="practises">Precvičíš: detached HEAD, `git switch -c`, merge.</p>
-
-<Solution>
-```bash
-git checkout main
-git log --oneline --decorate --max-count=10
-git checkout HEAD~3
-git status                          # HEAD detached at …
-echo "Toto vzniklo v detached HEAD." > detached-demo.txt
-git add detached-demo.txt
-git commit -m "demo: commit in detached HEAD"
-git switch -c rescue/detached-demo
-git status                          # On branch rescue/detached-demo
-git checkout main
-git merge rescue/detached-demo --no-edit
-git branch -d rescue/detached-demo
-```
-</Solution>
-
-### 13.2 · Záchrana cez reflog
-
-Zopakuj predchádzajúce cvičenie, ale z detached HEAD odíď **bez** vytvorenia vetvy. Commit potom nájdi a zachráň.
-
-<p class="practises">Precvičíš: `git reflog`, `git branch <meno> <hash>`.</p>
-
-<Solution>
-```bash
-git checkout HEAD~2
-echo "stratený" > lost.txt
-git add lost.txt && git commit -m "demo: lost commit"
-git switch main                    # Warning: you are leaving 1 commit behind
-git reflog                         # nájdi riadok "commit: demo: lost commit"
-git branch rescue/lost <hash>
-git log --oneline rescue/lost -1
-```
-</Solution>
-
-### 13.3 · Záverečný changelog
-
-Vytvor `CHANGELOG.md` so zoznamom toho, čo si počas 2. dňa vyskúšal. Pomôž si `git log` a `git show`. Pred commitom skontroluj `git diff --staged`, potom commitni a pushni.
-
-<p class="practises">Precvičíš: celý rytmus `status` → `diff` → `add` → `diff --staged` → `commit` → `push`.</p>
-
-<Solution>
-```bash
-git status
-git log --oneline --graph --all --decorate --max-count=30
-printf '# Changelog\n\n## Deň 2\n\n- vetvy a merge\n- vyriešený konflikt\n- stash\n- remote workflow\n- tagy\n- rebase\n' > CHANGELOG.md
-git add CHANGELOG.md
-git diff --staged
-git commit -m "docs: add day 2 changelog"
-git push
-git show HEAD --stat
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Git](/devops-notes/cvicenia/git/#13--detached-head-a-návyky): 3 cvičenia, spolu ~15 min.

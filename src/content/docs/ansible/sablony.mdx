@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **`get_url`** stiahne súbor z URL na host: `url`, `dest` (priečinok alebo plná cesta), voliteľne `checksum`.
@@ -234,91 +233,4 @@ Modulom `file` s `state: absent` — `template` `state` nemá.
 
 ## Cvičenia
 
-### 7.1 · Pozadie
-
-Stiahni obrázok z `https://cdn.wallpapersafari.com/55/73/ghY4rc.jpg` do `~/Pictures/bg.jpg` používateľa na Ubuntu. URL, priečinok a meno súboru maj v premenných, úlohy otaguj `bg`.
-
-<p class="practises">Precvičíš: `file`, `get_url`, `ansible_facts.user_dir`, `tags`.</p>
-
-<Solution>
-
-```yaml
-  vars:
-    pic_dir: "{{ ansible_facts.user_dir }}/Pictures"
-    bg_url: https://cdn.wallpapersafari.com/55/73/ghY4rc.jpg
-    bg_dest_file: bg.jpg
-  tasks:
-    - name: Create Pictures directory
-      ansible.builtin.file:
-        path: "{{ pic_dir }}"
-        state: directory
-      tags: bg
-
-    - name: Download bg image
-      ansible.builtin.get_url:
-        url: "{{ bg_url }}"
-        dest: "{{ pic_dir }}/{{ bg_dest_file }}"
-      tags: bg
-```
-
-```bash
-ansible-playbook common.yml --tags bg
-ansible ubuntu -a "ls -l Pictures"     # bg.jpg, vlastník ubuntu
-```
-
-</Solution>
-
-### 7.2 · `cpu.txt`
-
-Vytvor šablónou `/tmp/cpu.txt` s textom `CPU of machine <hostname>: <názov procesora>`.
-
-<p class="practises">Precvičíš: `template`, fakty, index v zozname.</p>
-
-<Solution>
-
-```jinja title="cpu.txt.j2"
-CPU of machine {{ ansible_facts.hostname }}: {{ ansible_facts.processor[2] }}
-```
-
-```yaml
-    - name: Create cpu.txt
-      ansible.builtin.template:
-        src: cpu.txt.j2
-        dest: /tmp/cpu.txt
-      tags: template
-```
-
-Index pre teba zisti z `ansible ubuntu -m setup -a "filter=ansible_processor"`. Na stroji s viacerými jadrami sa zoznam opakuje po trojiciach (číslo, výrobca, model).
-
-</Solution>
-
-### 7.3 · Planéty
-
-Pre planéty `galaxy`, `vulcan` a `ameros` z premennej `planets` vytvor v `/tmp` súbory `galaxy.txt`… s textom `This is file for: galaxy`. Premennú cyklu nazvi `planet`.
-
-<p class="practises">Precvičíš: `template` v cykle, `loop_control`.</p>
-
-<Solution>
-
-```jinja title="planet.txt.j2"
-This is file for: {{ planet }}
-```
-
-```yaml
-  vars:
-    planets:
-      - galaxy
-      - vulcan
-      - ameros
-  tasks:
-    - name: Create files for planets
-      ansible.builtin.template:
-        src: planet.txt.j2
-        dest: "/tmp/{{ planet }}.txt"
-      loop: "{{ planets }}"
-      loop_control:
-        loop_var: planet
-      tags: template
-```
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Ansible](/devops-notes/cvicenia/ansible/#7--súbory-a-šablóny): 3 cvičenia, spolu ~30 min.

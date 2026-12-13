@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Almost everything you click in GitLab can be done through the **REST API** — `https://gitlab.com/api/v4/…`; the response is **JSON**.
@@ -88,18 +87,4 @@ It formats the JSON response readably (and can pick fields out of it).
 
 ## Exercises
 
-### 19.1 · Pipeline status through the API
-
-Use the API to print the ID and status of your project's latest pipelines.
-
-<p class="practises">Practises: access tokens, `curl`, `jq`.</p>
-
-<Solution>
-```bash
-curl -s --header "PRIVATE-TOKEN: <TOKEN>" \
-     "https://gitlab.com/api/v4/projects/<ID>/pipelines?per_page=5" \
-  | jq '.[] | {id, status, ref}'
-```
-
-`per_page=5` limits the number of results; `jq '.[] | {…}'` picks three fields from each pipeline. The `jq` filter was tested locally on sample JSON; the API call wasn't run.
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#19--rest-api) page with the rest of the course: 1 exercise, about 5 min in total.

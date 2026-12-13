@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - URL = **schéma** (`https`) + **doména** (`api.openweathermap.org`) + **cesta** (`/data/2.5/weather`) + **parametre** (`?q=kosice&units=metric`).
@@ -151,7 +150,6 @@ Verzia zo slajdov — URL poskladaná f-stringom:
 ```python title="workflow.py"
 import httpx
 
-
 def scrape_data() -> dict:
     print(">> Scraping Data")
     appid = "<API_KEY>"
@@ -206,26 +204,4 @@ httpx parametre správne zakóduje (diakritika, čiarky, medzery, `&` v hodnotá
 
 ## Cvičenia
 
-### 4.1 · Počasie pre viac miest
-
-Napíš funkciu `current_temp(city: str, appid: str) -> float`, ktorá vráti aktuálnu teplotu v °C. V cykle ju zavolaj pre Košice, Bratislavu a Prahu a vypíš `Mesto: teplota °C`.
-
-<Solution>
-```python
-import os
-
-import httpx
-
-URL = "https://api.openweathermap.org/data/2.5/weather"
-
-
-def current_temp(city: str, appid: str) -> float:
-    response = httpx.get(URL, params={"q": city, "appid": appid, "units": "metric"})
-    return response.json()["main"]["temp"]
-
-
-appid = os.environ["APPID"]
-for city in ["Kosice,sk", "Bratislava,sk", "Praha,cz"]:
-    print(f"{city}: {current_temp(city, appid)} °C")
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – pokročilé](/devops-notes/cvicenia/python-advanced/#4--http-json-a-slovníky): 1 cvičenie, spolu ~10 min.

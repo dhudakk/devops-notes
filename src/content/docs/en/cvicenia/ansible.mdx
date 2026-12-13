@@ -1,0 +1,1429 @@
+---
+title: "Ansible"
+description: "47 exercises from the Ansible course, about 9 h 11 min in total."
+kind: exercises
+sidebar:
+  order: 5
+  label: "Ansible"
+  badge:
+    text: TAC
+    variant: tip
+---
+
+import Solution from '../../../../components/Solution.astro';
+import Duration from '../../../../components/Duration.astro';
+
+All exercises from the chapters of the [Ansible](/devops-notes/en/ansible/) course in one place. Each has an estimate of how long it should take when you do it yourself and already know the material. At the TAC, Ansible gets **30 minutes**.
+
+| Chapter | Exercises | Time |
+| --- | --- | --- |
+| [1 · What Is Ansible](#1--what-is-ansible) | 2 | ~6 min |
+| [2 · Preparing the Machines](#2--preparing-the-machines) | 3 | ~15 min |
+| [3 · Inventory and ansible.cfg](#3--inventory-and-ansiblecfg) | 4 | ~35 min |
+| [4 · Ad-hoc Commands](#4--ad-hoc-commands) | 5 | ~30 min |
+| [5 · Your First Playbook](#5--your-first-playbook) | 4 | ~35 min |
+| [6 · Variables and Loops](#6--variables-and-loops) | 3 | ~25 min |
+| [7 · Files and Templates](#7--files-and-templates) | 3 | ~30 min |
+| [8 · Ansible Vault](#8--ansible-vault) | 3 | ~30 min |
+| [9 · Roles](#9--roles) | 3 | ~40 min |
+| [10 · Docker, register, when](#10--docker-register-when) | 3 | ~35 min |
+| [11 · Project Layout](#11--project-layout) | 2 | ~25 min |
+| [12 · LAMP](#12--lamp) | 2 | ~35 min |
+| [13 · Several Distributions](#13--several-distributions) | 3 | ~55 min |
+| [14 · Include and Errors](#14--include-and-errors) | 3 | ~35 min |
+| [15 · MariaDB](#15--mariadb) | 2 | ~55 min |
+| [16 · Windows and AWX](#16--windows-and-awx) | 2 | ~1 h 5 min |
+
+## 1 · What Is Ansible
+
+<p class="exercise-source">From the chapter [What Is Ansible](/devops-notes/en/ansible/co-je-ansible/) · 2 exercises · about 6 min</p>
+
+### 1.1 · Three servers, one version
+
+<Duration min={3} />
+
+Servers A, B, and C run the application in versions 3.0, 3.2, and 3.1. The playbook says "version 3.1". What does Ansible do on each server and what does it report? What does it report on a second run right after?
+
+<p class="practises">Practises: desired state, idempotence.</p>
+
+<Solution>
+
+| Server | Before | 1st run | 2nd run |
+| --- | --- | --- | --- |
+| A | 3.0 | upgrade to 3.1 — **changed** | nothing — **ok** |
+| B | 3.2 | downgrade to 3.1 — **changed** | nothing — **ok** |
+| C | 3.1 | nothing — **ok** | nothing — **ok** |
+
+The second run changes nothing because all machines are in the desired state. This property is called **idempotence** — you can run the same script repeatedly.
+
+</Solution>
+
+### 1.2 · Steps vs. state
+
+<Duration min={3} />
+
+Rewrite these steps from a shell script as a list of desired states:
+
+```bash
+apt-get install -y htop
+mkdir /opt/app
+cp app.conf /opt/app/
+```
+
+<p class="practises">Practises: declarative style.</p>
+
+<Solution>
+
+- the `htop` package is **installed**,
+- the `/opt/app` directory **exists**,
+- the file `/opt/app/app.conf` **has the same content** as the local `app.conf`.
+
+The difference: on a second run the shell script calls `mkdir` again (and fails, because the directory exists) and copies again. Ansible checks the state first and acts only when it doesn't match. In Ansible these will be three tasks with the `apt`, `file`, and `copy` modules ([chapter 4](/devops-notes/en/ansible/ad-hoc-prikazy/)).
+
+</Solution>
+
+## 2 · Preparing the Machines
+
+<p class="exercise-source">From the chapter [Preparing the Machines](/devops-notes/en/ansible/priprava-strojov/) · 3 exercises · about 15 min</p>
+
+### 2.1 · From Debian to Ubuntu and RHEL
+
+<Duration min={5} />
+
+Copy the private key to Debian and check that you can log in from there to both other machines.
+
+<p class="practises">Practises: `scp`, `chmod`, `ssh-agent`, `ssh-add`, `ssh`.</p>
+
+<Solution>
+
+On your computer:
+
+```bash
+scp -i ~/.ssh/key.pem ~/.ssh/key.pem admin@<IP_DEBIAN>:~/.ssh/
+```
+
+On Debian:
+
+```bash
+chmod 600 ~/.ssh/key.pem
+eval $(ssh-agent -s)
+ssh-add ~/.ssh/key.pem
+ssh ubuntu@<IP_UBUNTU>       # on first connect confirm the fingerprint: yes
+exit
+ssh ec2-user@<IP_REDHAT>
+exit
+```
+
+Confirming the fingerprint writes the server into `~/.ssh/known_hosts` — Ansible then connects without asking.
+
+</Solution>
+
+### 2.2 · SSH config
+
+<Duration min={5} />
+
+Write entries for all three machines into `~/.ssh/config` on your computer so that `ssh ansible-ubuntu` is enough.
+
+<p class="practises">Practises: `~/.ssh/config`.</p>
+
+<Solution>
+
+```text title="~/.ssh/config"
+Host ansible-debian
+    HostName <IP_DEBIAN>
+    User admin
+    IdentityFile ~/.ssh/key.pem
+
+Host ansible-ubuntu
+    HostName <IP_UBUNTU>
+    User ubuntu
+    IdentityFile ~/.ssh/key.pem
+
+Host ansible-redhat
+    HostName <IP_REDHAT>
+    User ec2-user
+    IdentityFile ~/.ssh/key.pem
+```
+
+After an instance restart the public IP may change — then update it here and in the inventory.
+
+</Solution>
+
+### 2.3 · Installing Ansible
+
+<Duration min={5} />
+
+Install Ansible on Debian and find out which `ansible-core` version you have and which configuration file it uses.
+
+<p class="practises">Practises: `apt-get`, `ansible --version`.</p>
+
+<Solution>
+
+```bash
+sudo apt-get update
+sudo apt-get install ansible
+ansible --version
+```
+
+The first line has the version (`ansible [core 2.x.y]`), the second the `config file`. On a fresh install it is usually `None` or `/etc/ansible/ansible.cfg` — we create our own configuration file in [chapter 3](/devops-notes/en/ansible/inventar/).
+
+</Solution>
+
+## 3 · Inventory and ansible.cfg
+
+<p class="exercise-source">From the chapter [Inventory and Configuration](/devops-notes/en/ansible/inventar/) · 4 exercises · about 35 min</p>
+
+### 3.1 · A project with an inventory
+
+<Duration min={10} />
+
+On the control node, create a project directory with `ansible.cfg` and a `hosts` inventory containing all three machines. Ping all hosts at once.
+
+<p class="practises">Practises: inventory, `ansible.cfg`, the `all` group.</p>
+
+<Solution>
+
+```bash
+mkdir ~/ansible && cd ~/ansible
+```
+
+```ini title="ansible.cfg"
+[defaults]
+inventory=hosts
+```
+
+```ini title="hosts"
+debian  ansible_connection=local
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu
+redhat  ansible_host=<IP_REDHAT>  ansible_user=ec2-user
+```
+
+```bash
+ansible --version | grep 'config file'   # …/ansible/ansible.cfg
+ansible all -m ping
+```
+
+Debian is the control node, so it needs no SSH — `ansible_connection=local` runs modules directly. (Alternative: `ansible_host=localhost ansible_user=admin` over SSH to itself; then the public key must be in Debian's `~/.ssh/authorized_keys`.)
+
+</Solution>
+
+### 3.2 · Where is my config?
+
+<Duration min={10} />
+
+Try every location for `ansible.cfg`: run `ansible --version` in the project, in your home directory, with `~/.ansible.cfg`, and with `ANSIBLE_CONFIG`. For each, note which file was used and try `ansible ubuntu -m ping`.
+
+<p class="practises">Practises: configuration precedence, error messages.</p>
+
+<Solution>
+
+```bash
+cd ~/ansible && ansible --version | grep 'config file'   # ~/ansible/ansible.cfg
+cd ~ && ansible --version | grep 'config file'           # None
+ansible ubuntu -m ping                                   # No inventory was parsed…
+
+cp ~/ansible/ansible.cfg ~/.ansible.cfg                  # careful: inventory=hosts is relative
+ansible --version | grep 'config file'                   # /home/admin/.ansible.cfg
+
+export ANSIBLE_CONFIG=~/ansible/ansible.cfg
+cd /tmp && ansible --version | grep 'config file'        # ~/ansible/ansible.cfg from anywhere
+ansible ubuntu -m ping                                   # works from /tmp too
+
+unset ANSIBLE_CONFIG && rm ~/.ansible.cfg
+```
+
+`inventory=hosts` in `~/.ansible.cfg` looks for `~/hosts` (next to the configuration file), so ping from the home directory doesn't find the `ubuntu` host without a copy of the inventory.
+
+</Solution>
+
+### 3.3 · Groups and variables
+
+<Duration min={10} />
+
+Split the hosts into the groups `webservers` (debian) and `dbservers` (ubuntu, redhat) and create a `servers` group above them. Put the shared key path into `[all:vars]`. Check the structure and ping the `dbservers` group.
+
+<p class="practises">Practises: `[group]`, `:children`, `:vars`, `ansible-inventory`.</p>
+
+<Solution>
+
+```ini title="hosts"
+debian  ansible_connection=local
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu
+redhat  ansible_host=<IP_REDHAT>  ansible_user=ec2-user
+
+[webservers]
+debian
+
+[dbservers]
+ubuntu
+redhat
+
+[servers:children]
+webservers
+dbservers
+
+[all:vars]
+ansible_ssh_private_key_file=/home/admin/.ssh/key.pem
+```
+
+```bash
+ansible-inventory --graph
+ansible-inventory --host redhat     # ansible_user=ec2-user + key from [all:vars]
+ansible dbservers -m ping
+ansible servers -m ping             # all three
+```
+
+</Solution>
+
+### 3.4 · Variable precedence
+
+<Duration min={5} />
+
+Add `[dbservers:vars]` with `ansible_user=nobody`. Which hosts stop working and why? Fix it without deleting this section.
+
+<p class="practises">Practises: precedence host > group > all.</p>
+
+<Solution>
+
+With the inventory from 3.3 (where `ansible_user` is set directly on the hosts) **nothing fails** — the host variable overrides the group variable. It fails only once you remove the user from the hosts:
+
+```ini
+ubuntu  ansible_host=<IP_UBUNTU>
+redhat  ansible_host=<IP_REDHAT>
+
+[dbservers:vars]
+ansible_user=nobody
+```
+
+```bash
+ansible-inventory --host ubuntu    # "ansible_user": "nobody"
+ansible dbservers -m ping          # UNREACHABLE … Permission denied
+```
+
+Fix: put `ansible_user=ubuntu` and `ansible_user=ec2-user` back on the hosts — they are more specific and win.
+
+</Solution>
+
+## 4 · Ad-hoc Commands
+
+<p class="exercise-source">From the chapter [Ad-hoc Commands and Modules](/devops-notes/en/ansible/ad-hoc-prikazy/) · 5 exercises · about 30 min</p>
+
+### 4.1 · Rebooting four ways
+
+<Duration min={10} />
+
+Reboot Ubuntu all four ways. Each time, note what Ansible prints and when it returns. Check `uptime` between attempts.
+
+<p class="practises">Practises: `-a`, `command`, `shell`, `reboot`, `-b`.</p>
+
+<Solution>
+
+```bash
+ansible ubuntu -a "uptime"
+ansible ubuntu -a "/sbin/reboot" -b                 # connection drops → UNREACHABLE/FAILED
+ansible ubuntu -a "uptime"                          # after a while: up 0 min
+ansible ubuntu -m command -a "/sbin/reboot" -b      # same behaviour
+ansible ubuntu -m shell -a "/sbin/reboot" -b        # same behaviour
+ansible ubuntu -m reboot -b                         # waits and returns CHANGED with "rebooted": true
+```
+
+The first three return immediately with an error (the reboot happened, but Ansible doesn't know). `reboot` returns only after the machine is up, successfully and with how long it took (`elapsed`).
+
+</Solution>
+
+### 4.2 · Hostname there and back
+
+<Duration min={5} />
+
+Find out Ubuntu's hostname, change it to your first and last name (run it twice and compare the output), and restore the original.
+
+<p class="practises">Practises: `setup` with `filter`, `hostname`, CHANGED vs. SUCCESS.</p>
+
+<Solution>
+
+```bash
+ansible ubuntu -m setup -a "filter=ansible_hostname"     # e.g. "ubuntu" or ip-172-…
+ansible ubuntu -m hostname -a "name=firstlast" -b        # CHANGED
+ansible ubuntu -m hostname -a "name=firstlast" -b        # SUCCESS, "changed": false
+ansible ubuntu -m hostname -a "name=<ORIGINAL_NAME>" -b  # back
+```
+
+On AWS the machine's original name is derived from its private IP (e.g. `ip-172-31-…`).
+
+</Solution>
+
+### 4.3 · Files
+
+<Duration min={10} />
+
+Create `test.txt` on Debian, copy it to Ubuntu into `/tmp`, create `/tmp/test`, move the file into it, and finally delete the file and the directory.
+
+<p class="practises">Practises: `copy`, `remote_src`, `file` (`directory`, `absent`).</p>
+
+<Solution>
+
+```bash
+echo "Hello World" > test.txt
+ansible ubuntu -m copy -a "src=test.txt dest=/tmp/test.txt"
+ansible ubuntu -m file -a "path=/tmp/test state=directory"
+
+# move = copy on the host + delete the original
+ansible ubuntu -m copy -a "src=/tmp/test.txt dest=/tmp/test/ remote_src=yes"
+ansible ubuntu -m file -a "path=/tmp/test.txt state=absent"
+ansible ubuntu -a "ls -l /tmp/test"
+
+ansible ubuntu -m file -a "path=/tmp/test/test.txt state=absent"
+ansible ubuntu -m file -a "path=/tmp/test state=absent"     # deletes the directory with its contents
+```
+
+Run each command twice — the second time it returns SUCCESS.
+
+</Solution>
+
+### 4.4 · cmatrix
+
+<Duration min={3} />
+
+Install the `cmatrix` package on Ubuntu with `apt`, then try to "install" it again with `package`. What does the second command return?
+
+<p class="practises">Practises: `apt`, `update_cache`, `package`, `state`.</p>
+
+<Solution>
+
+```bash
+ansible ubuntu -m apt -a "name=cmatrix update_cache=yes" -b   # CHANGED
+ansible ubuntu -m package -a "name=cmatrix" -b                # SUCCESS — already installed
+ansible ubuntu -m apt -a "name=cmatrix state=absent" -b       # uninstall
+```
+
+`package` calls `apt` on Ubuntu. Without the earlier `update_cache` it wouldn't find the package on a fresh machine.
+
+</Solution>
+
+### 4.5 · Facts about all hosts
+
+<Duration min={2} />
+
+Find out the distribution and its version for all hosts with one command.
+
+<p class="practises">Practises: `setup`, `filter` with a wildcard.</p>
+
+<Solution>
+
+```bash
+ansible all -m setup -a "filter=ansible_distribution*"
+```
+
+It returns `ansible_distribution` (Debian, Ubuntu, RedHat), `ansible_distribution_version`, `ansible_distribution_major_version`, and more. `filter` supports shell-style wildcards.
+
+</Solution>
+
+## 5 · Your First Playbook
+
+<p class="exercise-source">From the chapter [Your First Playbook](/devops-notes/en/ansible/playbook/) · 4 exercises · about 35 min</p>
+
+### 5.1 · The `common.yml` playbook
+
+<Duration min={10} />
+
+Create a playbook `common.yml` for Ubuntu that installs `htop`, `vim`, `kazam`, `filezilla`, and `bluefish`. Run it twice and compare the PLAY RECAP.
+
+<p class="practises">Practises: playbook structure, `apt`, `become`, `ansible-playbook`.</p>
+
+<Solution>
+
+```yaml title="common.yml"
+---
+- name: Common playbook
+  hosts:
+    - ubuntu
+  tasks:
+    - name: Install base packages
+      become: yes
+      ansible.builtin.apt:
+        name:
+          - htop
+          - vim
+          - kazam
+          - filezilla
+          - bluefish
+        state: present
+        update_cache: yes
+        cache_valid_time: 3600
+      tags:
+        - install
+```
+
+```bash
+ansible-playbook common.yml     # changed=1
+ansible-playbook common.yml     # changed=0
+```
+
+Without `update_cache`, `apt` won't find some packages on a fresh machine (`No package matching 'filezilla' is available`). Why a list in `name` rather than five tasks is in [chapter 6](/devops-notes/en/ansible/premenne-a-cykly/#installing-several-packages).
+
+</Solution>
+
+### 5.2 · Tags
+
+<Duration min={5} />
+
+Add a task to `common.yml` that creates the directory `/tmp/test` (without `become`), tagged `files`. Run only that task, then only the installation.
+
+<p class="practises">Practises: `tags`, `--tags`, `--list-tags`.</p>
+
+<Solution>
+
+```yaml
+    - name: Create test directory
+      ansible.builtin.file:
+        path: /tmp/test
+        state: directory
+      tags:
+        - files
+```
+
+```bash
+ansible-playbook common.yml --list-tags
+ansible-playbook common.yml --tags files
+ansible-playbook common.yml --tags install
+```
+
+With `--tags files`, *Gathering Facts* and the task tagged `files` run. The installation is skipped.
+
+</Solution>
+
+### 5.3 · A main playbook
+
+<Duration min={10} />
+
+Create a second playbook `debian.yml` that installs `git` on the `debian` host, and a `main.yml` that runs both.
+
+<p class="practises">Practises: `import_playbook`, several playbooks with different hosts.</p>
+
+<Solution>
+
+```yaml title="debian.yml"
+---
+- name: Debian playbook
+  hosts:
+    - debian
+  tasks:
+    - name: Install git
+      become: yes
+      ansible.builtin.apt:
+        name: git
+        state: present
+        update_cache: yes
+```
+
+```yaml title="main.yml"
+---
+- import_playbook: common.yml
+- import_playbook: debian.yml
+```
+
+```bash
+ansible-playbook main.yml
+```
+
+The output shows two `PLAY […]` blocks, each on its own hosts, and one shared PLAY RECAP.
+
+</Solution>
+
+### 5.4 · A handler
+
+<Duration min={10} />
+
+Write a play where a task copies the file `motd.txt` to `/tmp/motd` and notifies a handler that prints "the file changed" (the `debug` module). Run it twice, then change the content of `motd.txt`.
+
+<p class="practises">Practises: `notify`, `handlers`, `changed` vs. `ok`.</p>
+
+<Solution>
+
+```yaml title="handler.yml"
+---
+- name: Handler demo
+  hosts:
+    - ubuntu
+  tasks:
+    - name: Copy motd
+      ansible.builtin.copy:
+        src: motd.txt
+        dest: /tmp/motd
+      notify: File changed
+
+    - name: Another task
+      ansible.builtin.debug:
+        msg: "This task runs before the handler"
+
+  handlers:
+    - name: File changed
+      ansible.builtin.debug:
+        msg: "the file changed"
+```
+
+1st run: `copy` → changed, at the end `RUNNING HANDLER [File changed]`.
+2nd run: `copy` → ok, the handler doesn't run.
+3rd run after changing `motd.txt`: changed again, and the handler.
+
+</Solution>
+
+## 6 · Variables and Loops
+
+<p class="exercise-source">From the chapter [Packages, Variables, and Loops](/devops-notes/en/ansible/premenne-a-cykly/) · 3 exercises · about 25 min</p>
+
+### 6.1 · A dynamic package list
+
+<Duration min={10} />
+
+Rewrite the installation from 5.1 so the package list is in an `apt_packages` variable, and add `git` just by editing the variable.
+
+<p class="practises">Practises: `vars`, Jinja2, quotes, `cache_valid_time`.</p>
+
+<Solution>
+
+```yaml
+- name: Common playbook
+  hosts:
+    - ubuntu
+  vars:
+    apt_packages:
+      - htop
+      - vim
+      - kazam
+      - filezilla
+      - bluefish
+      - git
+  tasks:
+    - name: Install base packages
+      become: yes
+      ansible.builtin.apt:
+        name: "{{ apt_packages }}"
+        state: present
+        update_cache: yes
+        cache_valid_time: 3600
+      tags:
+        - install
+```
+
+</Solution>
+
+### 6.2 · Files from a list of objects
+
+<Duration min={10} />
+
+Have three objects with `filename` and `dir` in a `zaluby` variable (two in `/tmp`, one in the home directory from the facts). Create empty files `<filename>.txt` in the matching directory.
+
+<p class="practises">Practises: `loop`, `item.attribute`, `file state=touch`, `ansible_facts`.</p>
+
+<Solution>
+
+```yaml
+  vars:
+    zaluby:
+      - filename: futbal
+        dir: /tmp
+      - filename: manikura
+        dir: "{{ ansible_facts.user_dir }}"
+      - filename: kriket
+        dir: /tmp
+  tasks:
+    - name: Create txt files with hobbies
+      ansible.builtin.file:
+        path: "{{ item.dir }}/{{ item.filename }}.txt"
+        state: touch
+      loop: "{{ zaluby }}"
+      tags: files
+```
+
+```bash
+ansible-playbook common.yml --tags files
+ansible ubuntu -a "ls ~/manikura.txt /tmp/futbal.txt"
+```
+
+`state: touch` always reports `changed` (it updates the file's timestamp).
+
+</Solution>
+
+### 6.3 · Variable precedence
+
+<Duration min={5} />
+
+Add `special_pkg=git` to Ubuntu in the inventory, `special_pkg: cmatrix` to play `vars`, and a `debug` task that prints the variable. Run it without and with `-e special_pkg=htop`.
+
+<p class="practises">Practises: inventory vs. play vs. `-e`, the `debug` module.</p>
+
+<Solution>
+
+```ini title="hosts"
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu  special_pkg=git
+```
+
+```yaml
+  vars:
+    special_pkg: cmatrix
+  tasks:
+    - name: Show special package
+      ansible.builtin.debug:
+        msg: "{{ special_pkg }}"
+      tags: vars
+```
+
+```bash
+ansible-playbook common.yml --tags vars                     # "cmatrix"
+ansible-playbook common.yml --tags vars -e special_pkg=htop # "htop"
+```
+
+After removing `special_pkg` from play `vars` it prints `git` from the inventory.
+
+</Solution>
+
+## 7 · Files and Templates
+
+<p class="exercise-source">From the chapter [Files and Templates](/devops-notes/en/ansible/sablony/) · 3 exercises · about 30 min</p>
+
+### 7.1 · A background
+
+<Duration min={10} />
+
+Download the image from `https://cdn.wallpapersafari.com/55/73/ghY4rc.jpg` to `~/Pictures/bg.jpg` of the user on Ubuntu. Keep the URL, directory, and file name in variables and tag the tasks `bg`.
+
+<p class="practises">Practises: `file`, `get_url`, `ansible_facts.user_dir`, `tags`.</p>
+
+<Solution>
+
+```yaml
+  vars:
+    pic_dir: "{{ ansible_facts.user_dir }}/Pictures"
+    bg_url: https://cdn.wallpapersafari.com/55/73/ghY4rc.jpg
+    bg_dest_file: bg.jpg
+  tasks:
+    - name: Create Pictures directory
+      ansible.builtin.file:
+        path: "{{ pic_dir }}"
+        state: directory
+      tags: bg
+
+    - name: Download bg image
+      ansible.builtin.get_url:
+        url: "{{ bg_url }}"
+        dest: "{{ pic_dir }}/{{ bg_dest_file }}"
+      tags: bg
+```
+
+```bash
+ansible-playbook common.yml --tags bg
+ansible ubuntu -a "ls -l Pictures"     # bg.jpg, owner ubuntu
+```
+
+</Solution>
+
+### 7.2 · `cpu.txt`
+
+<Duration min={10} />
+
+Use a template to create `/tmp/cpu.txt` with the text `CPU of machine <hostname>: <processor name>`.
+
+<p class="practises">Practises: `template`, facts, list index.</p>
+
+<Solution>
+
+```jinja title="cpu.txt.j2"
+CPU of machine {{ ansible_facts.hostname }}: {{ ansible_facts.processor[2] }}
+```
+
+```yaml
+    - name: Create cpu.txt
+      ansible.builtin.template:
+        src: cpu.txt.j2
+        dest: /tmp/cpu.txt
+      tags: template
+```
+
+Find your index with `ansible ubuntu -m setup -a "filter=ansible_processor"`. On a machine with several cores the list repeats in threes (number, vendor, model).
+
+</Solution>
+
+### 7.3 · Planets
+
+<Duration min={10} />
+
+For the planets `galaxy`, `vulcan`, and `ameros` in the `planets` variable, create files `galaxy.txt`… in `/tmp` with the text `This is file for: galaxy`. Name the loop variable `planet`.
+
+<p class="practises">Practises: `template` in a loop, `loop_control`.</p>
+
+<Solution>
+
+```jinja title="planet.txt.j2"
+This is file for: {{ planet }}
+```
+
+```yaml
+  vars:
+    planets:
+      - galaxy
+      - vulcan
+      - ameros
+  tasks:
+    - name: Create files for planets
+      ansible.builtin.template:
+        src: planet.txt.j2
+        dest: "/tmp/{{ planet }}.txt"
+      loop: "{{ planets }}"
+      loop_control:
+        loop_var: planet
+      tags: template
+```
+
+</Solution>
+
+## 8 · Ansible Vault
+
+<p class="exercise-source">From the chapter [Passwords and Ansible Vault](/devops-notes/en/ansible/vault/) · 3 exercises · about 30 min</p>
+
+### 8.1 · Sudo with a password
+
+<Duration min={10} />
+
+On Ubuntu, set a password for the `ubuntu` user and remove `NOPASSWD`. Check that `ansible-playbook common.yml --tags install` now fails and passes with `-K`.
+
+<p class="practises">Practises: `passwd`, `visudo`, `-K`.</p>
+
+<Solution>
+
+On Ubuntu:
+
+```bash
+sudo passwd ubuntu                                  # the same password twice!
+sudo visudo -f /etc/sudoers.d/90-cloud-init-users   # NOPASSWD:ALL → ALL
+sudo -k && sudo echo test                           # asks for the password
+```
+
+On Debian:
+
+```bash
+ansible-playbook common.yml --tags install          # Missing sudo password
+ansible-playbook common.yml --tags install -K       # BECOME password: …
+```
+
+`sudo -k` forgets the cached authentication, so `sudo` really asks.
+
+</Solution>
+
+### 8.2 · The password in the vault
+
+<Duration min={15} />
+
+Store the password in an encrypted `secrets.yml`, map it to `ansible_become_pass`, put the vault password in `.vault_pass` and `ansible.cfg`, and load `secrets.yml` in the playbook. The playbook must run without extra options.
+
+<p class="practises">Practises: `ansible-vault`, mapping in the inventory, `vault_password_file`, `vars_files`.</p>
+
+<Solution>
+
+```bash
+ansible-vault create secrets.yml        # vault password: test
+# ubuntu_pass: <UBUNTU_PASSWORD>
+echo test > .vault_pass && chmod 600 .vault_pass
+echo .vault_pass >> .gitignore
+```
+
+```ini title="hosts"
+ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu  ansible_become_pass="{{ ubuntu_pass }}"
+```
+
+```ini title="ansible.cfg"
+[defaults]
+inventory=hosts
+vault_password_file=.vault_pass
+```
+
+```yaml title="common.yml (start)"
+- name: Common playbook
+  hosts:
+    - ubuntu
+  vars_files:
+    - secrets.yml
+  tasks:
+    ...
+```
+
+```bash
+ansible-playbook common.yml
+ansible-vault view secrets.yml          # no prompt — the password comes from .vault_pass
+```
+
+</Solution>
+
+### 8.3 · A single encrypted value
+
+<Duration min={5} />
+
+Encrypt the string `wordpress123` as the variable `db_pass` and print it in a playbook with the `debug` module.
+
+<p class="practises">Practises: `encrypt_string`, `!vault`.</p>
+
+<Solution>
+
+```bash
+ansible-vault encrypt_string 'wordpress123' --name 'db_pass'
+```
+
+Paste the output into the play's `vars`:
+
+```yaml
+  vars:
+    db_pass: !vault |
+      $ANSIBLE_VAULT;1.1;AES256
+      ...
+  tasks:
+    - name: Show db password
+      ansible.builtin.debug:
+        msg: "{{ db_pass }}"
+```
+
+The vault password comes from `vault_password_file`. ansible-core 2.22 replaces vault values in the output with `$REDACTED$` — for the check it's enough that the task ran without a decryption error.
+
+</Solution>
+
+## 9 · Roles
+
+<p class="exercise-source">From the chapter [Roles](/devops-notes/en/ansible/roly/) · 3 exercises · about 40 min</p>
+
+### 9.1 · The common role
+
+<Duration min={20} />
+
+Move all tasks and templates from `common.yml` (chapters 5–8) into a `common` role and the variables into its `defaults`. After the change, `common.yml` should contain only `hosts`, `vars_files`, and `roles`.
+
+<p class="practises">Practises: `ansible-galaxy init`, role structure, `defaults`.</p>
+
+<Solution>
+
+```bash
+ansible-galaxy init common
+mv cpu.txt.j2 planet.txt.j2 common/templates/
+```
+
+```yaml title="common.yml"
+---
+- name: Common playbook
+  hosts:
+    - ubuntu
+  vars_files:
+    - secrets.yml
+  roles:
+    - common
+```
+
+Copy the list of tasks into `common/tasks/main.yml` (without `tasks:` and aligned to the start of the line), and the whole `vars` block into `common/defaults/main.yml`. `ansible-playbook common.yml` should run without `changed` (the machine is already set up).
+
+</Solution>
+
+### 9.2 · Administration
+
+<Duration min={15} />
+
+Create an `office` role (packages `libreoffice`, `pidgin`), an `administrative_machines` group in the inventory, and an `administrative.yml` playbook with the `common` and `office` roles and its own image saved as `administrative_bg.jpg`.
+
+<p class="practises">Practises: combining roles, overriding `defaults` from a playbook.</p>
+
+<Solution>
+
+The solution is in [Lab: common and office](/devops-notes/en/ansible/roly/#lab-common-and-office). After running it:
+
+```bash
+ansible-playbook administrative.yml
+ansible administrative_machines -a "ls Pictures"   # both bg.jpg and administrative_bg.jpg
+```
+
+You'll see both images on the one host, because we set it up with several playbooks.
+
+</Solution>
+
+### 9.3 · `defaults` vs. `vars`
+
+<Duration min={5} />
+
+Put `tempdir: /tmp` into `roles/common/vars/main.yml` and `php_version: "8.3"` into `defaults`. Print them in a role task (`debug`). In the playbook set `tempdir: /home` and `php_version: "8.5"` in `vars`. What gets printed?
+
+<p class="practises">Practises: precedence of role variables.</p>
+
+<Solution>
+
+```yaml
+- name: Show role variables
+  ansible.builtin.debug:
+    msg: "php={{ php_version }} tempdir={{ tempdir }}"
+```
+
+Output: `php=8.5 tempdir=/tmp`. The playbook overrode the role default but not the variable from the role's `vars/`. Only a stronger source could override it, e.g. `-e tempdir=/home`.
+
+</Solution>
+
+## 10 · Docker, register, when
+
+<p class="exercise-source">From the chapter [Docker via a Role — register and when](/devops-notes/en/ansible/docker/) · 3 exercises · about 35 min</p>
+
+### 10.1 · The dev role
+
+<Duration min={20} />
+
+Create the `dev` role and the `development.yml` playbook from this chapter. Run it twice and compare the status of the *Update cache when needed* task. Check `docker --version` and `groups`.
+
+<p class="practises">Practises: modules instead of shell, `register`, `when`, `deb822_repository`.</p>
+
+<Solution>
+
+```bash
+ansible-galaxy init --init-path roles dev
+# the tasks from this chapter into roles/dev/tasks/main.yml
+ansible-playbook development.yml     # Update cache when needed: changed
+ansible-playbook development.yml     # Update cache when needed: skipping
+ansible development_machines -a "docker --version"
+ansible development_machines -a "groups"     # … docker
+```
+
+The new group takes effect only on a new login (`docker ps` without `sudo` works after reconnecting).
+
+</Solution>
+
+### 10.2 · A condition on output
+
+<Duration min={10} />
+
+Add a task that prints "The Docker repo was just added" only if the repository was added in this run, and another that prints "The repo already existed" otherwise.
+
+<p class="practises">Practises: `when`, `not`, `debug msg`.</p>
+
+<Solution>
+
+```yaml
+- name: Report new repo
+  ansible.builtin.debug:
+    msg: "The Docker repo was just added"
+  when: added_docker_repo.changed
+
+- name: Report existing repo
+  ansible.builtin.debug:
+    msg: "The repo already existed"
+  when: not added_docker_repo.changed
+```
+
+One of them always runs, the other is `skipping`.
+
+</Solution>
+
+### 10.3 · Managers
+
+<Duration min={5} />
+
+Create a `managers.yml` playbook for the `managers_machines` group that runs the `common`, `dev`, and `office` roles.
+
+<p class="practises">Practises: combining roles.</p>
+
+<Solution>
+
+```ini title="hosts"
+[managers_machines]
+ubuntu
+```
+
+```yaml title="managers.yml"
+---
+- name: Managers playbook
+  hosts:
+    - managers_machines
+  vars_files:
+    - secrets.yml
+  roles:
+    - common
+    - dev
+    - office
+```
+
+</Solution>
+
+## 11 · Project Layout
+
+<p class="exercise-source">From the chapter [Project Layout and Variables](/devops-notes/en/ansible/struktura-projektu/) · 2 exercises · about 25 min</p>
+
+### 11.1 · Refactoring
+
+<Duration min={20} />
+
+Tidy up the project according to the recommended layout: roles into `roles/`, `secrets.yml` into `vars/`, inventory variables into `group_vars/all.yml` and `host_vars/*.yml`. Check that the playbooks run as before.
+
+<p class="practises">Practises: project layout, `group_vars`, `host_vars`.</p>
+
+<Solution>
+
+The procedure is in [Refactoring the course project](/devops-notes/en/ansible/struktura-projektu/#refactoring-the-course-project). Check:
+
+```bash
+ansible-inventory --graph
+ansible-inventory --host ubuntu       # variables from host_vars and group_vars
+ansible-playbook administrative.yml
+ansible-playbook development.yml
+```
+
+`ansible-inventory --host` shows whether the variables from the new files were loaded. If they're missing, check the file names and the colons.
+
+</Solution>
+
+### 11.2 · Which one wins?
+
+<Duration min={5} />
+
+Set the variable `color` to `all` in `group_vars/all.yml`, to `group` in `group_vars/development_machines.yml`, to `host` in `host_vars/ubuntu.yml`, and to `play` in the playbook's `vars`. What does `debug` print? And with `-e color=cli`?
+
+<p class="practises">Practises: variable precedence.</p>
+
+<Solution>
+
+```yaml
+- name: Show color
+  ansible.builtin.debug:
+    msg: "{{ color }}"
+```
+
+It prints `play` (play vars are above all `group_vars`/`host_vars`). With `-e color=cli` it prints `cli`. After removing it from the play: `host`, then `group`, then `all`.
+
+</Solution>
+
+## 12 · LAMP
+
+<p class="exercise-source">From the chapter [LAMP and Deployment](/devops-notes/en/ansible/lamp/) · 2 exercises · about 35 min</p>
+
+### 12.1 · The lamp role
+
+<Duration min={30} />
+
+Create a `lamp` role and a `lamp_install.yml` playbook that install LAMP on Ubuntu, deploy `index.html` and `index.php`, and start Apache and MariaDB via handlers. Check in a browser and with `php --version`.
+
+<p class="practises">Practises: role, `notify`, handlers, `service`, `copy` from `files/`, `block`.</p>
+
+<Solution>
+
+The files from [The lamp role](/devops-notes/en/ansible/lamp/#the-lamp-role), and:
+
+```bash
+ansible-playbook lamp_install.yml
+ansible ubuntu -a "php --version"         # PHP 8.5.x
+curl http://<IP_UBUNTU>/                  # <h1>Hello world!</h1>
+curl -s http://<IP_UBUNTU>/index.php | grep -o '<title>.*</title>'   # PHP … phpinfo()
+ansible-playbook lamp_install.yml          # second run: the handlers don't run
+```
+
+</Solution>
+
+### 12.2 · The service always runs
+
+<Duration min={5} />
+
+Stop Apache by hand (`ansible ubuntu -m service -a "name=apache2 state=stopped" -b`) and run the playbook. Is Apache running afterwards? Change the role so that it is.
+
+<p class="practises">Practises: handler vs. task, idempotent `state: started`.</p>
+
+<Solution>
+
+After stopping it and running the playbook, Apache is **not running** — the installation is `ok`, the handler doesn't run. The fix — a task at the end of `tasks/main.yml`:
+
+```yaml
+- name: Ensure services are running
+  become: yes
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: started
+    enabled: yes
+  loop:
+    - apache2
+    - mariadb
+  tags:
+    - lamp
+```
+
+`started` is idempotent — when the service is running, the task reports `ok`.
+
+</Solution>
+
+## 13 · Several Distributions
+
+<p class="exercise-source">From the chapter [One Role for Several Distributions](/devops-notes/en/ansible/viac-distribucii/) · 3 exercises · about 55 min</p>
+
+### 13.1 · Debian
+
+<Duration min={20} />
+
+Extend the `lamp` role to Debian: add the `debian` host with `ansible_connection: local`, the Sury repository, and conditions so the playbook passes on both Ubuntu and Debian and `php --version` shows 8.5.
+
+<p class="practises">Practises: `os_family` vs. `distribution`, `when` on a block, `apt deb`, `deb822_repository`, `register`.</p>
+
+<Solution>
+
+The solution is in [PHP 8.5 on Debian](/devops-notes/en/ansible/viac-distribucii/#php-85-on-debian--the-sury-repository) and the *Sudo block* with `when: ansible_facts.os_family == 'Debian'`. Check:
+
+```bash
+ansible-playbook lamp_install.yml --limit 'debian,ubuntu'
+ansible debian,ubuntu -a "php --version"
+curl http://<IP_DEBIAN>/index.php        # the phpinfo() table
+ansible-playbook lamp_install.yml --limit debian   # second run: Update apt cache = skipping
+```
+
+</Solution>
+
+### 13.2 · Conditions
+
+<Duration min={10} />
+
+Write `debug` tasks that print: (a) "Debian family" only on Ubuntu and Debian, (b) "only Ubuntu or RHEL", (c) "web server" only on hosts in the `webs` group, (d) "another system" on everything that's not in the Debian family.
+
+<p class="practises">Practises: `when`, `or`, `in`, `groups`, `not`.</p>
+
+<Solution>
+
+```yaml
+- ansible.builtin.debug:
+    msg: "Debian family"
+  when: ansible_facts.os_family == 'Debian'
+
+- ansible.builtin.debug:
+    msg: "only Ubuntu or RHEL"
+  when: ansible_facts.distribution in ['Ubuntu', 'RedHat']
+
+- ansible.builtin.debug:
+    msg: "web server"
+  when: inventory_hostname in groups['webs']
+
+- ansible.builtin.debug:
+    msg: "another system"
+  when: ansible_facts.os_family != 'Debian'
+```
+
+The `webs` group must exist in the inventory, otherwise `groups['webs']` fails.
+
+</Solution>
+
+### 13.3 · RHEL
+
+<Duration min={25} />
+
+Add a block for `os_family == 'RedHat'` to the role: CRB, EPEL, and Remi, installing `httpd`, PHP, and MariaDB, a `start httpd` handler. Check the `index.php` page on RHEL.
+
+<p class="practises">Practises: `dnf`, `community.general.dnf_config_manager`, `disable_gpg_check`, handlers.</p>
+
+<Solution>
+
+The solution is in [RHEL — EPEL, Remi, and dnf](/devops-notes/en/ansible/viac-distribucii/#rhel--epel-remi-and-dnf). On a control node with `ansible-core`, first:
+
+```bash
+ansible-galaxy collection install community.general
+```
+
+If PHP 8.5 doesn't get installed (`dnf` takes the version from AppStream), check `php --version` and enable the Remi stream/repository according to the current guide for your RHEL version.
+
+</Solution>
+
+## 14 · Include and Errors
+
+<p class="exercise-source">From the chapter [Splitting Tasks and Handling Errors](/devops-notes/en/ansible/include-a-chyby/) · 3 exercises · about 35 min</p>
+
+### 14.1 · Splitting the role
+
+<Duration min={15} />
+
+Split `roles/lamp/tasks/main.yml` into `debian_family.yml` and `redhat_family.yml`; keep the application deployment in `main.yml` for everyone. Check that the playbook runs on all hosts as before.
+
+<p class="practises">Practises: `include_tasks`, `when`.</p>
+
+<Solution>
+
+`main.yml` is in [Splitting a role into files](/devops-notes/en/ansible/include-a-chyby/#splitting-a-role-into-files). Move the prerequisites, the Sury block (with `when: ansible_facts.distribution == 'Debian'`), and the `apt` LAMP install into `debian_family.yml`, and the `dnf` block into `redhat_family.yml`. No `os_family` conditions there — those are in `main.yml`.
+
+```bash
+ansible-playbook lamp_install.yml
+```
+
+The output shows `included: …/debian_family.yml for ubuntu, debian` and `included: …/redhat_family.yml for redhat`.
+
+</Solution>
+
+### 14.2 · One variable for the service
+
+<Duration min={10} />
+
+Replace the `start apache2` and `start httpd` handlers with one that uses `http_service_name` from `vars/Debian-vars.yml` and `vars/RedHat-vars.yml`.
+
+<p class="practises">Practises: `include_vars`, a variable in a handler.</p>
+
+<Solution>
+
+```yaml title="roles/lamp/vars/Debian-vars.yml"
+http_service_name: apache2
+```
+
+```yaml title="roles/lamp/vars/RedHat-vars.yml"
+http_service_name: httpd
+```
+
+```yaml title="roles/lamp/tasks/main.yml (first task)"
+- name: Load OS specific variables
+  ansible.builtin.include_vars: "{{ ansible_facts.os_family }}-vars.yml"
+```
+
+```yaml title="roles/lamp/handlers/main.yml"
+- name: start web server
+  become: yes
+  ansible.builtin.service:
+    name: "{{ http_service_name }}"
+    state: started
+```
+
+Then use `start web server` in the `notify` of both families.
+
+</Solution>
+
+### 14.3 · Rescue
+
+<Duration min={10} />
+
+Write a block that tries to run `systemctl is-active apache2`. If it fails (the service isn't running), `rescue` starts the service. `always` prints "check finished".
+
+<p class="practises">Practises: `block`, `rescue`, `always`, `changed_when`.</p>
+
+<Solution>
+
+```yaml
+- name: Make sure apache runs
+  become: yes
+  block:
+    - name: Check apache
+      ansible.builtin.command: systemctl is-active apache2
+      changed_when: false
+  rescue:
+    - name: Start apache
+      ansible.builtin.service:
+        name: apache2
+        state: started
+  always:
+    - name: Report
+      ansible.builtin.debug:
+        msg: "check finished"
+```
+
+In practice a `service` task with `state: started` would be enough (it's idempotent). The exercise shows how an error is caught and handled.
+
+</Solution>
+
+## 15 · MariaDB
+
+<p class="exercise-source">From the chapter [Configuring MariaDB](/devops-notes/en/ansible/mariadb/) · 2 exercises · about 55 min</p>
+
+### 15.1 · The mariadb_conf role
+
+<Duration min={45} />
+
+Create the `mariadb_conf` role as assigned: phpMyAdmin + `lineinfile`, PyMySQL, the password, `.my.cnf`, `mysql_user` for four hosts, anonymous users, the `test` database, all only once. Run it twice and check logging in with `sudo mysql` and `http://<IP>/phpmyadmin`.
+
+<p class="practises">Practises: `lineinfile`, collections, `set_fact` + lookup, `template`, `mysql_user` with `loop`, `stat`, a block with `when`.</p>
+
+<Solution>
+
+The tasks are in this chapter (the sections *phpMyAdmin and lineinfile* and *Only once — stat and a block*). The playbook:
+
+```yaml title="lamp_install.yml"
+- name: Install LAMP
+  hosts:
+    - ubuntu
+  vars_files:
+    - vars/secrets.yml
+  roles:
+    - lamp
+    - mariadb_conf
+```
+
+```bash
+ansible-galaxy collection install community.mysql
+ansible-playbook lamp_install.yml          # Print new root password: …
+ansible-playbook lamp_install.yml          # Print info to user: No change to root password
+ansible ubuntu -b -a "mysql -e 'SELECT user, host FROM mysql.user'"   # root via /root/.my.cnf
+```
+
+Installing `phpmyadmin` takes longer. The `apt` module runs it non-interactively (`DEBIAN_FRONTEND=noninteractive`), so the installer's questions get default answers.
+
+</Solution>
+
+### 15.2 · The openssl password with `creates`
+
+<Duration min={10} />
+
+Rewrite the password generation as `openssl rand -base64 12` with `register` that doesn't run if `/root/.my.cnf` exists.
+
+<p class="practises">Practises: `command` with `creates`, `args`, `register.stdout`.</p>
+
+<Solution>
+
+```yaml
+- name: Generate new root password
+  become: yes
+  ansible.builtin.command:
+    cmd: openssl rand -base64 12
+    creates: /root/.my.cnf
+  register: root_pass_out
+
+- name: Use it
+  ansible.builtin.set_fact:
+    root_pass: "{{ root_pass_out.stdout }}"
+  when: root_pass_out is changed
+```
+
+When the file exists, `command` is skipped (`ok`, no `rc`). Hence the `is changed` condition on the next task.
+
+</Solution>
+
+## 16 · Windows and AWX
+
+<p class="exercise-source">From the chapter [Windows, Galaxy, and AWX](/devops-notes/en/ansible/awx/) · 2 exercises · about 1 h 5 min</p>
+
+### 16.1 · A project in AWX
+
+<Duration min={45} />
+
+Prepare a copy of the project for AWX (without `ansible.cfg`, `hosts`, `.vault_pass`, with `collections/requirements.yml`), push it to your GitLab/GitHub repository, and in AWX create an inventory with Ubuntu, a project, credentials (machine + vault), and a job template for `lamp_install.yml`. Run it by hand.
+
+<p class="practises">Practises: inventory, project, credentials, job template.</p>
+
+<Solution>
+
+```bash
+cp -r 007-mariadb 008-awx && cd 008-awx
+rm ansible.cfg hosts .vault_pass
+mkdir -p collections && printf 'collections:\n  - name: community.general\n  - name: community.mysql\n' > collections/requirements.yml
+git add . && git commit -m "awx version" && git push
+```
+
+In AWX:
+
+1. Inventory `XY hosts` → host `ubuntu` with the variables `ansible_host: <IP_UBUNTU>`.
+2. Project `XY project` → the repository's Git URL, branch `main`, *Update revision on launch*.
+3. Credentials `XY ubuntu` (Machine: `ubuntu`, private key, become `sudo`/`ubuntu`/password) and `XY vault` (Vault: `test`).
+4. Template `XY lamp` → inventory, project, playbook `008-awx/lamp_install.yml`, credentials of both types → Launch.
+
+Check the output in *Jobs* and expand individual tasks.
+
+</Solution>
+
+### 16.2 · Webhook and workflow
+
+<Duration min={20} />
+
+Enable a GitLab webhook on the template and test it with a push. Then create a workflow: the template with the LAMP role and, on its success, the template with the `mariadb_conf` role.
+
+<p class="practises">Practises: webhook, workflow template.</p>
+
+<Solution>
+
+The webhook as in [A webhook from GitLab](/devops-notes/en/ansible/awx/#a-webhook-from-gitlab). A push (e.g. a change to `index.html`) → a new run in *Jobs*.
+
+Workflow: *Templates → Add workflow template* → save → in the editor *Start* → add a node with the LAMP template → *+* on it → *On success* → a node with the MariaDB template → Save → Launch.
+
+</Solution>

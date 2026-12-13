@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Windows: [gitforwindows.org](https://gitforwindows.org/) → pracuješ v **Git Bash**. Linux: `sudo apt-get install git`. Overenie: `git --version`.
@@ -144,39 +143,4 @@ Nie. Git ho iba zapíše do commitu. Preto si tam môžeš dať čokoľvek — a
 
 ## Cvičenia
 
-### 2.1 · Overenie a konfigurácia
-
-Over, že máš Git nainštalovaný, nastav meno a e-mail a skontroluj, že sa uložili.
-
-<p class="practises">Precvičíš: `git --version`, `git config`.</p>
-
-<Solution>
-```bash
-git --version
-git config --global user.name "Meno Priezvisko"
-git config --global user.email "meno@example.com"
-git config --global --list
-```
-
-Vo výstupe má byť `user.name=…` a `user.email=…`. Tie isté riadky nájdeš v súbore `~/.gitconfig` (`cat ~/.gitconfig`).
-</Solution>
-
-### 2.2 · Prechádzka terminálom
-
-Zisti, kde sa nachádzaš, vytvor priečinok `git-kurz`, vojdi doň, vytvor v ňom súbor `poznamky.txt` s dvoma riadkami a vypíš ho. Potom sa vráť o úroveň vyššie.
-
-<p class="practises">Precvičíš: `pwd`, `mkdir`, `cd`, `echo >`, `echo >>`, `cat`.</p>
-
-<Solution>
-```bash
-pwd
-mkdir git-kurz
-cd git-kurz
-echo "prvý riadok" > poznamky.txt
-echo "druhý riadok" >> poznamky.txt
-cat poznamky.txt
-cd ..
-```
-
-Pozor na rozdiel: `>` súbor prepíše, `>>` pridá na koniec.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Git](/devops-notes/cvicenia/git/#2--inštalácia-a-nastavenie): 2 cvičenia, spolu ~5 min.

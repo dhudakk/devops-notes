@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Every new working directory needs **its own `provider.tf` and `terraform init`** — it knows nothing about `00-tenant-base`.
@@ -322,92 +321,4 @@ Only the resources in this directory's state — the VM and the port. It deletes
 
 ## Exercises
 
-### 4.1 · A data source, locally
-
-Without a cloud: in a new directory (provider `hashicorp/local`) create a file `kluc.pub` by hand. Read it with a `local_file` data source and use a `local_file` resource to make a copy `authorized_keys`. Then delete `kluc.pub` and run `plan`.
-
-<p class="practises">Practises: the `data` block, the reference `data.TYPE.NAME.attribute`, data source vs. resource.</p>
-
-<Solution>
-
-```hcl title="main.tf"
-data "local_file" "kluc" {
-  filename = "${path.module}/kluc.pub"
-}
-
-resource "local_file" "kopia" {
-  filename = "${path.module}/authorized_keys"
-  content  = data.local_file.kluc.content
-}
-```
-
-```bash
-echo "ssh-ed25519 AAAATEST jano@notebook" > kluc.pub
-terraform init && terraform apply
-terraform state list
-# data.local_file.kluc
-# local_file.kopia
-rm kluc.pub && terraform plan
-# Error: Read local file data source error
-```
-
-Someone else (you, by hand) created `kluc.pub` — Terraform only reads it and won't delete it on `destroy`. When the source is missing, the plan fails, just like with a typo in a security group name.
-
-</Solution>
-
-### 4.2 · A second VM
-
-Write `instance.tf` for a VM `student-vm02` with the Ubuntu 22.04 image, a flavor with 1 vCPU and 8 GB RAM (`s3.medium.8`), in zone `eu-de-01`, with IP `<IP_VM2>`. Use the same data sources as in the chapter.
-
-<p class="practises">Practises: port, compute instance, data sources, locals.</p>
-
-<Solution>
-
-```hcl title="locals.tf"
-locals {
-  ip_address = "<IP_VM2>"
-  subnet_id  = "<SUBNET_ID>"
-  network_id = "<NETWORK_ID>"
-}
-```
-
-In the chapter's `instance.tf` change the instance:
-
-```hcl
-resource "openstack_compute_instance_v2" "student-vm02" {
-  name              = "student-vm02"
-  image_name        = "Standard_Ubuntu_22.04_latest"
-  flavor_name       = "s3.medium.8"
-  availability_zone = "eu-de-01"
-  key_pair          = data.openstack_compute_keypair_v2.student-keypair.name
-
-  network {
-    port = openstack_networking_port_v2.primary_port.id
-  }
-}
-```
-
-If it's a new directory, don't forget `cp ../00-tenant-base/provider.tf .` and `terraform init`.
-
-</Solution>
-
-### 4.3 · Delete, but not everything
-
-The directory has a VM, a port, and a data disk. You want to delete only the VM. How, without `terraform destroy`, and what does the plan show?
-
-<p class="practises">Practises: declarative destroy, reading a plan.</p>
-
-<Solution>
-
-Comment out (or delete) the `openstack_compute_instance_v2` block — and everything that refers to it (e.g. the disk attachment). Then:
-
-```bash
-terraform plan -out=tfplan
-# - destroy
-# Plan: 0 to add, 0 to change, 1 to destroy.
-terraform apply tfplan
-```
-
-Terraform compares the state with the configuration: the resource is in the state but not in the code → it deletes it. That's what the lecturer's team does instead of `terraform destroy`. A one-off `terraform destroy -target=openstack_compute_instance_v2.student-vm` works too, but then the code wouldn't match reality — the next `apply` would create the VM again.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Terraform](/devops-notes/en/cvicenia/terraform/#4--first-vm) page with the rest of the course: 3 exercises, about 30 min in total.

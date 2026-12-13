@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Split a role's tasks into files per OS family and load them in `main.yml`: **`include_tasks: debian_family.yml`** with `when`, or directly `include_tasks: "{{ ansible_facts.os_family }}-family.yml"`.
@@ -274,83 +273,4 @@ At the task (or play) level, next to `name`, not among the module parameters.
 
 ## Exercises
 
-### 14.1 · Splitting the role
-
-Split `roles/lamp/tasks/main.yml` into `debian_family.yml` and `redhat_family.yml`; keep the application deployment in `main.yml` for everyone. Check that the playbook runs on all hosts as before.
-
-<p class="practises">Practises: `include_tasks`, `when`.</p>
-
-<Solution>
-
-`main.yml` is in [Splitting a role into files](#splitting-a-role-into-files). Move the prerequisites, the Sury block (with `when: ansible_facts.distribution == 'Debian'`), and the `apt` LAMP install into `debian_family.yml`, and the `dnf` block into `redhat_family.yml`. No `os_family` conditions there — those are in `main.yml`.
-
-```bash
-ansible-playbook lamp_install.yml
-```
-
-The output shows `included: …/debian_family.yml for ubuntu, debian` and `included: …/redhat_family.yml for redhat`.
-
-</Solution>
-
-### 14.2 · One variable for the service
-
-Replace the `start apache2` and `start httpd` handlers with one that uses `http_service_name` from `vars/Debian-vars.yml` and `vars/RedHat-vars.yml`.
-
-<p class="practises">Practises: `include_vars`, a variable in a handler.</p>
-
-<Solution>
-
-```yaml title="roles/lamp/vars/Debian-vars.yml"
-http_service_name: apache2
-```
-
-```yaml title="roles/lamp/vars/RedHat-vars.yml"
-http_service_name: httpd
-```
-
-```yaml title="roles/lamp/tasks/main.yml (first task)"
-- name: Load OS specific variables
-  ansible.builtin.include_vars: "{{ ansible_facts.os_family }}-vars.yml"
-```
-
-```yaml title="roles/lamp/handlers/main.yml"
-- name: start web server
-  become: yes
-  ansible.builtin.service:
-    name: "{{ http_service_name }}"
-    state: started
-```
-
-Then use `start web server` in the `notify` of both families.
-
-</Solution>
-
-### 14.3 · Rescue
-
-Write a block that tries to run `systemctl is-active apache2`. If it fails (the service isn't running), `rescue` starts the service. `always` prints "check finished".
-
-<p class="practises">Practises: `block`, `rescue`, `always`, `changed_when`.</p>
-
-<Solution>
-
-```yaml
-- name: Make sure apache runs
-  become: yes
-  block:
-    - name: Check apache
-      ansible.builtin.command: systemctl is-active apache2
-      changed_when: false
-  rescue:
-    - name: Start apache
-      ansible.builtin.service:
-        name: apache2
-        state: started
-  always:
-    - name: Report
-      ansible.builtin.debug:
-        msg: "check finished"
-```
-
-In practice a `service` task with `state: started` would be enough (it's idempotent). The exercise shows how an error is caught and handled.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Ansible](/devops-notes/en/cvicenia/ansible/#14--include-and-errors) page with the rest of the course: 3 exercises, about 35 min in total.

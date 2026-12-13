@@ -1,6 +1,6 @@
 ---
 import { courses } from '../courses';
-import { chapterCount, getChapters, getCoursePage, hrefOf, t, toLang } from '../lib/notes';
+import { chapterCount, getChapters, getCoursePage, getExercisesPage, hrefOf, t, toLang } from '../lib/notes';
 
 const lang = toLang(Astro.locals.starlightRoute.lang);
 const text = t(lang);
@@ -10,14 +10,15 @@ const cards = await Promise.all(
     if (course.status !== 'active') return { course, chapters: [] };
     const chapters = await getChapters(course.id, lang);
     const cheatsheet = await getCoursePage(course.id, 'cheatsheet', lang);
-    return { course, chapters, cheatsheet };
+    const exercises = await getExercisesPage(course.id, lang);
+    return { course, chapters, cheatsheet, exercises };
   }),
 );
 ---
 
 <div class="course-grid not-content">
   {
-    cards.map(({ course, chapters, cheatsheet }) =>
+    cards.map(({ course, chapters, cheatsheet, exercises }) =>
       course.status === 'active' ? (
         <article class="course">
           <header class="course__head">
@@ -37,6 +38,11 @@ const cards = await Promise.all(
             {cheatsheet && (
               <a class="course__link" href={cheatsheet.href}>
                 {text.cheatsheet}
+              </a>
+            )}
+            {exercises && (
+              <a class="course__link" href={exercises.href}>
+                {text.exercises}
               </a>
             )}
           </div>

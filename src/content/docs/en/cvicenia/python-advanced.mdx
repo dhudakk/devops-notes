@@ -1,0 +1,626 @@
+---
+title: "Python Advanced"
+description: "24 exercises from the Python Advanced course, about 3 h 50 min in total."
+kind: exercises
+sidebar:
+  order: 10
+  label: "Python Advanced"
+---
+
+import Solution from '../../../../components/Solution.astro';
+import Duration from '../../../../components/Duration.astro';
+
+All exercises from the chapters of the [Python Advanced](/devops-notes/en/python-advanced/) course in one place. Each has an estimate of how long it should take when you do it yourself and already know the material.
+
+| Chapter | Exercises | Time |
+| --- | --- | --- |
+| [1 · Workflows and ETL](#1--workflows-and-etl) | 1 | ~10 min |
+| [2 · Environment setup](#2--environment-setup) | 1 | ~5 min |
+| [3 · Workflow in Python](#3--workflow-in-python) | 1 | ~10 min |
+| [4 · HTTP, JSON, and dicts](#4--http-json-and-dicts) | 1 | ~10 min |
+| [5 · Processing and CSV](#5--processing-and-csv) | 1 | ~20 min |
+| [6 · CLI and exceptions](#6--cli-and-exceptions) | 2 | ~20 min |
+| [9 · First DAG](#9--first-dag) | 1 | ~5 min |
+| [10 · Tasks and XCom](#10--tasks-and-xcom) | 1 | ~10 min |
+| [11 · Connections and Variables](#11--connections-and-variables) | 1 | ~5 min |
+| [12 · Data validation](#12--data-validation) | 1 | ~10 min |
+| [13 · Project structure](#13--project-structure) | 2 | ~10 min |
+| [14 · Logging and errors](#14--logging-and-errors) | 1 | ~15 min |
+| [15 · Healthcheck and retries](#15--healthcheck-and-retries) | 2 | ~25 min |
+| [16 · Task groups](#16--task-groups) | 1 | ~5 min |
+| [17 · S3 and boto3](#17--s3-and-boto3) | 1 | ~5 min |
+| [18 · Assets](#18--assets) | 1 | ~15 min |
+| [19 · Dynamic mapping](#19--dynamic-mapping) | 2 | ~20 min |
+| [20 · Notifications](#20--notifications) | 1 | ~15 min |
+| [21 · Midnight report](#21--midnight-report) | 2 | ~15 min |
+
+## 1 · Workflows and ETL
+
+<p class="exercise-source">From the chapter [Workflows and ETL](/devops-notes/en/python-advanced/workflow-a-etl/) · 1 exercise · about 10 min</p>
+
+### 1.1 · A richer CSV line
+
+<Duration min={10} />
+
+Change the Bash workflow so that `dataset.csv` also stores humidity (`main.humidity`) and the country (`sys.country`). Store the measurement time in a readable form instead of a Unix timestamp.
+
+<p class="practises">You practise: jq paths, `@csv`, pipes, `tee -a`.</p>
+
+<Solution variant="hint">
+jq has a built-in `todate` filter that turns a Unix timestamp into an ISO 8601 date: `.dt | todate`. Wrap it in parentheses inside the array.
+</Solution>
+
+<Solution>
+```bash
+http https://api.openweathermap.org/data/2.5/weather \
+    q==kosice,sk appid==$APPID units==metric \
+  | jq -r '[(.dt | todate), .name, .sys.country, .main.temp, .main.humidity] | @csv' \
+  | tee -a dataset.csv
+```
+
+Result: `"2026-05-19T13:07:18Z","Košice","SK",15.8,67`.
+</Solution>
+
+## 2 · Environment setup
+
+<p class="exercise-source">From the chapter [Setting Up the Environment](/devops-notes/en/python-advanced/prostredie/) · 1 exercise · about 5 min</p>
+
+### 2.1 · A project with its own environment
+
+<Duration min={5} />
+
+On the server, create a `weather/` folder with a virtual environment and install `httpx`, `ipython`, and `ruff`. Record the dependencies in `requirements.txt` and check that `ipython` runs from the environment.
+
+<Solution>
+```bash
+mkdir weather && cd weather
+python3 -m venv venv
+source venv/bin/activate
+pip install httpx ipython ruff
+pip freeze > requirements.txt
+which ipython        # /home/ubuntu/weather/venv/bin/ipython
+```
+</Solution>
+
+## 3 · Workflow in Python
+
+<p class="exercise-source">From the chapter [First Workflow in Python](/devops-notes/en/python-advanced/workflow-v-pythone/) · 1 exercise · about 10 min</p>
+
+### 3.1 · A fourth task
+
+<Duration min={10} />
+
+Add a task `report_data(entry: str) -> None` that prints `>> Reporting Data` and the length of the CSV line. Run it after `publish_data` and check that importing the module (`python3 -c "import workflow"`) runs nothing.
+
+<Solution>
+```python
+def report_data(entry: str) -> None:
+    """Prints a short report about the stored entry."""
+    print(">> Reporting Data")
+    print(f"Stored {len(entry)} characters")
+
+def main() -> None:
+    measurement = scrape_data()
+    csv_entry = process_data(measurement)
+    publish_data(csv_entry)
+    report_data(csv_entry)
+```
+
+`python3 -c "import workflow"` prints nothing, because on import `__name__` is not `"__main__"`.
+</Solution>
+
+## 4 · HTTP, JSON, and dicts
+
+<p class="exercise-source">From the chapter [HTTP, JSON, and Dictionaries](/devops-notes/en/python-advanced/http-a-json/) · 1 exercise · about 10 min</p>
+
+### 4.1 · Weather for several cities
+
+<Duration min={10} />
+
+Write a function `current_temp(city: str, appid: str) -> float` that returns the current temperature in °C. Call it in a loop for Košice, Bratislava, and Prague and print `City: temperature °C`.
+
+<Solution>
+```python
+import os
+
+import httpx
+
+URL = "https://api.openweathermap.org/data/2.5/weather"
+
+def current_temp(city: str, appid: str) -> float:
+    response = httpx.get(URL, params={"q": city, "appid": appid, "units": "metric"})
+    return response.json()["main"]["temp"]
+
+appid = os.environ["APPID"]
+for city in ["Kosice,sk", "Bratislava,sk", "Praha,cz"]:
+    print(f"{city}: {current_temp(city, appid)} °C")
+```
+</Solution>
+
+## 5 · Processing and CSV
+
+<p class="exercise-source">From the chapter [Processing Data and Writing CSV](/devops-notes/en/python-advanced/spracovanie-a-csv/) · 1 exercise · about 20 min</p>
+
+### 5.1 · CSV with a header and sun times
+
+<Duration min={20} />
+
+Change `process_data()` to return the measurement time, sunrise, and sunset in ISO 8601, plus the city and temperature. On the first write (when the file does not exist yet), `publish_data()` should add the header `time;sunrise;sunset;city;temp`.
+
+<Solution variant="hint">
+Write a small helper for the conversion (DRY). Check whether the file exists with `os.path.exists("dataset.csv")` or `pathlib.Path("dataset.csv").exists()`.
+</Solution>
+
+<Solution>
+```python
+from pathlib import Path
+
+import pendulum
+
+DATASET = Path("dataset.csv")
+HEADER = "time;sunrise;sunset;city;temp"
+
+def iso(timestamp: int) -> str:
+    return pendulum.from_timestamp(timestamp).to_iso8601_string()
+
+def process_data(data: dict) -> str:
+    print(">> Processing Data")
+    values = [
+        iso(data["dt"]),
+        iso(data["sys"]["sunrise"]),
+        iso(data["sys"]["sunset"]),
+        data["name"],
+        data["main"]["temp"],
+    ]
+    return ";".join(str(value) for value in values)
+
+def publish_data(entry: str) -> None:
+    print(">> Publishing Data")
+    is_new = not DATASET.exists()
+    with DATASET.open(mode="a", encoding="utf-8") as dataset:
+        if is_new:
+            print(HEADER, file=dataset)
+        print(entry, file=dataset)
+```
+</Solution>
+
+## 6 · CLI and exceptions
+
+<p class="exercise-source">From the chapter [CLI Options and Exceptions](/devops-notes/en/python-advanced/cli-a-vynimky/) · 2 exercises · about 20 min</p>
+
+### 6.1 · Network outage
+
+<Duration min={10} />
+
+When the server is unreachable, `httpx.get()` raises `httpx.ConnectError` (a subclass of `httpx.RequestError`) and the workflow ends with a long stack trace. Handle it in `scrape_data()` so that the program prints a clear message and exits with code 1.
+
+<Solution>
+```python
+def scrape_data(query: str, appid: str, units: str) -> dict:
+    print(">> Scraping Data")
+    params = {"q": query, "appid": appid, "units": units}
+    try:
+        response = httpx.get(URL, params=params, timeout=10)
+    except httpx.RequestError as error:
+        sys.exit(f"Error: Cannot reach openweathermap.org ({error}).")
+    ...
+```
+
+`httpx.RequestError` catches both connection failures and timeouts. Include the exception text in the message so you know what happened.
+</Solution>
+
+### 6.2 · Optional output file
+
+<Duration min={10} />
+
+Add an `--output` option defaulting to `dataset.csv` and pass it to `publish_data()`.
+
+<Solution>
+```python
+@click.option("--output", default="dataset.csv", show_default=True, help="CSV file to append to.")
+def main(query: str, appid: str, units: str, output: str) -> None:
+    data = scrape_data(query, appid, units)
+    entry = process_data(data)
+    publish_data(entry, output)
+
+def publish_data(entry: str, path: str) -> None:
+    print(">> Publishing Data")
+    with open(path, mode="a", encoding="utf-8") as dataset:
+        print(entry, file=dataset)
+```
+</Solution>
+
+## 9 · First DAG
+
+<p class="exercise-source">From the chapter [Your First DAG](/devops-notes/en/python-advanced/prvy-dag/) · 1 exercise · about 5 min</p>
+
+### 9.1 · Cron expressions
+
+<Duration min={5} />
+
+Write a `schedule` for: (a) every hour at minute 15, (b) weekdays at 7:30, (c) every 10 minutes, (d) the first of the month at 6:00.
+
+<Solution>
+(a) `15 * * * *`, (b) `30 7 * * 1-5`, (c) `*/10 * * * *`, (d) `0 6 1 * *`. Careful — Airflow evaluates them in UTC.
+</Solution>
+
+## 10 · Tasks and XCom
+
+<p class="exercise-source">From the chapter [Tasks, XCom, and Testing](/devops-notes/en/python-advanced/tasky-a-xcom/) · 1 exercise · about 10 min</p>
+
+### 10.1 · A fourth task
+
+<Duration min={10} />
+
+Add a task `report_data(entry: str) -> int` that prints the length of the CSV line and returns it. Run it after `publish_data` so that it receives the same `entry`. What will the graph look like?
+
+<Solution>
+```python
+@task
+def report_data(entry: str) -> int:
+    print(f"Stored {len(entry)} characters")
+    return len(entry)
+
+def main():
+    data = scrape_data("kosice,sk", "metric", "<API_KEY>")
+    entry = process_data(data)
+    publish_data(entry)
+    report_data(entry)
+```
+
+`publish_data` and `report_data` both depend only on `process_data`, so in the graph they sit **side by side** (in parallel), not one after the other. If `report_data` must run only after the write, add the dependency `publish_data(entry) >> report_data(entry)`.
+</Solution>
+
+## 11 · Connections and Variables
+
+<p class="exercise-source">From the chapter [Connections, Hooks, and Variables](/devops-notes/en/python-advanced/connections-a-variables/) · 1 exercise · about 5 min</p>
+
+### 11.1 · A different city without touching the code
+
+<Duration min={5} />
+
+The DAG runs with the city from the `weather_city` Variable. Change the city to Poprad so it applies to scheduled runs too — in two ways: through the UI and through the CLI.
+
+<Solution>
+- **UI:** Admin → Variables → `weather_city` → edit to `poprad,sk`.
+- **CLI:** `airflow variables set weather_city poprad,sk`.
+
+The `AIRFLOW_VAR_WEATHER_CITY` environment variable would also work, but only for processes that see it, and it would store nothing.
+</Solution>
+
+## 12 · Data validation
+
+<p class="exercise-source">From the chapter [Validating Data with JSON Schema](/devops-notes/en/python-advanced/validacia-dat/) · 1 exercise · about 10 min</p>
+
+### 12.1 · Ranges for wind and time
+
+<Duration min={10} />
+
+Add to the schema that `wind.deg` is in the range 0–360, `wind.speed` cannot be negative, and `dt` is a positive integer. Check that a document with `"deg": 400` fails validation.
+
+<Solution>
+```json
+"dt": { "type": "integer", "exclusiveMinimum": 0 },
+"wind": {
+  "type": "object",
+  "required": ["speed", "deg"],
+  "properties": {
+    "speed": { "type": "number", "minimum": 0 },
+    "deg": { "type": "number", "minimum": 0, "maximum": 360 }
+  }
+}
+```
+
+For `"deg": 400`, `jsonschema -i weather.json openweathermap.schema.json` prints `400 is greater than the maximum of 360`, and `echo $?` returns `1`.
+</Solution>
+
+## 13 · Project structure
+
+<p class="exercise-source">From the chapter [Project Structure — Paths, Constants, and Modules](/devops-notes/en/python-advanced/struktura-projektu/) · 2 exercises · about 10 min</p>
+
+### 13.1 · The data folder creates itself
+
+<Duration min={5} />
+
+Change `constants.py` so that on import it creates the `data/` folder if it does not exist yet (and does not fail if it does).
+
+<Solution>
+```python
+DATA_PATH = Path(__file__).parent.parent / "data"
+DATA_PATH.mkdir(parents=True, exist_ok=True)
+```
+
+`exist_ok=True` ensures that loading the module repeatedly (Airflow parses DAGs over and over) does not end with `FileExistsError`.
+</Solution>
+
+### 13.2 · List of datasets
+
+<Duration min={5} />
+
+Write a function `list_datasets() -> list[str]` that returns the sorted names of all `.csv` files in `DATA_PATH` without the suffix (e.g. `["dataset", "kosice-sk"]`).
+
+<Solution>
+```python
+from constants import DATA_PATH
+
+def list_datasets() -> list[str]:
+    return sorted(path.stem for path in DATA_PATH.glob("*.csv"))
+```
+</Solution>
+
+## 14 · Logging and errors
+
+<p class="exercise-source">From the chapter [Logging and Errors in Tasks](/devops-notes/en/python-advanced/logovanie-a-chyby/) · 1 exercise · about 15 min</p>
+
+### 14.1 · Tell errors apart by code
+
+<Duration min={15} />
+
+Change `scrape_data` so that on `401` it logs a WARNING *“check the API key”*, on `404` a WARNING *“unknown city”*, and in both cases fails without retrying. For other errors it should fail **with retries allowed**.
+
+<Solution variant="hint">
+`HTTPStatus.UNAUTHORIZED`, `HTTPStatus.NOT_FOUND`; for other errors `response.raise_for_status()` is enough — it raises `httpx.HTTPStatusError`, an ordinary exception.
+</Solution>
+
+<Solution>
+```python
+if response.status_code == HTTPStatus.UNAUTHORIZED:
+    logger.warning("401: check the API key in the connection")
+    raise AirflowFailException("Invalid API key.")
+if response.status_code == HTTPStatus.NOT_FOUND:
+    logger.warning("404: unknown city %s", query)
+    raise AirflowFailException(f"City {query} does not exist.")
+response.raise_for_status()   # other 4xx/5xx → ordinary exception → retries apply
+```
+</Solution>
+
+## 15 · Healthcheck and retries
+
+<p class="exercise-source">From the chapter [Healthchecks, Parallel Tasks, and Retries](/devops-notes/en/python-advanced/healthcheck/) · 2 exercises · about 25 min</p>
+
+### 15.1 · A healthcheck through an open port
+
+<Duration min={10} />
+
+Write a healthcheck variant that only tries to connect to `conn.host` and `conn.port` (TCP) with a 3-second timeout. On failure it raises an exception so that the task is retried.
+
+<Solution variant="hint">
+The standard library's `socket` module has `socket.create_connection((host, port), timeout=3)`. Open the connection with `with` so it closes right away.
+</Solution>
+
+<Solution>
+```python
+import socket
+
+@task(task_display_name="Port Healthcheck", retries=3, retry_delay=timedelta(seconds=30))
+def is_service_alive() -> None:
+    conn = BaseHook.get_connection("openweathermap")
+    try:
+        with socket.create_connection((conn.host, conn.port), timeout=3):
+            pass
+    except OSError as error:
+        raise AirflowException(f"Cannot connect to {conn.host}:{conn.port}: {error}") from error
+```
+
+`OSError` covers a refused connection, a timeout, and an unknown host. An ordinary `AirflowException` is raised, so `retries` apply.
+</Solution>
+
+### 15.2 · An HTTP HEAD healthcheck with retries
+
+<Duration min={15} />
+
+Write `is_service_alive()` for OpenWeatherMap using `httpx.head` on the service root. On a connection error or a code other than 200, the task should fail **and be retried** 3 times with a 30 s pause.
+
+<Solution>
+```python
+@task(
+    task_display_name="OpenWeatherMap Healthcheck",
+    retries=3,
+    retry_delay=timedelta(seconds=30),
+)
+def is_service_alive() -> None:
+    conn = BaseHook.get_connection("openweathermap")
+    url = f"{conn.schema}://{conn.host}:{conn.port}"
+    try:
+        response = httpx.head(url, follow_redirects=True, timeout=10)
+    except httpx.RequestError as error:
+        raise AirflowException(f"Service unavailable: {error}") from error
+    if response.status_code != HTTPStatus.OK:
+        raise AirflowException(f"Service unavailable. HTTP status: {response.status_code}")
+```
+
+`httpx.RequestError` catches an unreachable server as well as a timeout; `follow_redirects=True` is needed because the service root redirects.
+</Solution>
+
+## 16 · Task groups
+
+<p class="exercise-source">From the chapter [Task Groups and Finding Errors in a DAG](/devops-notes/en/python-advanced/skupiny-taskov/) · 1 exercise · about 5 min</p>
+
+### 16.1 · What if a group returns a value?
+
+<Duration min={5} />
+
+Someone adds `return data` (the result of `scrape_data`) at the end of `tg_weather_ingestion`. `main()` stays `tg_healthcheck() >> tg_weather_ingestion(query)`. What changes in the graph? And what if it returned the result of `validate_data`?
+
+<Solution>
+With `return data`, `>>` attaches to the `scrape_data` task — it is the first one in the group, so in practice nothing changes: `scrape_data` still waits for the healthchecks, and the other tasks follow it.
+
+With `return valid_data` (the result of `validate_data`), `>>` attaches to `validate_data`. `scrape_data` no longer has any predecessor and **starts right away**, in parallel with the healthchecks — exactly what the healthchecks were supposed to prevent. Hence: a group you chain with `>>` should return nothing.
+</Solution>
+
+## 17 · S3 and boto3
+
+<p class="exercise-source">From the chapter [S3 Object Storage and boto3](/devops-notes/en/python-advanced/s3-a-boto3/) · 1 exercise · about 5 min</p>
+
+### 17.1 · Listing datasets in a bucket
+
+<Duration min={5} />
+
+Write a function `list_datasets(bucket) -> list[str]` that returns the sorted keys of all `.csv` objects in the bucket.
+
+<Solution>
+```python
+def list_datasets(bucket) -> list[str]:
+    return sorted(obj.key for obj in bucket.objects.all() if obj.key.endswith(".csv"))
+```
+
+If there may be many objects, filter on the server by prefix instead: `bucket.objects.filter(Prefix="kosice")`.
+</Solution>
+
+## 18 · Assets
+
+<p class="exercise-source">From the chapter [Assets — a DAG Triggered by Data](/devops-notes/en/python-advanced/assety/) · 1 exercise · about 15 min</p>
+
+### 18.1 · The midnight report
+
+<Duration min={15} />
+
+Add a `daily_report` DAG that runs every day 5 minutes after midnight (UTC), without catchup, made of the tasks `is_rustfs_alive` → `extract_yesterday_data` → `create_report` (empty for now). Why does cron make sense here and an asset does not?
+
+<Solution>
+```python
+from airflow.sdk import dag, task
+from pendulum import datetime
+
+from tasks import is_rustfs_alive
+
+@task(task_display_name="Extract data from yesterday")
+def extract_yesterday_data() -> None:
+    pass
+
+@task(task_display_name="Create Report")
+def create_report() -> None:
+    pass
+
+@dag(
+    "daily_report",
+    dag_display_name="Daily Report",
+    description="Creates daily weather report.",
+    schedule="5 0 * * *",
+    start_date=datetime(2026, 1, 1, tz="UTC"),
+    tags=["weather", "devops", "daily"],
+    catchup=False,
+)
+def main():
+    is_rustfs_alive() >> extract_yesterday_data() >> create_report()
+
+main()
+```
+
+The daily report depends on **time** (the end of the day), not on a single data update — on every asset event it would be built 72 times a day. The skeleton comes from the day 4 slides; the data processing (pandas) was not covered in the lecture. The finished midnight report (without pandas) is in the [Midnight report](/devops-notes/en/python-advanced/polnocny-report/) chapter.
+</Solution>
+
+## 19 · Dynamic mapping
+
+<p class="exercise-source">From the chapter [Dynamic Task Mapping](/devops-notes/en/python-advanced/dynamicke-mapovanie/) · 2 exercises · about 20 min</p>
+
+### 19.1 · Cities without duplicates
+
+<Duration min={10} />
+
+Change `get_locations()` to strip spaces around names, lower-case them, and drop empty items and duplicates (keeping the order).
+
+<Solution>
+```python
+@task(task_display_name="Get Locations")
+def get_locations() -> list[str]:
+    locations = get_current_context()["params"]["query"]
+    cleaned = (location.strip().lower() for location in locations)
+    return list(dict.fromkeys(location for location in cleaned if location))
+```
+
+`dict.fromkeys()` keeps the order of first occurrence and drops duplicates (dictionary keys are unique).
+</Solution>
+
+### 19.2 · Skip an unknown city
+
+<Duration min={10} />
+
+Change `scrape_data` so that on 404 it logs a WARNING and **skips** that city's branch (the run should end successfully); on other errors it should fail.
+
+<Solution>
+```python
+from airflow.sdk.exceptions import AirflowFailException, AirflowSkipException
+
+@task(task_display_name="Scrape Data")
+def scrape_data(query: str) -> dict:
+    ...
+    response = httpx.get(url, params=params, timeout=10)
+    if response.status_code == HTTPStatus.NOT_FOUND:
+        logger.warning("Unknown city %s, skipping", query)
+        raise AirflowSkipException(f"City {query} not found.")
+    if response.status_code != HTTPStatus.OK:
+        raise AirflowFailException(f"Cannot get weather for {query}: {response.text}")
+    return response.json()
+```
+
+It works thanks to the mapped group: only the unknown city's branch is skipped.
+</Solution>
+
+## 20 · Notifications
+
+<p class="exercise-source">From the chapter [Notifications with Apprise and Pushbullet](/devops-notes/en/python-advanced/notifikacie/) · 1 exercise · about 15 min</p>
+
+### 20.1 · A notification on error
+
+<Duration min={15} />
+
+A notification **on error** is more useful than one on every run. Add an `alert` task at the end of the group that runs only when one of the previous tasks in the group fails, and sends *Processing of city … failed*.
+
+<Solution variant="hint">
+The task parameter `trigger_rule="one_failed"` — the task runs when at least one direct predecessor fails. Attach it after `publish_data` (if an earlier task fails, `publish_data` is `upstream_failed`, which counts too).
+</Solution>
+
+<Solution>
+```python
+@task(task_display_name="Alert", trigger_rule="one_failed")
+def alert(query: str) -> None:
+    send_notification(title="Chyba", body=f"Spracovanie mesta {query} zlyhalo.")
+
+@task_group(group_display_name="Weather Ingestion")
+def tg_weather_ingestion(query: str):
+    data = scrape_data(query)
+    valid_data = validate_data(data)
+    notify(valid_data)
+    published = publish_data(process_data(valid_data))
+    published >> alert(query)
+```
+
+When everything passes, `alert` is skipped (`skipped`).
+</Solution>
+
+## 21 · Midnight report
+
+<p class="exercise-source">From the chapter [Jinja Templates and the Midnight Report](/devops-notes/en/python-advanced/polnocny-report/) · 2 exercises · about 15 min</p>
+
+### 21.1 · The number of measurements in the report
+
+<Duration min={5} />
+
+Add a line *Total measurements: N* under the table in the template, without adding anything to the model.
+
+<Solution>
+```jinja
+Total measurements: **{{ data | length }}**
+```
+
+`| length` is a Jinja **filter** — it transforms a value before printing (here the length of the list). Others: `upper`, `round(1)`, `default("–")`…
+</Solution>
+
+### 21.2 · Only the latest measurement per city
+
+<Duration min={10} />
+
+Change `create_report` so that the model contains only the **latest** record of each city (e.g. for a current-weather report).
+
+<Solution>
+```python
+latest = {}
+with open(path, encoding="utf-8") as file:
+    for row in csv.DictReader(file, delimiter=","):
+        latest[row["name"]] = row          # later rows overwrite earlier ones
+model["data"] = list(latest.values())
+```
+
+The dictionary key is the city, so each later row of the same city overwrites the previous one — the last one remains.
+</Solution>

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - `process_data()` picks only the needed values from the dictionary and returns **one CSV line** (a string).
@@ -213,46 +212,4 @@ A trailing newline `\n`. `write()` writes exactly the given string.
 
 ## Exercises
 
-### 5.1 · CSV with a header and sun times
-
-Change `process_data()` to return the measurement time, sunrise, and sunset in ISO 8601, plus the city and temperature. On the first write (when the file does not exist yet), `publish_data()` should add the header `time;sunrise;sunset;city;temp`.
-
-<Solution variant="hint">
-Write a small helper for the conversion (DRY). Check whether the file exists with `os.path.exists("dataset.csv")` or `pathlib.Path("dataset.csv").exists()`.
-</Solution>
-
-<Solution>
-```python
-from pathlib import Path
-
-import pendulum
-
-DATASET = Path("dataset.csv")
-HEADER = "time;sunrise;sunset;city;temp"
-
-
-def iso(timestamp: int) -> str:
-    return pendulum.from_timestamp(timestamp).to_iso8601_string()
-
-
-def process_data(data: dict) -> str:
-    print(">> Processing Data")
-    values = [
-        iso(data["dt"]),
-        iso(data["sys"]["sunrise"]),
-        iso(data["sys"]["sunset"]),
-        data["name"],
-        data["main"]["temp"],
-    ]
-    return ";".join(str(value) for value in values)
-
-
-def publish_data(entry: str) -> None:
-    print(">> Publishing Data")
-    is_new = not DATASET.exists()
-    with DATASET.open(mode="a", encoding="utf-8") as dataset:
-        if is_new:
-            print(HEADER, file=dataset)
-        print(entry, file=dataset)
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Python Advanced](/devops-notes/en/cvicenia/python-advanced/#5--processing-and-csv) page with the rest of the course: 1 exercise, about 20 min in total.

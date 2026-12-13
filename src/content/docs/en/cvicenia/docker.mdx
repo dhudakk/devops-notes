@@ -1,0 +1,698 @@
+---
+title: "Docker"
+description: "28 exercises from the Docker course, about 3 h 55 min in total."
+kind: exercises
+sidebar:
+  order: 2
+  label: "Docker"
+  badge:
+    text: TAC
+    variant: tip
+---
+
+import Solution from '../../../../components/Solution.astro';
+import Duration from '../../../../components/Duration.astro';
+
+All exercises from the chapters of the [Docker](/devops-notes/en/docker/) course in one place. Each has an estimate of how long it should take when you do it yourself and already know the material. At the TAC, Docker gets **45 minutes**.
+
+| Chapter | Exercises | Time |
+| --- | --- | --- |
+| [1 · From servers to containers](#1--from-servers-to-containers) | 2 | ~5 min |
+| [2 · First containers](#2--first-containers) | 2 | ~7 min |
+| [3 · Managing containers](#3--managing-containers) | 2 | ~8 min |
+| [4 · Configuration and ports](#4--configuration-and-ports) | 2 | ~15 min |
+| [5 · Lifecycle](#5--lifecycle) | 2 | ~15 min |
+| [6 · Volumes](#6--volumes) | 2 | ~20 min |
+| [7 · Bind mounts](#7--bind-mounts) | 2 | ~10 min |
+| [8 · Connecting containers](#8--connecting-containers) | 1 | ~15 min |
+| [9 · Docker Compose](#9--docker-compose) | 2 | ~30 min |
+| [10 · Dockerfile](#10--dockerfile) | 2 | ~20 min |
+| [11 · Sharing images](#11--sharing-images) | 1 | ~5 min |
+| [12 · Packaging an app](#12--packaging-an-app) | 2 | ~15 min |
+| [13 · Multi-stage and security](#13--multi-stage-and-security) | 2 | ~30 min |
+| [14 · Aliases, contexts, and limits](#14--aliases-contexts-and-limits) | 2 | ~20 min |
+| [15 · Management tools](#15--management-tools) | 1 | ~10 min |
+| [16 · Registry and automation](#16--registry-and-automation) | 1 | ~10 min |
+
+## 1 · From servers to containers
+
+<p class="exercise-source">From the chapter [From servers to containers](/devops-notes/en/docker/kontajnery/) · 2 exercises · about 5 min</p>
+
+### 1.1 · Image or container?
+
+<Duration min={2} />
+
+Assign each statement to the image or the container: *has state*, *is immutable*, *can be started many times*, *has a PID on the host*, *is pulled from a registry*.
+
+<p class="practises">Practises: image vs. container.</p>
+
+<Solution>
+Image: immutable, many containers can be started from it, pulled from a registry. Container: has its own state, has a PID on the host (it is a process).
+</Solution>
+
+### 1.2 · Counting disk space
+
+<Duration min={3} />
+
+Three apps share a Debian base (500 MB). Each app with its libraries is 150 MB. How much space as three virtual machines (each guest OS 1 GB) and as three containers?
+
+<p class="practises">Practises: layer sharing.</p>
+
+<Solution>
+Virtual machines: 3 × (1000 + 150) = 3450 MB. Containers: the base layer is downloaded once — 500 + 3 × 150 = 950 MB.
+</Solution>
+
+## 2 · First containers
+
+<p class="exercise-source">From the chapter [First containers](/devops-notes/en/docker/prve-kontajnery/) · 2 exercises · about 7 min</p>
+
+### 2.1 · First run
+
+<Duration min={2} />
+
+Check the Docker version, run `hello-world` twice, and notice the difference in output. Then list the local images.
+
+<p class="practises">Practises: `docker version`, `docker container run`, `docker image ls`.</p>
+
+<Solution>
+```bash
+docker version
+docker container run hello-world     # Unable to find image … Pulling …
+docker container run hello-world     # straight to Hello from Docker!
+docker image ls                      # hello-world:latest
+```
+</Solution>
+
+### 2.2 · A process on the host
+
+<Duration min={5} />
+
+Run `bletvaska/weather` in one terminal. In a second one, find its process on the host, then get inside the container and find the app's PID there.
+
+<p class="practises">Practises: `ps aux`, `docker container exec`, PID 1.</p>
+
+<Solution>
+```bash
+# terminal 1
+docker container run bletvaska/weather
+
+# terminal 2
+ps aux | grep weather                      # a process with a PID on the host
+docker container ls                        # container name, e.g. charming_ganguli
+docker container exec -it charming_ganguli /bin/bash
+cat /proc/1/cmdline                        # python -m weather → PID 1
+```
+</Solution>
+
+## 3 · Managing containers
+
+<p class="exercise-source">From the chapter [Managing containers](/devops-notes/en/docker/sprava-kontajnerov/) · 2 exercises · about 8 min</p>
+
+### 3.1 · The life of one container
+
+<Duration min={5} />
+
+Run `bletvaska/weather` in the background as `weather`. View the last 5 log lines, stop it, find it among stopped containers, start it again, attach to it, and end it with `Ctrl+C`. Finally remove it.
+
+<p class="practises">Practises: `-d`, `logs --tail`, `stop`, `ls --all`, `start`, `attach`, `rm`.</p>
+
+<Solution>
+```bash
+docker container run --detach --name weather bletvaska/weather
+docker container logs --tail 5 weather
+docker container stop weather
+docker container ls --all            # weather  Exited (0)
+docker container start weather
+docker container attach weather      # Ctrl+C → Shutting down
+docker container rm weather
+```
+</Solution>
+
+### 3.2 · Cleaning up
+
+<Duration min={3} />
+
+Run `hello-world` three times without `--rm` and a fourth time with `--rm`. How many containers are in `ls --all`? Remove all stopped ones with one command.
+
+<p class="practises">Practises: `--rm`, `prune`.</p>
+
+<Solution>
+```bash
+for i in 1 2 3; do docker container run hello-world; done
+docker container run --rm hello-world
+docker container ls --all        # three Exited containers, the --rm one is not there
+docker container prune           # y
+```
+
+The slides also show the manual way with a loop: `for id in $(docker container ls --quiet --all); do docker container rm "${id}"; done`.
+</Solution>
+
+## 4 · Configuration and ports
+
+<p class="exercise-source">From the chapter [Configuration and ports](/devops-notes/en/docker/konfiguracia-a-porty/) · 2 exercises · about 15 min</p>
+
+### 4.1 · Weather in Bratislava
+
+<Duration min={5} />
+
+Run a container from `bletvaska/weather` named `weather` that fetches the Bratislava weather every 30 seconds. Supply the API key through an environment variable. Check the variables inside the container.
+
+<p class="practises">Practises: `--env`, `printenv`, image documentation.</p>
+
+<Solution>
+```bash
+docker container run --rm -it \
+  --name weather \
+  --env WEATHER_QUERY=Bratislava \
+  --env WEATHER_UPDATE_INTERVAL=30 \
+  --env WEATHER_TOKEN=<API_KEY> \
+  bletvaska/weather
+
+# in another terminal
+docker container exec weather printenv | grep WEATHER
+```
+
+Variable names are in the image's documentation on Docker Hub. Create a key at openweathermap.org.
+</Solution>
+
+### 4.2 · Two cities, two ports
+
+<Duration min={10} />
+
+Move the Bratislava variables into `local.env`. Run two containers: Bratislava on port 9000 and Košice on port 8000 (Košice via `--env`, key from the file). Check in the browser and get both states with `inspect`.
+
+<p class="practises">Practises: `--env-file`, variable precedence, `--publish`, `inspect --format`.</p>
+
+<Solution>
+```bash
+docker container run -d --rm --name weather-ba \
+  --env-file local.env --publish 9000:8000 bletvaska/weather:2023.12
+
+docker container run -d --rm --name weather-ke \
+  --env-file local.env --env WEATHER_QUERY=Košice \
+  --publish 8000:8000 bletvaska/weather:2023.12
+
+docker container inspect --format '{{.Name}} {{.State.Status}}' weather-ba weather-ke
+```
+
+`http://localhost:9000` shows Bratislava, `http://localhost:8000` Košice. `--env` overrides the file value.
+</Solution>
+
+## 5 · Lifecycle
+
+<p class="exercise-source">From the chapter [Container lifecycle](/devops-notes/en/docker/zivotny-cyklus/) · 2 exercises · about 15 min</p>
+
+### 5.1 · Walk through all states
+
+<Duration min={10} />
+
+In one terminal, watch the state of container `clock` with `watch`. In another, take it through *created*, *running*, *paused*, *running*, *exited*, *running*, and finally remove it with a single command without stopping it.
+
+<p class="practises">Practises: `create`, `start`, `pause`, `unpause`, `stop`, `rm --force`.</p>
+
+<Solution>
+```bash
+# terminal 1
+watch -d -n 1 "docker container inspect --format '{{.State.Status}}' clock"
+
+# terminal 2
+docker container create --name clock bletvaska/clock    # created
+docker container start clock                            # running
+docker container pause clock                            # paused
+docker container unpause clock                          # running
+docker container stop clock                             # exited
+docker container start clock                            # running
+docker container rm --force clock                       # removed
+```
+</Solution>
+
+### 5.2 · Does it survive a restart?
+
+<Duration min={5} />
+
+Run two `nginx` containers on ports 8080 and 8081, one with `--restart always`, the other with no policy. Restart Docker (`sudo systemctl restart docker`) and compare their states.
+
+<p class="practises">Practises: `--restart`, behaviour after a daemon restart.</p>
+
+<Solution>
+```bash
+docker container run -d --name web-always --restart always -p 8080:80 nginx
+docker container run -d --name web-none -p 8081:80 nginx
+sudo systemctl restart docker
+docker container ls --all
+# web-always  Up …
+# web-none    Exited …
+```
+</Solution>
+
+## 6 · Volumes
+
+<p class="exercise-source">From the chapter [Volumes and persistent data](/devops-notes/en/docker/zvazky/) · 2 exercises · about 20 min</p>
+
+### 6.1 · RustFS with custom credentials
+
+<Duration min={10} />
+
+Run RustFS from `rustfs/rustfs` named `storage`, publish ports 9000 and 9001, credentials `admin`/`secret123` (variables `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY`), enable the console (`RUSTFS_CONSOLE_ENABLE=true`), and the `Europe/Bratislava` time zone (`TZ`). Put the variables in a file. Check the time inside the container.
+
+<p class="practises">Practises: `--env-file`, `--publish`, checking inside the container.</p>
+
+<Solution>
+```bash title="rustfs.env"
+RUSTFS_ACCESS_KEY=admin
+RUSTFS_SECRET_KEY=secret123
+RUSTFS_CONSOLE_ENABLE=true
+TZ=Europe/Bratislava
+```
+
+```bash
+docker container run --rm -it --name storage \
+  --env-file rustfs.env \
+  --publish 9000:9000 --publish 9001:9001 \
+  rustfs/rustfs
+
+docker container exec storage date      # time in the Europe/Bratislava zone
+```
+
+Admin interface: `http://localhost:9001`.
+</Solution>
+
+### 6.2 · Persistent storage
+
+<Duration min={10} />
+
+Run RustFS with a named volume `storage` on `/data`. Create a bucket `images` and upload a file. Remove the container, run a new one with the same volume, and check the bucket is there. Then look into the volume from an `alpine` container.
+
+<p class="practises">Practises: named volume, sharing a volume.</p>
+
+<Solution>
+```bash
+docker container run --rm -d --name storage --env-file rustfs.env \
+  -p 9000:9000 -p 9001:9001 --volume storage:/data rustfs/rustfs
+# in the browser: bucket images, upload a file
+docker container stop storage                 # --rm → container removed
+docker container run --rm -d --name storage --env-file rustfs.env \
+  -p 9000:9000 -p 9001:9001 --volume storage:/data rustfs/rustfs
+# the images bucket and the file are back
+
+docker container run --rm -it --volume storage:/work alpine ls /work/images
+docker volume ls              # storage, no new anonymous volume
+```
+</Solution>
+
+## 7 · Bind mounts
+
+<p class="exercise-source">From the chapter [Bind mounts and users](/devops-notes/en/docker/bind-mounty/) · 2 exercises · about 10 min</p>
+
+### 7.1 · A live homepage
+
+<Duration min={5} />
+
+Run `nginx` named `homepage` on port 80 with a bind mount of the `www` folder (the freelancer template) on `/usr/share/nginx/html`. Change the heading in `index.html` and check the change shows up immediately.
+
+<p class="practises">Practises: bind mount, relative path.</p>
+
+<Solution>
+```bash
+docker container run --rm --detach --name homepage \
+  --publish 80:80 \
+  --volume ./www:/usr/share/nginx/html \
+  nginx:alpine
+sed -i 's/Start Bootstrap/Mirek homepage/' www/index.html
+curl -s http://localhost | grep Mirek
+```
+</Solution>
+
+### 7.2 · Files I own
+
+<Duration min={5} />
+
+In the current folder, create a file from an `alpine` container once without `--user` and once with it. Compare the owners with `ls -l`.
+
+<p class="practises">Practises: `--user`, `id`.</p>
+
+<Solution>
+```bash
+docker container run --rm --volume .:/mnt alpine touch /mnt/as_root
+docker container run --rm --volume .:/mnt --user $(id -u):$(id -g) alpine touch /mnt/as_me
+ls -l as_root as_me
+# as_root  root  root
+# as_me    mirek mirek
+echo x >> as_root    # Permission denied — you can't edit it
+```
+
+You can delete `as_root` in your own folder (deletion depends on the folder's permissions), but you can't write to the file.
+</Solution>
+
+## 8 · Connecting containers
+
+<p class="exercise-source">From the chapter [Connecting containers](/devops-notes/en/docker/siete/) · 1 exercise · about 15 min</p>
+
+### 8.1 · Adminer by IP and by name
+
+<Duration min={15} />
+
+Run `db` and `ui` from the lab on the default network and log in by IP address. Then remove them, create a network `lab`, run them on it, and log in using the name `db`.
+
+<p class="practises">Practises: `inspect --format`, `docker network create`, `--network`.</p>
+
+<Solution>
+```bash
+docker container run -d --name db -e MYSQL_RANDOM_ROOT_PASSWORD=yes \
+  -e MYSQL_DATABASE=batcave -e MYSQL_USER=batman -e MYSQL_PASSWORD=catwoman mysql
+docker container run -d --name ui -p 80:8080 adminer
+docker container inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' db
+# Adminer: server 172.17.0.x, batman / catwoman
+
+docker container rm -f db ui
+docker network create lab
+docker container run -d --name db --network lab -e MYSQL_RANDOM_ROOT_PASSWORD=yes \
+  -e MYSQL_DATABASE=batcave -e MYSQL_USER=batman -e MYSQL_PASSWORD=catwoman mysql
+docker container run -d --name ui --network lab -p 80:8080 adminer
+# Adminer: server db
+```
+</Solution>
+
+## 9 · Docker Compose
+
+<p class="exercise-source">From the chapter [Docker Compose](/devops-notes/en/docker/docker-compose/) · 2 exercises · about 30 min</p>
+
+### 9.1 · RustFS as a composition
+
+<Duration min={15} />
+
+Rewrite RustFS (volume `storage`, ports 9000 and 9001, variables from `rustfs.env`) into `compose.yaml`. Start it in the background, view the service's logs, get inside it, and finally stop the composition. Check the volume remained.
+
+<p class="practises">Practises: `services`, `volumes`, `env_file`, `ports`, `up -d`, `logs`, `exec`, `down`.</p>
+
+<Solution>
+```yaml title="rustfs/compose.yaml"
+services:
+  rustfs:
+    image: rustfs/rustfs
+    volumes:
+      - storage:/data
+    env_file:
+      - rustfs.env
+    ports:
+      - 9000:9000
+      - 9001:9001
+
+volumes:
+  storage: {}
+```
+
+```bash
+cd rustfs
+docker compose up --detach
+docker compose ps
+docker compose logs -f rustfs
+docker compose exec rustfs sh
+docker compose down
+docker volume ls          # rustfs_storage remained
+```
+</Solution>
+
+### 9.2 · WordPress with ordering
+
+<Duration min={15} />
+
+Create the WordPress composition from the lab and add `depends_on` so `wp` and `ui` start after `db`. Check persistence with `down` and `up`.
+
+<p class="practises">Practises: a three-service composition, `depends_on`, persistence.</p>
+
+<Solution>
+The composition from the lab above; add to the `ui` and `wp` services:
+
+```yaml
+    depends_on:
+      - db
+```
+
+```bash
+docker compose up -d
+# install at http://localhost, write a post
+docker compose down
+docker compose up -d
+# the post is there — the data is in volumes wordpress_wp_db and wordpress_wp_wordpress
+```
+</Solution>
+
+## 10 · Dockerfile
+
+<p class="exercise-source">From the chapter [Dockerfile and your own image](/devops-notes/en/docker/dockerfile/) · 2 exercises · about 20 min</p>
+
+### 10.1 · Mini and nyancat
+
+<Duration min={15} />
+
+Download the Alpine miniroot filesystem, build `mini` from `FROM scratch`, and check that `sh` works in it. Then build `nyancat` from `alpine:3.24` and run it.
+
+<p class="practises">Practises: `FROM`, `ADD`, `RUN`, `CMD`, `LABEL`, `docker image build`.</p>
+
+<Solution>
+```bash
+mkdir mini && cd mini
+wget https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/x86_64/alpine-minirootfs-3.24.2-x86_64.tar.gz
+printf 'FROM scratch\nADD alpine-minirootfs-3.24.2-x86_64.tar.gz /\nCMD ["/bin/sh"]\n' > Dockerfile
+docker image build --tag mini .
+docker container run --rm -it mini        # / #
+cd ..
+
+mkdir nyancat && cd nyancat
+cat > Dockerfile <<'EOF'
+FROM alpine:3.24
+LABEL description="Nyancat in console."
+RUN apk add nyancat
+CMD ["/usr/bin/nyancat"]
+EOF
+docker image build --tag nyancat .
+docker container run --rm -it nyancat
+```
+</Solution>
+
+### 10.2 · Watch the cache
+
+<Duration min={5} />
+
+Add `RUN sleep 5` to the end of the `mini` Dockerfile and build twice. Then add another `RUN date` before the `sleep` and build again. How long did each build take?
+
+<p class="practises">Practises: layers, `CACHED`, instruction order.</p>
+
+<Solution>
+1. build: ~5 s (`ADD` is CACHED, `sleep` is new).
+2. build: ~0 s — everything CACHED.
+3. build after adding `RUN date` before `sleep`: `date` is a new step, so the `sleep` below it runs again too — ~5 s.
+</Solution>
+
+## 11 · Sharing images
+
+<p class="exercise-source">From the chapter [Sharing images](/devops-notes/en/docker/zdielanie-obrazov/) · 1 exercise · about 5 min</p>
+
+### 11.1 · Push and pull via ttl.sh
+
+<Duration min={5} />
+
+Tag the `nyancat` image with two ttl.sh tags (`30m` and `1h`) in your namespace and push both. Remove it locally, pull it, and run it.
+
+<p class="practises">Practises: `image tag`, `image push`, `image rm`, `image pull`.</p>
+
+<Solution>
+```bash
+docker image tag nyancat ttl.sh/jano/nyancat:30m
+docker image tag nyancat ttl.sh/jano/nyancat:1h
+docker image ls | grep nyancat           # same IMAGE ID
+docker image push ttl.sh/jano/nyancat:30m
+docker image push ttl.sh/jano/nyancat:1h
+docker image rm nyancat ttl.sh/jano/nyancat:30m ttl.sh/jano/nyancat:1h
+docker image pull ttl.sh/jano/nyancat:30m
+docker container run --rm -it ttl.sh/jano/nyancat:30m
+```
+</Solution>
+
+## 12 · Packaging an app
+
+<p class="exercise-source">From the chapter [Packaging your own app](/devops-notes/en/docker/balenie-aplikacie/) · 2 exercises · about 15 min</p>
+
+### 12.1 · Lint
+
+<Duration min={5} />
+
+Run hadolint on the nyancat Dockerfile (`FROM alpine:latest`, `RUN apk add nyancat`). Fix every warning.
+
+<p class="practises">Practises: hadolint, pinning versions, `--no-cache`.</p>
+
+<Solution>
+```bash
+hadolint Dockerfile
+# DL3007 latest, DL3018 pin versions, DL3019 --no-cache
+apk search nyancat        # inside an alpine:3.24 container, find the version
+```
+
+```dockerfile
+FROM alpine:3.24
+RUN apk add --no-cache nyancat=1.5.2-r1
+CMD ["/usr/bin/nyancat"]
+```
+
+Check the exact package version with `apk search nyancat` in a container — the one above is only an example.
+</Solution>
+
+### 12.2 · Weather on Debian
+
+<Duration min={10} />
+
+From the wheel `weather-2024.4-py3-none-any.whl`, build the image `weather:debian` on `python:3.13-slim`. Check that the web runs on port 8000 and look at the image size.
+
+<p class="practises">Practises: `COPY`, `apt-get`, venv via `ENV PATH`, `EXPOSE`, `CMD`.</p>
+
+<Solution>
+The Dockerfile from *Debian slim* above, then:
+
+```bash
+docker image build --tag weather:debian .
+docker container run --rm -it --publish 8000:8000 weather:debian
+docker image ls weather       # ~1.9 GB — we shrink it in the next chapter
+```
+</Solution>
+
+## 13 · Multi-stage and security
+
+<p class="exercise-source">From the chapter [Multi-stage builds, security, and healthchecks](/devops-notes/en/docker/multi-stage-a-bezpecnost/) · 2 exercises · about 30 min</p>
+
+### 13.1 · From 1.9 GB to 280 MB
+
+<Duration min={15} />
+
+Rewrite the weather Dockerfile from the previous chapter as a multi-stage build and compare the image sizes.
+
+<p class="practises">Practises: `AS builder`, `COPY --from`, `WORKDIR`.</p>
+
+<Solution>
+The Dockerfile from *Multi-stage build*, then:
+
+```bash
+docker image build --tag weather:multistage .
+docker image ls weather
+# weather:debian      1.9GB
+# weather:multistage  278MB
+docker container run --rm -it -p 8000:8000 weather:multistage
+```
+</Solution>
+
+### 13.2 · Secure and healthy
+
+<Duration min={15} />
+
+Add the `pythonista` user and a healthcheck to the image and check: `whoami` in the container, the state in `docker container ls` after a minute, and the result of `grype --fail-on critical`.
+
+<p class="practises">Practises: `USER`, `HEALTHCHECK`, grype.</p>
+
+<Solution>
+The final Dockerfile above, then:
+
+```bash
+docker image build --tag weather:secure .
+docker container run -d --name weather -p 8000:8000 weather:secure
+docker container exec weather whoami          # pythonista
+docker container ls                           # (health: starting) → (healthy)
+grype weather:secure --fail-on critical; echo $?
+```
+</Solution>
+
+## 14 · Aliases, contexts, and limits
+
+<p class="exercise-source">From the chapter [Aliases, contexts, and limits](/devops-notes/en/docker/kontexty-a-limity/) · 2 exercises · about 20 min</p>
+
+### 14.1 · A context to a colleague's machine
+
+<Duration min={15} />
+
+Create an SSH key, copy it to another machine with Docker, add an entry to `~/.ssh/config`, and create a context. Run `alpine date` through it and list the images on the remote machine.
+
+<p class="practises">Practises: `ssh-copy-id`, `~/.ssh/config`, `docker context`.</p>
+
+<Solution>
+```bash
+ssh-keygen
+ssh-copy-id -i ~/.ssh/id_ed25519 ubuntu@<IP>
+cat >> ~/.ssh/config <<'EOF'
+Host colleague
+    HostName <IP>
+    User ubuntu
+    IdentityFile ~/.ssh/id_ed25519
+EOF
+ssh colleague exit                  # check the connection
+docker context create colleague --docker "host=ssh://colleague"
+docker context use colleague
+docker container run --rm alpine date
+docker image ls
+docker context use default
+```
+</Solution>
+
+### 14.2 · Limits in practice
+
+<Duration min={5} />
+
+In two terminals: `docker container stats` in one, and in the other a container with `--memory 100m --cpus 1` running `stress-ng --cpu 4 --vm 1 --vm-bytes 200M -t 20`. What does `stats` show?
+
+<p class="practises">Practises: `--memory`, `--cpus`, `stats`.</p>
+
+<Solution>
+```bash
+docker container run --rm -it --memory 100m --cpus 1 bletvaska/toolbox \
+  stress-ng --cpu 4 --vm 1 --vm-bytes 200M -t 20
+```
+
+`stats`: `LIMIT 100MiB`, memory usage under the limit, `CPU %` around 100 % despite four workers.
+</Solution>
+
+## 15 · Management tools
+
+<p class="exercise-source">From the chapter [Management tools](/devops-notes/en/docker/nastroje-na-spravu/) · 1 exercise · about 10 min</p>
+
+### 15.1 · Portainer and a template
+
+<Duration min={10} />
+
+Run Portainer, complete the registration, and deploy WordPress from App Templates. Find out which containers and what Compose file were created.
+
+<p class="practises">Practises: `docker.sock`, setup token, templates, stacks.</p>
+
+<Solution>
+```bash
+docker container run -d -p 9443:9443 --name portainer --restart always \
+  -v /var/run/docker.sock:/var/run/docker.sock -v portainer_data:/data \
+  portainer/portainer-ce
+docker container logs portainer        # setup token
+```
+
+`https://localhost:9443` → token, admin password (12+ characters) → *Get Started* → *local* → *App Templates* → WordPress → root password → *Deploy the stack*. Under *Stacks* → wordpress there's an editor with the Compose file (`wordpress` + `mysql`), and *Containers* shows two new containers.
+</Solution>
+
+## 16 · Registry and automation
+
+<p class="exercise-source">From the chapter [Registry, Traefik, and Watchtower](/devops-notes/en/docker/register-a-automatizacia/) · 1 exercise · about 10 min</p>
+
+### 16.1 · A private registry
+
+<Duration min={10} />
+
+Run `registry:2`, push the nyancat image with the tags `latest`, `2026`, `2026.10`, and `2026.10.1` in one go, list the catalogue and tags through the API, remove the local images, and pull them from the registry.
+
+<p class="practises">Practises: `registry:2`, `image tag`, `push --all-tags`, `/v2/_catalog`.</p>
+
+<Solution>
+```bash
+docker container run -d --name registry -p 5000:5000 registry:2
+for t in latest 2026 2026.10 2026.10.1; do
+  docker image tag nyancat localhost:5000/bletvaska/nyancat:$t
+done
+docker image push --all-tags localhost:5000/bletvaska/nyancat
+curl http://localhost:5000/v2/_catalog
+curl http://localhost:5000/v2/bletvaska/nyancat/tags/list
+docker image rm $(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep localhost:5000)
+docker image pull localhost:5000/bletvaska/nyancat:2026.10
+```
+</Solution>

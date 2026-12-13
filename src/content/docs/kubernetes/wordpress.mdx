@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Manifest sa skladá z dielikov: `Namespace`, a pre každú službu dvojica **Deployment + Service**. Šablóny pre každý typ objektu sú dobrý štart — vo výsledku je to skladačka.
@@ -312,20 +311,4 @@ Požiadavky z jednej IP idú vždy na ten istý pod, takže sa neodhlasuješ, ke
 
 ## Cvičenia
 
-### 9.1 · WordPress od piky
-
-Bez pozerania do riešenia napíš `database.yaml`, `application.yaml` a `adminer.yaml` podľa zadania. Spoj ich do `manifest.yaml`, aplikuj, nainštaluj WordPress a v Admineri over, že v databáze `wordpress` pribudli tabuľky.
-
-<p class="practises">Precvičíš: Deployment + Service v YAML, štítky, typy služieb, ladenie.</p>
-
-<Solution>
-Riešenie je v sekcii [Riešenie](#riešenie) vyššie. Overenie:
-
-```bash
-kubectl apply -f manifest.yaml
-kubectl get all -n wordpress --show-labels
-kubectl describe svc app -n wordpress        # Endpoints: 4 IP adresy
-# http://<IP>:8000 — inštalácia WordPressu
-# http://<IP>:31500 — Adminer, server db, wpuser / end321 → databáza wordpress, tabuľky wp_*
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Kubernetes](/devops-notes/cvicenia/kubernetes/#9--wordpress): 1 cvičenie, spolu ~30 min.

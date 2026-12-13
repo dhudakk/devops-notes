@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **LAMP** = **L**inux + **A**pache + **M**ySQL/MariaDB + **P**HP (Perl, Python). On Ubuntu the packages `apache2`, `php8.5`, `php8.5-mysql`, `mariadb-server`, `mariadb-client`.
@@ -213,50 +212,4 @@ It groups tasks and gives them shared settings: `become`, `tags`, `when`, `vars`
 
 ## Exercises
 
-### 12.1 · The lamp role
-
-Create a `lamp` role and a `lamp_install.yml` playbook that install LAMP on Ubuntu, deploy `index.html` and `index.php`, and start Apache and MariaDB via handlers. Check in a browser and with `php --version`.
-
-<p class="practises">Practises: role, `notify`, handlers, `service`, `copy` from `files/`, `block`.</p>
-
-<Solution>
-
-The files from [The lamp role](#the-lamp-role), and:
-
-```bash
-ansible-playbook lamp_install.yml
-ansible ubuntu -a "php --version"         # PHP 8.5.x
-curl http://<IP_UBUNTU>/                  # <h1>Hello world!</h1>
-curl -s http://<IP_UBUNTU>/index.php | grep -o '<title>.*</title>'   # PHP … phpinfo()
-ansible-playbook lamp_install.yml          # second run: the handlers don't run
-```
-
-</Solution>
-
-### 12.2 · The service always runs
-
-Stop Apache by hand (`ansible ubuntu -m service -a "name=apache2 state=stopped" -b`) and run the playbook. Is Apache running afterwards? Change the role so that it is.
-
-<p class="practises">Practises: handler vs. task, idempotent `state: started`.</p>
-
-<Solution>
-
-After stopping it and running the playbook, Apache is **not running** — the installation is `ok`, the handler doesn't run. The fix — a task at the end of `tasks/main.yml`:
-
-```yaml
-- name: Ensure services are running
-  become: yes
-  ansible.builtin.service:
-    name: "{{ item }}"
-    state: started
-    enabled: yes
-  loop:
-    - apache2
-    - mariadb
-  tags:
-    - lamp
-```
-
-`started` is idempotent — when the service is running, the task reports `ok`.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Ansible](/devops-notes/en/cvicenia/ansible/#12--lamp) page with the rest of the course: 2 exercises, about 35 min in total.

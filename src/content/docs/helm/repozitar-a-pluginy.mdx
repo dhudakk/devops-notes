@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Repozitár chartov** = webové miesto so súborom **`index.yaml`** (katalóg — v podstate spojené `Chart.yaml` všetkých chartov) a archívmi `.tgz`.
@@ -265,65 +264,4 @@ Dashboard počúva na všetkých adresách, nielen na localhoste — pripojíš 
 
 ## Cvičenia
 
-### 11.1 · Vlastný repozitár
-
-Zabaľ dva svoje charty, vyrob z nich repozitár, sprístupni ho na porte 9000 a pridaj si ho pod menom `moje`. Nainštaluj z neho chart.
-
-<p class="practises">Precvičíš: `helm package`, `helm repo index`, `python3 -m http.server`, `helm repo add`.</p>
-
-<Solution>
-
-```bash
-helm package hello-world
-helm package umbrella
-mkdir -p charts && mv *.tgz charts/
-helm repo index charts/
-cd charts && python3 -m http.server 9000 &      # alebo v druhom termináli
-cd ..
-helm repo add moje http://localhost:9000
-helm repo update
-helm search repo moje/
-helm install u moje/umbrella
-```
-
-Na laboratórnom stroji musí byť port otvorený, ak sa má repozitár dať pridať aj z iného počítača.
-
-</Solution>
-
-### 11.2 · Nová verzia v repozitári
-
-Zvýš verziu chartu `hello-world` na 0.2.0, zabaľ ho, pridaj do repozitára a sprav upgrade releasu z repozitára. Čo musí spraviť správca repozitára a čo používateľ?
-
-<Solution>
-
-```bash
-sed -i 's/^version: 0.1.0/version: 0.2.0/' hello-world/Chart.yaml
-helm package hello-world -d charts/       # -d = cieľový priečinok
-helm repo index charts/                   # správca: aktualizuje index.yaml
-helm repo update                          # používateľ: stiahne nový katalóg
-helm search repo moje/hello-world --versions
-# moje/hello-world  0.2.0 …
-# moje/hello-world  0.1.0 …
-helm upgrade hello moje/hello-world
-```
-
-Bez `helm repo index` index o novom balíku nevie; bez `helm repo update` o ňom nevie lokálny katalóg používateľa.
-
-</Solution>
-
-### 11.3 · Rozdiel pred upgradom
-
-S pluginom `diff` zisti, čo by zmenil upgrade releasu `www` z `bitnami/nginx` 13.0.0 na 14.0.0, potom upgrade sprav a porovnaj revízie. Nakoniec plugin odinštaluj.
-
-<Solution>
-
-```bash
-helm plugin install https://github.com/databus23/helm-diff --verify=false
-helm install www bitnami/nginx --version 13.0.0
-helm diff upgrade www bitnami/nginx --version 14.0.0
-helm upgrade www bitnami/nginx --version 14.0.0
-helm diff revision www 1 2
-helm plugin uninstall diff
-```
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Helm](/devops-notes/cvicenia/helm/#11--repozitár-a-pluginy): 3 cvičenia, spolu ~35 min.

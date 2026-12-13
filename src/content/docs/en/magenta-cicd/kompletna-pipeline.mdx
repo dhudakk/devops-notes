@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 import Pipeline from '../../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -465,54 +464,4 @@ Deployment frequency and lead time for changes — *Analyze → CI/CD Analytics*
 
 ## Exercises
 
-### 13.1 · Fix my pipeline
-
-Take my final `.gitlab-ci.yml` (above) and fix it following the "what I'd fix" list: bring back build and test with the cache, the scans through `ci/security.yml`, stages in the order build, test, scan, publish, containerize, deploy, remove the superfluous stage, and add `needs` so the deploy waits for both the tests and the image.
-
-<p class="practises">Practises: `stages`, `needs`, `include: local`, `rules`.</p>
-
-<Solution>
-The result is essentially the complete pipeline from this chapter. The key points:
-
-```yaml
-include:
-  - local: ci/security.yml
-
-stages: [build, test, scan, publish, containerize, deploy]
-
-containerize:
-  needs: [build]
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-
-deploy:
-  needs: [test, containerize]
-
-stop-staging:
-  stage: deploy
-  needs: []
-```
-
-`ci/security.yml` keeps the three templates. If the scans should go into the `scan` stage, add the jobs `secret_detection`, `sast`, `dependency_scanning` with `stage: scan` and `needs: []` to `ci/security.yml`.
-</Solution>
-
-### 13.2 · Scheduled expensive tests
-
-Add a job `performance-test` (stage `test`, script `gradle performanceTest`) that runs only in a scheduled pipeline, can be cancelled by a new push, and doesn't fail the pipeline when it fails. Where in GitLab do you set up a schedule for every night at 2:00?
-
-<p class="practises">Practises: `rules` with `schedule`, `interruptible`, `allow_failure`.</p>
-
-<Solution>
-```yaml
-performance-test:
-  stage: test
-  script:
-    - gradle performanceTest
-  interruptible: true
-  allow_failure: true
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-```
-
-The schedule: *Build → Pipeline schedules → New schedule*, cron `0 2 * * *`, target branch `main`.
-</Solution>
+This chapter's exercises are on the [Exercises → Magenta CI/CD Workshop](/devops-notes/en/cvicenia/magenta-cicd/#13--complete-pipeline) page with the rest of the course: 2 exercises, about 40 min in total.

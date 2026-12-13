@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **`terraform.tfstate`** je JSON s mapovaním kódu na skutočné resourcy (ID, atribúty, `serial`, `lineage`). Zapisuje sa po každom `apply`. Bez neho Terraform nevie, čo už existuje.
@@ -302,90 +301,4 @@ Na zverejnenie hodnôt známych až po apply (IP, MAC, ID) — pre človeka aj �
 
 ## Cvičenia
 
-### 6.1 · Migrácia state lokálne
-
-S priečinkom z cvičenia 2.1 (už aplikovaný, lokálny state) pridaj backend `local`, ktorý ukladá state do `../states/pozdrav.tfstate`. Urob migráciu a over, kde state je.
-
-<p class="practises">Precvičíš: blok `backend`, `terraform init` s migráciou.</p>
-
-<Solution>
-
-```hcl title="backend.tf"
-terraform {
-  backend "local" {
-    path = "../states/pozdrav.tfstate"
-  }
-}
-```
-
-```bash
-mkdir -p ../states
-terraform plan        # Error: Backend initialization required
-terraform init        # Do you want to copy existing state to the new backend? → yes
-ls -la terraform.tfstate ../states/
-# terraform.tfstate          0 B
-# ../states/pozdrav.tfstate  ~2 kB
-terraform state list  # local_file.pozdrav — state číta z novej cesty
-```
-
-Princíp je rovnaký ako pri S3 — mení sa len typ backendu.
-
-</Solution>
-
-### 6.2 · Premenná, local a output
-
-V tom istom priečinku: obsah súboru ber z premennej `pozdrav` (default `"Ahoj"`), meno súboru z `local.subor`. Pridaj output s cestou k súboru. Spusti `apply -var="pozdrav=Servus"` a vypíš output.
-
-<p class="practises">Precvičíš: `variable`, `locals`, `output`, `-var`, `terraform output`.</p>
-
-<Solution>
-
-```hcl
-variable "pozdrav" {
-  type    = string
-  default = "Ahoj"
-}
-
-locals {
-  subor = "${path.module}/pozdrav.txt"
-}
-
-resource "local_file" "pozdrav" {
-  filename = local.subor
-  content  = "${var.pozdrav}, Terraform!\n"
-}
-
-output "cesta" {
-  value = local_file.pozdrav.filename
-}
-```
-
-```bash
-terraform apply -var="pozdrav=Servus"
-cat pozdrav.txt          # Servus, Terraform!
-terraform output cesta   # "./pozdrav.txt"
-```
-
-</Solution>
-
-### 6.3 · Nový projekt z kópie
-
-Kopíruješ `01-single-instance` do `05-test`. Napíš presný postup, aby nový projekt nepoškodil state toho starého.
-
-<p class="practises">Precvičíš: kopírovanie priečinka, unikátny `key`.</p>
-
-<Solution>
-
-```bash
-mkdir ~/05-test && cd ~/05-test
-cp ../01-single-instance/*.tf ../01-single-instance/mount_VM.sh .
-uuidgen                                  # nové UUID
-vim backend.tf                           # key = "student-<NOVÉ-UUID>/terraform.tfstate"
-vim locals.tf instance.tf                # iná IP, mená resourcov…
-terraform init                           # nová, prázdna inicializácia
-terraform plan                           # musí ukázať len pridanie, nič „to destroy“
-```
-
-Kopíruj len `*.tf` (a skripty), nie `.terraform/` a `terraform.tfstate*`. Keby `plan` po zmene `key` ukázal *destroy* alebo *No changes*, `key` ukazuje na existujúci state — zastav sa.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Terraform](/devops-notes/cvicenia/terraform/#6--remote-state-a-premenné): 3 cvičenia, spolu ~25 min.

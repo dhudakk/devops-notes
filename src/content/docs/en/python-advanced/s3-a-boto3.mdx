@@ -213,7 +213,6 @@ from botocore.exceptions import ClientError
 from constants import BUCKET_NAME, CSV_HEADER, DATASET_FILE
 from helpers import get_storage
 
-
 @task(task_display_name="Publish Data")
 def publish_data(line: str) -> None:
     """Download the dataset from S3, append the line, upload it back."""
@@ -259,7 +258,6 @@ The instructor finally went with `mkstemp` + `finally`. A working version with `
 
 ```python
 from tempfile import NamedTemporaryFile
-
 
 @task(task_display_name="Publish Data")
 def publish_data(line: str) -> None:
@@ -311,15 +309,4 @@ A pair (file descriptor, path). `_` is the conventional name for a value we do n
 
 ## Exercises
 
-### 17.1 · Listing datasets in a bucket
-
-Write a function `list_datasets(bucket) -> list[str]` that returns the sorted keys of all `.csv` objects in the bucket.
-
-<Solution>
-```python
-def list_datasets(bucket) -> list[str]:
-    return sorted(obj.key for obj in bucket.objects.all() if obj.key.endswith(".csv"))
-```
-
-If there may be many objects, filter on the server by prefix instead: `bucket.objects.filter(Prefix="kosice")`.
-</Solution>
+This chapter's exercises are on the [Exercises → Python Advanced](/devops-notes/en/cvicenia/python-advanced/#17--s3-and-boto3) page with the rest of the course: 1 exercise, about 5 min in total.

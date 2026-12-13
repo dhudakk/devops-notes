@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 import Pipeline from '../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -256,7 +255,6 @@ from constants import RECEIVERS_VAR, S3_CONN
 
 logger = logging.getLogger(__name__)
 
-
 def get_storage():
     """Return a boto3 S3 resource for the RustFS connection."""
     conn = BaseHook.get_connection(S3_CONN)
@@ -266,7 +264,6 @@ def get_storage():
         aws_access_key_id=conn.login,
         aws_secret_access_key=conn.password,
     )
-
 
 def send_notification(title: str, body: str) -> None:
     """Send a push notification to every receiver from the Variable (one per line)."""
@@ -309,12 +306,10 @@ from tasks import is_rustfs_alive
 
 logger = logging.getLogger(__name__)
 
-
 @task.bash(task_display_name="Ping OpenWeatherMap")
 def is_service_alive_in_bash() -> str:
     conn = BaseHook.get_connection(WEATHER_CONN)
     return f"ping -c 1 -w 2 {conn.host}"
-
 
 @task(
     task_display_name="OpenWeatherMap Healthcheck",
@@ -328,13 +323,11 @@ def is_service_alive() -> None:
     if response.status_code != HTTPStatus.OK:
         raise AirflowException(f"OpenWeatherMap unavailable: HTTP {response.status_code}")
 
-
 @task(task_display_name="Get Locations")
 def get_locations() -> list[str]:
     """Cities for this run — from the Trigger form, or the default from the Variable."""
     context = get_current_context()
     return context["params"]["query"]
-
 
 @task(task_display_name="Scrape Data")
 def scrape_data(query: str) -> dict:
@@ -352,7 +345,6 @@ def scrape_data(query: str) -> dict:
         raise AirflowFailException(f"Cannot get weather for {query}: {response.text}")
     return response.json()
 
-
 @task(task_display_name="Validate Data")
 def validate_data(payload: dict) -> dict:
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
@@ -362,7 +354,6 @@ def validate_data(payload: dict) -> dict:
         logger.error("Unexpected data from the service: %s", error.message)
         raise AirflowFailException("The data does not match the schema.") from error
     return payload
-
 
 @task(task_display_name="Process Data")
 def process_data(data: dict) -> str:
@@ -378,7 +369,6 @@ def process_data(data: dict) -> str:
     ]
     return ",".join(str(value) for value in values)
 
-
 @task(task_display_name="Notify")
 def notify(data: dict) -> None:
     send_notification(
@@ -389,7 +379,6 @@ def notify(data: dict) -> None:
             f"tlak {data['main']['pressure']} hPa."
         ),
     )
-
 
 # one city at a time: all mapped instances append to the same dataset.csv
 @task(
@@ -418,7 +407,6 @@ def publish_data(line: str) -> None:
     finally:
         path.unlink(missing_ok=True)  # runs even when something above fails
 
-
 @task_group(
     group_id="tg_healthcheck",
     group_display_name="Healthcheck",
@@ -426,7 +414,6 @@ def publish_data(line: str) -> None:
 )
 def tg_healthcheck():
     return [is_service_alive_in_bash(), is_service_alive(), is_rustfs_alive()]
-
 
 @task_group(
     group_display_name="Weather Ingestion",
@@ -438,7 +425,6 @@ def tg_weather_ingestion(query: str):
     notify(valid_data)
     line = process_data(valid_data)
     publish_data(line)
-
 
 @dag(
     "weather_scraper",
@@ -460,7 +446,6 @@ def tg_weather_ingestion(query: str):
 def main():
     locations = tg_healthcheck() >> get_locations()
     tg_weather_ingestion.expand(query=locations)
-
 
 if __name__ == "__main__":
     main().test()
@@ -493,7 +478,6 @@ from helpers import get_storage, send_notification
 from tasks import is_rustfs_alive
 
 logger = logging.getLogger(__name__)
-
 
 @task(task_display_name="Create Report")
 def create_report() -> None:
@@ -529,11 +513,9 @@ def create_report() -> None:
     finally:
         path.unlink(missing_ok=True)
 
-
 @task(task_display_name="Notify")
 def notify_report() -> None:
     send_notification(title="Midnight report", body=f"Nový report {REPORT_FILE} je pripravený.")
-
 
 @dag(
     "midnight_report",
@@ -546,7 +528,6 @@ def notify_report() -> None:
 )
 def main():
     is_rustfs_alive() >> create_report() >> notify_report()
-
 
 main()
 ```
@@ -590,30 +571,4 @@ Autoescape nahrádza znaky HTML (`<`, `>`, `&`) entitami — ochrana pre HTML st
 
 ## Cvičenia
 
-### 21.1 · Počet meraní v reporte
-
-Dopíš do šablóny pod tabuľku riadok *Spolu meraní: N* a do modelu nič nepridávaj.
-
-<Solution>
-```jinja
-Spolu meraní: **{{ data | length }}**
-```
-
-`| length` je Jinja **filter** — upraví hodnotu pred vypísaním (tu dĺžka zoznamu). Ďalšie: `upper`, `round(1)`, `default("–")`…
-</Solution>
-
-### 21.2 · Iba posledné meranie každého mesta
-
-Uprav `create_report`, aby model obsahoval len **posledný** záznam každého mesta (napr. pre report o aktuálnom počasí).
-
-<Solution>
-```python
-latest = {}
-with open(path, encoding="utf-8") as file:
-    for row in csv.DictReader(file, delimiter=","):
-        latest[row["name"]] = row          # later rows overwrite earlier ones
-model["data"] = list(latest.values())
-```
-
-Kľúčom slovníka je mesto, takže každý ďalší riadok toho istého mesta prepíše predošlý — ostane posledný.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – pokročilé](/devops-notes/cvicenia/python-advanced/#21--polnočný-report): 2 cvičenia, spolu ~15 min.

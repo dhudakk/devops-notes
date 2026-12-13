@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **click** robí z funkcie CLI príkaz: `@click.command`, `@click.argument`, `@click.option` — `--help` dostaneš zadarmo.
@@ -95,7 +94,6 @@ Na rovnakom princípe stoja webové rámce Flask či FastAPI — `@app.get("/inf
 
 ```python
 import click
-
 
 @click.command(help="Download current weather conditions in CSV format.")
 @click.argument("query")
@@ -190,16 +188,13 @@ def f1():
     print(">> f1()")
     10 / 0
 
-
 def f2():
     print(">> f2()")
     f1()
 
-
 def f3():
     print(">> f3()")
     f2()
-
 
 f3()
 ```
@@ -261,7 +256,6 @@ import pendulum
 URL = "https://api.openweathermap.org/data/2.5/weather"
 DATASET = "dataset.csv"
 
-
 def scrape_data(query: str, appid: str, units: str) -> dict:
     """Download the current weather for `query` from openweathermap.org."""
     print(">> Scraping Data")
@@ -276,7 +270,6 @@ def scrape_data(query: str, appid: str, units: str) -> dict:
         sys.exit(f"Error: Unexpected response {response.status_code}.")
 
     return response.json()
-
 
 def process_data(data: dict) -> str:
     """Pick the values we care about and return them as one CSV line."""
@@ -294,13 +287,11 @@ def process_data(data: dict) -> str:
     ]
     return ";".join(str(value) for value in values)
 
-
 def publish_data(entry: str) -> None:
     """Append the CSV line to the dataset file."""
     print(">> Publishing Data")
     with open(DATASET, mode="a", encoding="utf-8") as dataset:
         print(entry, file=dataset)
-
 
 @click.command(help="Download current weather conditions in CSV format.")
 @click.argument("query")
@@ -318,7 +309,6 @@ def main(query: str, appid: str, units: str) -> None:
     data = scrape_data(query, appid, units)
     entry = process_data(data)
     publish_data(entry)
-
 
 if __name__ == "__main__":
     main()
@@ -383,41 +373,4 @@ Pomenovaná konštanta hovorí, čo číslo znamená — kód je čitateľnejš�
 
 ## Cvičenia
 
-### 6.1 · Výpadok siete
-
-Keď server nie je dostupný, `httpx.get()` vyvolá výnimku `httpx.ConnectError` (podtrieda `httpx.RequestError`) a workflow skončí dlhým stack trace. Ošetri ju v `scrape_data()` tak, aby program vypísal zrozumiteľnú správu a skončil s exit kódom 1.
-
-<Solution>
-```python
-def scrape_data(query: str, appid: str, units: str) -> dict:
-    print(">> Scraping Data")
-    params = {"q": query, "appid": appid, "units": units}
-    try:
-        response = httpx.get(URL, params=params, timeout=10)
-    except httpx.RequestError as error:
-        sys.exit(f"Error: Cannot reach openweathermap.org ({error}).")
-    ...
-```
-
-`httpx.RequestError` zachytí výpadok spojenia aj timeout. Do správy pridaj text výnimky, nech vieš, čo sa stalo.
-</Solution>
-
-### 6.2 · Voliteľný výstupný súbor
-
-Pridaj option `--output` s predvolenou hodnotou `dataset.csv` a odovzdaj ju do `publish_data()`.
-
-<Solution>
-```python
-@click.option("--output", default="dataset.csv", show_default=True, help="CSV file to append to.")
-def main(query: str, appid: str, units: str, output: str) -> None:
-    data = scrape_data(query, appid, units)
-    entry = process_data(data)
-    publish_data(entry, output)
-
-
-def publish_data(entry: str, path: str) -> None:
-    print(">> Publishing Data")
-    with open(path, mode="a", encoding="utf-8") as dataset:
-        print(entry, file=dataset)
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – pokročilé](/devops-notes/cvicenia/python-advanced/#6--cli-a-výnimky): 2 cvičenia, spolu ~20 min.

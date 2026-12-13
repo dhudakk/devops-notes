@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Obrazy patria do **Artifactory** (Docker repozitáre, OCI artefakty, Helm charty). Starý register **MTR** je od októbra 2026 len na čítanie a v novembri 2026 končí.
@@ -157,52 +156,4 @@ Prejdeš na novší, konkrétny tag základného obrazu s opravou (napr. `17.0.1
 
 ## Cvičenia
 
-### 8.1 · config.json ručne
-
-Pre používateľa `svc` s tokenom `abc123` a register `registry.example.com` vyrob obsah `config.json` pre Kaniko príkazom v shelli. Over, že `auth` sa dá dekódovať späť.
-
-<p class="practises">Precvičíš: formát Docker `config.json`, `base64`, `printf`.</p>
-
-<Solution>
-```bash
-REGISTRY=registry.example.com
-AUTH=$(printf '%s:%s' svc abc123 | base64 | tr -d '\n')
-echo "{\"auths\":{\"${REGISTRY}\":{\"auth\":\"${AUTH}\"}}}"
-# {"auths":{"registry.example.com":{"auth":"c3ZjOmFiYzEyMw=="}}}
-
-echo c3ZjOmFiYzEyMw== | base64 --decode
-# svc:abc123
-```
-
-Dekódovanie ukazuje, prečo je to stále tajomstvo — base64 je len kódovanie.
-</Solution>
-
-### 8.2 · Push s overením
-
-Uprav job z kapitoly tak, aby pushol obraz s tagom SHA commitu, **iba** na `main`, a aby `config.json` nikdy nevypisoval do logu.
-
-<p class="practises">Precvičíš: Kaniko push, `rules`, práca s tajomstvami v jobe.</p>
-
-<Solution>
-```yaml
-containerize:
-  stage: containerize
-  image:
-    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
-    entrypoint: [""]
-  before_script:
-    - mkdir -p /kaniko/.docker
-    - |
-      echo "{\"auths\":{\"${REGISTRY}\":{\"auth\":\"$(printf '%s:%s' "${ARTIFACTORY_USER}" "${ARTIFACTORY_TOKEN}" | base64 | tr -d '\n')\"}}}" \
-        > /kaniko/.docker/config.json
-  script:
-    - /kaniko/executor
-      --context "${CI_PROJECT_DIR}"
-      --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
-      --destination "${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-```
-
-Žiadny `cat` ani `echo` súboru. Maskovanie by base64 hodnotu v logu neskrylo — maskuje sa len presná hodnota `ARTIFACTORY_TOKEN`, nie jej zakódovaná podoba.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Magenta CI/CD workshop](/devops-notes/cvicenia/magenta-cicd/#8--docker-v-artifactory): 2 cvičenia, spolu ~20 min.

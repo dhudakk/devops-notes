@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Kontajner je **stavový stroj**: `created` → `running` ⇄ `paused`, `running` → `exited` → `running` …, nakoniec zmazaný.
@@ -117,41 +116,4 @@ Beží a neodpovedá. Spadnutý kontajner sa dá automaticky reštartovať; zase
 
 ## Cvičenia
 
-### 5.1 · Prejdi všetkými stavmi
-
-V jednom termináli sleduj stav kontajnera `clock` cez `watch`. V druhom ho postupne prever stavmi *created*, *running*, *paused*, *running*, *exited*, *running* a nakoniec ho zmaž jedným príkazom bez zastavenia.
-
-<p class="practises">Precvičíš: `create`, `start`, `pause`, `unpause`, `stop`, `rm --force`.</p>
-
-<Solution>
-```bash
-# terminál 1
-watch -d -n 1 "docker container inspect --format '{{.State.Status}}' clock"
-
-# terminál 2
-docker container create --name clock bletvaska/clock    # created
-docker container start clock                            # running
-docker container pause clock                            # paused
-docker container unpause clock                          # running
-docker container stop clock                             # exited
-docker container start clock                            # running
-docker container rm --force clock                       # zmazaný
-```
-</Solution>
-
-### 5.2 · Prežije reštart?
-
-Spusti dva kontajnery `nginx` na portoch 8080 a 8081, jeden s `--restart always`, druhý bez politiky. Reštartuj Docker (`sudo systemctl restart docker`) a porovnaj ich stav.
-
-<p class="practises">Precvičíš: `--restart`, správanie po reštarte démona.</p>
-
-<Solution>
-```bash
-docker container run -d --name web-always --restart always -p 8080:80 nginx
-docker container run -d --name web-none -p 8081:80 nginx
-sudo systemctl restart docker
-docker container ls --all
-# web-always  Up …
-# web-none    Exited …
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Docker](/devops-notes/cvicenia/docker/#5--životný-cyklus): 2 cvičenia, spolu ~15 min.

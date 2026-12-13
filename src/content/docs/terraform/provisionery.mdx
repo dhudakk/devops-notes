@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Provisioner dávaj do **`null_resource`** (alebo `terraform_data`), nie do VM. Zmena príkazu potom nahradí len prázdny „null“ resource, nie celú VM.
@@ -296,78 +295,4 @@ Provisioner v inštancii patrí do lifecycle VM — zmena alebo zlyhanie označ�
 
 ## Cvičenia
 
-### 7.1 · local-exec lokálne
-
-Bez cloudu: vytvor `null_resource` s triggerom `timestamp()` a `local-exec`, ktorý zapíše dátum do `beh.log` (pripisovaním). Spusti `apply` trikrát. Koľko riadkov má `beh.log` a čo ukáže `plan`?
-
-<p class="practises">Precvičíš: `null_resource`, `triggers`, `local-exec`.</p>
-
-<Solution>
-
-```hcl
-resource "null_resource" "beh" {
-  triggers = {
-    build_number = timestamp()
-  }
-
-  provisioner "local-exec" {
-    command = "date >> beh.log"
-  }
-}
-```
-
-```bash
-terraform init                         # stiahne hashicorp/null
-terraform apply -auto-approve          # 3×
-wc -l beh.log                          # 3
-terraform plan                         # null_resource.beh must be replaced
-```
-
-`timestamp()` sa mení pri každom pláne, takže provisioner sa spustí pri každom apply.
-
-</Solution>
-
-### 7.2 · Trigger podľa obsahu
-
-Uprav cvičenie 7.1 tak, aby sa provisioner spustil len vtedy, keď sa zmení súbor `skript.sh`, ktorý `local-exec` spúšťa.
-
-<p class="practises">Precvičíš: `triggers` s hashom súboru, funkcie `filemd5`/`file`.</p>
-
-<Solution>
-
-```hcl
-resource "null_resource" "beh" {
-  triggers = {
-    skript = filemd5("${path.module}/skript.sh")
-  }
-
-  provisioner "local-exec" {
-    command = "sh skript.sh"
-  }
-}
-```
-
-Kým sa `skript.sh` nezmení, `plan` hlási *No changes*. Po úprave skriptu sa hash zmení a null_resource sa nahradí. Rovnako sa dá viazať na VM: `instance_id = openstack_compute_instance_v2.student-vm.id`.
-
-</Solution>
-
-### 7.3 · Inventár pre dve IP
-
-Napíš `printf`, ktorý do `inventory-test` zapíše skupinu `[server]` s dvomi hostami `<IP_VM1>` a `<IP_VM2>`, každý na samostatnom riadku s `ansible_ssh_user=ubuntu`. Over v shelli.
-
-<p class="practises">Precvičíš: `printf` s viacerými argumentmi.</p>
-
-<Solution>
-
-```bash
-printf '[server]\n' > inventory-test
-printf '%s ansible_ssh_user=ubuntu\n' '<IP_VM1>' '<IP_VM2>' >> inventory-test
-cat inventory-test
-# [server]
-# <IP_VM1> ansible_ssh_user=ubuntu
-# <IP_VM2> ansible_ssh_user=ubuntu
-```
-
-`printf` zopakuje formát pre každý ďalší argument. Na kurze sa pri dvoch VM robili radšej dva samostatné inventáre ([8. kapitola](/devops-notes/terraform/count/#dve-vm-cez-count)).
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Terraform](/devops-notes/cvicenia/terraform/#7--provisionery): 3 cvičenia, spolu ~25 min.

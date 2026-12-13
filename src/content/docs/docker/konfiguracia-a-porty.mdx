@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Twelve-Factor App**, 3. faktor: čo sa mení **medzi nasadeniami** (adresy, heslá, API kľúče) patrí do **premenných prostredia**, nie do kódu ani do konfiguráku v obraze.
@@ -216,45 +215,4 @@ Nie. Je to iba dokumentácia, na ktorom porte aplikácia počúva. Port sa otvor
 
 ## Cvičenia
 
-### 4.1 · Počasie v Bratislave
-
-Spusti kontajner z obrazu `bletvaska/weather` s menom `weather`, ktorý bude každých 30 sekúnd sťahovať počasie pre Bratislavu. Potrebný API kľúč dodaj cez premennú prostredia. Over premenné vo vnútri kontajnera.
-
-<p class="practises">Precvičíš: `--env`, `printenv`, dokumentácia obrazu.</p>
-
-<Solution>
-```bash
-docker container run --rm -it \
-  --name weather \
-  --env WEATHER_QUERY=Bratislava \
-  --env WEATHER_UPDATE_INTERVAL=30 \
-  --env WEATHER_TOKEN=<API_KEY> \
-  bletvaska/weather
-
-# v druhom termináli
-docker container exec weather printenv | grep WEATHER
-```
-
-Mená premenných sú v dokumentácii obrazu na Docker Hube. Kľúč si vytvoríš na openweathermap.org.
-</Solution>
-
-### 4.2 · Dve mestá, dva porty
-
-Premenné pre Bratislavu presuň do `local.env`. Spusti dva kontajnery: Bratislavu na porte 9000 a Košice na porte 8000 (Košice cez `--env`, kľúč zo súboru). Over v prehliadači a zisti obom stav cez `inspect`.
-
-<p class="practises">Precvičíš: `--env-file`, priorita premenných, `--publish`, `inspect --format`.</p>
-
-<Solution>
-```bash
-docker container run -d --rm --name weather-ba \
-  --env-file local.env --publish 9000:8000 bletvaska/weather:2023.12
-
-docker container run -d --rm --name weather-ke \
-  --env-file local.env --env WEATHER_QUERY=Košice \
-  --publish 8000:8000 bletvaska/weather:2023.12
-
-docker container inspect --format '{{.Name}} {{.State.Status}}' weather-ba weather-ke
-```
-
-`http://localhost:9000` ukáže Bratislavu, `http://localhost:8000` Košice. `--env` prepíše hodnotu zo súboru.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Docker](/devops-notes/cvicenia/docker/#4--konfigurácia-a-porty): 2 cvičenia, spolu ~15 min.

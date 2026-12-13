@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - `docker version` shows the **client** and **server** (Docker Engine) versions and the API version. `docker info` = details (memory, kernel, `Docker Root Dir`…).
@@ -169,36 +168,4 @@ Official image or verified publisher, pull count, date of last update, and quali
 
 ## Exercises
 
-### 2.1 · First run
-
-Check the Docker version, run `hello-world` twice, and notice the difference in output. Then list the local images.
-
-<p class="practises">Practises: `docker version`, `docker container run`, `docker image ls`.</p>
-
-<Solution>
-```bash
-docker version
-docker container run hello-world     # Unable to find image … Pulling …
-docker container run hello-world     # straight to Hello from Docker!
-docker image ls                      # hello-world:latest
-```
-</Solution>
-
-### 2.2 · A process on the host
-
-Run `bletvaska/weather` in one terminal. In a second one, find its process on the host, then get inside the container and find the app's PID there.
-
-<p class="practises">Practises: `ps aux`, `docker container exec`, PID 1.</p>
-
-<Solution>
-```bash
-# terminal 1
-docker container run bletvaska/weather
-
-# terminal 2
-ps aux | grep weather                      # a process with a PID on the host
-docker container ls                        # container name, e.g. charming_ganguli
-docker container exec -it charming_ganguli /bin/bash
-cat /proc/1/cmdline                        # python -m weather → PID 1
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Docker](/devops-notes/en/cvicenia/docker/#2--first-containers) page with the rest of the course: 2 exercises, about 7 min in total.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **GitHub** — the best known, mostly personal and open source projects. **GitLab** — companies often host it on their own server (cheaper, reachable only through VPN). Functionally they are very similar.
@@ -166,22 +165,4 @@ Access to the API and repositories from scripts and automation (and over HTTPS i
 
 ## Exercises
 
-### 7.1 · A repository via the web
-
-On GitHub (or GitLab) create a new repository `git-course` with a README and the Python `.gitignore` template. Browse the commit history and find where visibility and members are set.
-
-<p class="practises">Practises: finding your way around the web interface.</p>
-
-<Solution>
-GitHub: **New repository** → name `git-course`, *Public/Private*, tick *Add a README file*, *.gitignore template: Python* → **Create repository**. The first commit, *Initial commit*, was made by the web. Visibility: **Settings → General → Danger Zone → Change visibility**. Members: **Settings → Collaborators**. On GitLab: **New project → Create blank project**, members under **Manage → Members**.
-</Solution>
-
-### 7.2 · Environments
-
-A team has `dev`, `test`, and `main` branches. Describe how a new feature reaches customers and which branch you would make protected.
-
-<p class="practises">Practises: branches per environment, merge requests, protected branches.</p>
-
-<Solution>
-The developer pushes the feature (through a feature branch and a merge request) to `dev` and checks it on the development server. Then a merge request `dev` → `test` — testers test it. When everything is fine, a merge request `test` → `main` and a production deployment at a time when the fewest people use the system. At least `main` should be protected (often `test` too), so nobody can push to it directly.
-</Solution>
+This chapter's exercises are on the [Exercises → Git](/devops-notes/en/cvicenia/git/#7--github-and-gitlab) page with the rest of the course: 2 exercises, about 8 min in total.

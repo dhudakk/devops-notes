@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Pod** je najmenšia jednotka, ktorú v Kubernetes vieš nasadiť. **Pod nie je kontajner** — môže v ňom bežať viac kontajnerov, ktoré zdieľajú jednu IP adresu.
@@ -201,21 +200,4 @@ Nič — je preč a nikto ho neobnoví. Obnovu zabezpečí až deployment (Repli
 
 ## Cvičenia
 
-### 3.1 · Weather v pode
-
-Spusti pod `weather` z obrazu `bletvaska/weather`. Vypíš posledné dva riadky logu a sleduj ďalšie. Zisti hostname v kontajneri, IP adresu podu a z akého registra sa obraz stiahol. Sprístupni aplikáciu na porte 8081 tak, aby fungovala z tvojho počítača, a na záver pod zmaž.
-
-<p class="practises">Precvičíš: `run`, `logs`, `exec`, `describe`, `port-forward`, `delete`.</p>
-
-<Solution>
-```bash
-kubectl run weather --image bletvaska/weather
-kubectl get pods
-kubectl logs pod/weather --follow --tail 2      # Ctrl+C ukončí
-kubectl exec weather -- hostname                # weather
-kubectl describe pod/weather                    # IP: 10.42.…, Image ID: docker.io/bletvaska/weather@sha256:…
-kubectl port-forward --address 0.0.0.0 pod/weather 8081:8000
-# prehliadač: http://<IP>:8081
-kubectl delete pod/weather
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Kubernetes](/devops-notes/cvicenia/kubernetes/#3--pody): 1 cvičenie, spolu ~10 min.

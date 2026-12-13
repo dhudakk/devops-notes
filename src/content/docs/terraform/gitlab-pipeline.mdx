@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Manifesty sú v **`manifest/<priečinok>/`**, `.gitlab-ci.yml` v **koreni** repozitára. Každý priečinok má vlastný `backend.tf` s novým UUID.
@@ -335,58 +334,4 @@ Provider `opentelekomcloud` ho nemá — disk je `opentelekomcloud_blockstorage_
 
 ## Cvičenia
 
-### 12.1 · Druhá VM v pipeline
-
-Pridaj do repozitára `manifest/02-simple_instance` s druhou IP a do `.gitlab-ci.yml` joby pre ňu. Čo všetko musíš zmeniť?
-
-<p class="practises">Precvičíš: kopírovanie projektu, nové UUID, joby v `.gitlab-ci.yml`.</p>
-
-<Solution>
-
-```bash
-cp -r manifest/01-simple_instance manifest/02-simple_instance
-uuidgen    # → nový key v manifest/02-simple_instance/backend.tf
-```
-
-V `02`: `locals.tf` → `<IP_VM2>`, `instance.tf` → meno VM `student-vm02`. Do `.gitlab-ci.yml` skopíruj oba joby a všade zmeň `01-simple_instance` na `02-simple_instance` (aj v `changes`, `artifacts` a `needs`):
-
-```yaml
-plan:02-simple:
-  stage: plan_vm
-  script:
-    - cd ./manifest/02-simple_instance
-    - terraform init
-    - terraform plan -out=$PLAN
-  artifacts:
-    paths:
-      - ./manifest/02-simple_instance/$PLAN
-  only:
-    changes:
-      - manifest/02-simple_instance/**/*
-    refs:
-      - merge_requests
-      - main
-```
-
-To je úloha 4. dňa.
-
-</Solution>
-
-### 12.2 · Plán v pipeline lokálne
-
-Bez GitLabu nasimuluj dva joby: v jednom priečinku urob `plan -out=plan.tfplan` (projekt z cvičenia 2.1), skopíruj celý priečinok inam (ako artefakt + checkout) a tam urob `init` a `apply -input=false plan.tfplan`.
-
-<p class="practises">Precvičíš: odovzdanie plánu medzi jobmi, `-input=false`.</p>
-
-<Solution>
-
-```bash
-cd job1 && terraform init && terraform plan -out=plan.tfplan
-cp -r ../job1 ../job2 && cd ../job2 && rm -rf .terraform
-terraform init
-terraform apply -input=false plan.tfplan
-```
-
-Plán je viazaný na state. Ak sa state medzi plánom a apply zmení (iný apply), Terraform hlási *Saved plan is stale* a plán treba urobiť znova. S lokálnym state ho musíš skopírovať spolu s plánom. V pipeline je state v S3, takže oba joby vidia ten istý.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Terraform](/devops-notes/cvicenia/terraform/#12--pipeline-pre-terraform): 2 cvičenia, spolu ~30 min.

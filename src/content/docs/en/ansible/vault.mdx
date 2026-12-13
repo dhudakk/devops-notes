@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Ansible gets the `sudo` password in three ways: **`-K`** (`--ask-become-pass`, one for all hosts), **`ansible_become_pass`** in the inventory (plain text — bad), or a **variable from an encrypted file**.
@@ -257,100 +256,4 @@ Permissions (`chmod 600`, owned only by the account that runs the playbooks), st
 
 ## Exercises
 
-### 8.1 · Sudo with a password
-
-On Ubuntu, set a password for the `ubuntu` user and remove `NOPASSWD`. Check that `ansible-playbook common.yml --tags install` now fails and passes with `-K`.
-
-<p class="practises">Practises: `passwd`, `visudo`, `-K`.</p>
-
-<Solution>
-
-On Ubuntu:
-
-```bash
-sudo passwd ubuntu                                  # the same password twice!
-sudo visudo -f /etc/sudoers.d/90-cloud-init-users   # NOPASSWD:ALL → ALL
-sudo -k && sudo echo test                           # asks for the password
-```
-
-On Debian:
-
-```bash
-ansible-playbook common.yml --tags install          # Missing sudo password
-ansible-playbook common.yml --tags install -K       # BECOME password: …
-```
-
-`sudo -k` forgets the cached authentication, so `sudo` really asks.
-
-</Solution>
-
-### 8.2 · The password in the vault
-
-Store the password in an encrypted `secrets.yml`, map it to `ansible_become_pass`, put the vault password in `.vault_pass` and `ansible.cfg`, and load `secrets.yml` in the playbook. The playbook must run without extra options.
-
-<p class="practises">Practises: `ansible-vault`, mapping in the inventory, `vault_password_file`, `vars_files`.</p>
-
-<Solution>
-
-```bash
-ansible-vault create secrets.yml        # vault password: test
-# ubuntu_pass: <UBUNTU_PASSWORD>
-echo test > .vault_pass && chmod 600 .vault_pass
-echo .vault_pass >> .gitignore
-```
-
-```ini title="hosts"
-ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu  ansible_become_pass="{{ ubuntu_pass }}"
-```
-
-```ini title="ansible.cfg"
-[defaults]
-inventory=hosts
-vault_password_file=.vault_pass
-```
-
-```yaml title="common.yml (start)"
-- name: Common playbook
-  hosts:
-    - ubuntu
-  vars_files:
-    - secrets.yml
-  tasks:
-    ...
-```
-
-```bash
-ansible-playbook common.yml
-ansible-vault view secrets.yml          # no prompt — the password comes from .vault_pass
-```
-
-</Solution>
-
-### 8.3 · A single encrypted value
-
-Encrypt the string `wordpress123` as the variable `db_pass` and print it in a playbook with the `debug` module.
-
-<p class="practises">Practises: `encrypt_string`, `!vault`.</p>
-
-<Solution>
-
-```bash
-ansible-vault encrypt_string 'wordpress123' --name 'db_pass'
-```
-
-Paste the output into the play's `vars`:
-
-```yaml
-  vars:
-    db_pass: !vault |
-      $ANSIBLE_VAULT;1.1;AES256
-      ...
-  tasks:
-    - name: Show db password
-      ansible.builtin.debug:
-        msg: "{{ db_pass }}"
-```
-
-The vault password comes from `vault_password_file`. ansible-core 2.22 replaces vault values in the output with `$REDACTED$` — for the check it's enough that the task ran without a decryption error.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Ansible](/devops-notes/en/cvicenia/ansible/#8--ansible-vault) page with the rest of the course: 3 exercises, about 30 min in total.

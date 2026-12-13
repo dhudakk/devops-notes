@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 import Pipeline from '../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -328,51 +327,4 @@ Manifesty obsahujú `${NAMESPACE}`, `${IMAGE_NAME}` a ďalšie premenné a `kube
 
 ## Cvičenia
 
-### 10.1 · Vyrenderuj manifesty lokálne
-
-Bez klastra: vytvor priečinok `k8s/` so `service.yaml` (z kapitoly), nastav `NAMESPACE` a spusti render slučku z deploy jobu. Potom premenuj premennú na `NAMESPCE` (preklep) a pozri sa, čo vznikne.
-
-<p class="practises">Precvičíš: `envsubst`, render slučka, ladenie cez `cat`.</p>
-
-<Solution>
-```bash
-export NAMESPACE=anna-telecoffee
-mkdir -p rendered
-for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
-grep namespace rendered/service.yaml
-#   namespace: anna-telecoffee
-
-unset NAMESPACE; export NAMESPCE=anna-telecoffee
-for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
-grep namespace rendered/service.yaml
-#   namespace:
-```
-
-S preklepom zostane `namespace` prázdny — `kubectl apply -n` by objekt dal do namespace z `-n`, ale chyba by sa ľahko prehliadla. `envsubst` sa dá obmedziť na zoznam premenných: `envsubst '$NAMESPACE $IMAGE_NAME $IMAGE_TAG $INGRESS_HOST'` — ostatné `$…` nechá tak.
-</Solution>
-
-### 10.2 · ConfigMap pre aplikáciu
-
-Pridaj do `k8s/` ConfigMap `telecoffee-config` s kľúčom `SPRING_PROFILES_ACTIVE: production` a v deployment ho načítaj cez `envFrom` namiesto `env`. Zmení sa niečo v deploy jobe?
-
-<p class="practises">Precvičíš: ConfigMap, `envFrom`, `kubectl apply -f rendered/`.</p>
-
-<Solution>
-```yaml title="k8s/configmap.yaml"
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: telecoffee-config
-  namespace: ${NAMESPACE}
-data:
-  SPRING_PROFILES_ACTIVE: "production"
-```
-
-```yaml title="k8s/deployment.yaml (výrez kontajnera)"
-          envFrom:
-            - configMapRef:
-                name: telecoffee-config
-```
-
-Deploy job sa **nemení** — render slučka berie všetky `k8s/*.yaml` a `kubectl apply -f rendered/` aplikuje celý priečinok.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Magenta CI/CD workshop](/devops-notes/cvicenia/magenta-cicd/#10--kubernetes-a-caas): 2 cvičenia, spolu ~20 min.

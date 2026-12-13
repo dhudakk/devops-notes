@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Úrovne: `DEBUG` (10) < `INFO` (20) < `WARNING` (30) < `ERROR` (40) < `CRITICAL` (50). Zobrazia sa správy s úrovňou **≥ nastavenej**.
@@ -128,7 +127,6 @@ from http import HTTPStatus
 
 from airflow.sdk.exceptions import AirflowFailException
 
-
 @task(task_display_name="Scrape Data")
 def scrape_data(query: str) -> dict:
     logger.info("Scraping data for %s", query)
@@ -226,22 +224,4 @@ Oba ukončia task ako `failed`. Po `AirflowException` sa task zopakuje, ak má `
 
 ## Cvičenia
 
-### 14.1 · Rozlíš chyby podľa kódu
-
-Uprav `scrape_data` tak, aby pri `401` zalogoval WARNING *„check the API key“*, pri `404` WARNING *„unknown city“* a v oboch prípadoch zlyhal bez opakovania. Pri ostatných chybách nech zlyhá **s možnosťou opakovania**.
-
-<Solution variant="hint">
-`HTTPStatus.UNAUTHORIZED`, `HTTPStatus.NOT_FOUND`; pre ostatné chyby stačí `response.raise_for_status()` — vyvolá `httpx.HTTPStatusError`, čo je obyčajná výnimka.
-</Solution>
-
-<Solution>
-```python
-if response.status_code == HTTPStatus.UNAUTHORIZED:
-    logger.warning("401: check the API key in the connection")
-    raise AirflowFailException("Invalid API key.")
-if response.status_code == HTTPStatus.NOT_FOUND:
-    logger.warning("404: unknown city %s", query)
-    raise AirflowFailException(f"City {query} does not exist.")
-response.raise_for_status()   # other 4xx/5xx → ordinary exception → retries apply
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – pokročilé](/devops-notes/cvicenia/python-advanced/#14--logovanie-a-chyby): 1 cvičenie, spolu ~15 min.

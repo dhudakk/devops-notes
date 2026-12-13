@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Secrets and connection settings belong in a **Connection** (Admin → Connections), not in the code.
@@ -203,13 +202,4 @@ E.g. `weather_alert_email` — a project prefix, `snake_case`, lower case.
 
 ## Exercises
 
-### 11.1 · A different city without touching the code
-
-The DAG runs with the city from the `weather_city` Variable. Change the city to Poprad so it applies to scheduled runs too — in two ways: through the UI and through the CLI.
-
-<Solution>
-- **UI:** Admin → Variables → `weather_city` → edit to `poprad,sk`.
-- **CLI:** `airflow variables set weather_city poprad,sk`.
-
-The `AIRFLOW_VAR_WEATHER_CITY` environment variable would also work, but only for processes that see it, and it would store nothing.
-</Solution>
+This chapter's exercises are on the [Exercises → Python Advanced](/devops-notes/en/cvicenia/python-advanced/#11--connections-and-variables) page with the rest of the course: 1 exercise, about 5 min in total.

@@ -115,7 +115,6 @@ Modul **sh** (od *shell*) je extrémne user-friendly. Mechanizmus, ktorý dokume
 ```python
 from sh import ping
 
-
 @task(task_display_name="Ping OpenWeatherMap (sh)")
 def is_service_alive_sh() -> None:
     logger.info("Checking status of the service with sh module")
@@ -157,7 +156,6 @@ Služba môže byť nedostupná iba chvíľu. Task môže mať parametre, ktoré
 
 ```python
 from datetime import timedelta
-
 
 @task(retries=3, retry_delay=timedelta(seconds=10))
 def is_service_alive() -> None:
@@ -255,53 +253,4 @@ Overí iba, že je dostupný stroj, nie že na ňom beží služba. Navyše niek
 
 ## Cvičenia
 
-### 15.1 · Healthcheck cez otvorený port
-
-Napíš variant healthchecku, ktorý sa iba pokúsi pripojiť na `conn.host` a `conn.port` (TCP) s timeoutom 3 sekundy. Pri neúspechu vyvolá výnimku, aby sa task opakoval.
-
-<Solution variant="hint">
-Modul `socket` zo štandardnej knižnice má funkciu `socket.create_connection((host, port), timeout=3)`. Spojenie otvor cez `with`, nech sa hneď zatvorí.
-</Solution>
-
-<Solution>
-```python
-import socket
-
-
-@task(task_display_name="Port Healthcheck", retries=3, retry_delay=timedelta(seconds=30))
-def is_service_alive() -> None:
-    conn = BaseHook.get_connection("openweathermap")
-    try:
-        with socket.create_connection((conn.host, conn.port), timeout=3):
-            pass
-    except OSError as error:
-        raise AirflowException(f"Cannot connect to {conn.host}:{conn.port}: {error}") from error
-```
-
-`OSError` pokrýva odmietnuté spojenie, timeout aj neznámy host. Vyvolaná je obyčajná `AirflowException`, takže `retries` zaberú.
-</Solution>
-
-### 15.2 · Healthcheck HTTP HEAD s opakovaním
-
-Napíš `is_service_alive()` pre OpenWeatherMap cez `httpx.head` na koreň služby. Pri chybe spojenia alebo inom kóde ako 200 nech task zlyhá **a zopakuje sa** 3-krát s 30 s pauzou.
-
-<Solution>
-```python
-@task(
-    task_display_name="OpenWeatherMap Healthcheck",
-    retries=3,
-    retry_delay=timedelta(seconds=30),
-)
-def is_service_alive() -> None:
-    conn = BaseHook.get_connection("openweathermap")
-    url = f"{conn.schema}://{conn.host}:{conn.port}"
-    try:
-        response = httpx.head(url, follow_redirects=True, timeout=10)
-    except httpx.RequestError as error:
-        raise AirflowException(f"Service unavailable: {error}") from error
-    if response.status_code != HTTPStatus.OK:
-        raise AirflowException(f"Service unavailable. HTTP status: {response.status_code}")
-```
-
-`httpx.RequestError` zachytí nedostupný server aj timeout; `follow_redirects=True` je potrebné, lebo koreň služby presmerúva.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – pokročilé](/devops-notes/cvicenia/python-advanced/#15--healthcheck-a-retries): 2 cvičenia, spolu ~25 min.

@@ -1,0 +1,626 @@
+---
+title: "Python – pokročilé"
+description: "24 cvičení z kurzu Python – pokročilé, spolu približne 3 h 50 min."
+kind: exercises
+sidebar:
+  order: 10
+  label: "Python – pokročilé"
+---
+
+import Solution from '../../../components/Solution.astro';
+import Duration from '../../../components/Duration.astro';
+
+Všetky cvičenia z kapitol kurzu [Python – pokročilé](/devops-notes/python-advanced/) na jednom mieste. Pri každom je odhad, koľko by malo trvať, keď ho robíš sám a látku už poznáš.
+
+| Kapitola | Cvičenia | Čas |
+| --- | --- | --- |
+| [1 · Workflowy a ETL](#1--workflowy-a-etl) | 1 | ~10 min |
+| [2 · Príprava prostredia](#2--príprava-prostredia) | 1 | ~5 min |
+| [3 · Workflow v Pythone](#3--workflow-v-pythone) | 1 | ~10 min |
+| [4 · HTTP, JSON a slovníky](#4--http-json-a-slovníky) | 1 | ~10 min |
+| [5 · Spracovanie a CSV](#5--spracovanie-a-csv) | 1 | ~20 min |
+| [6 · CLI a výnimky](#6--cli-a-výnimky) | 2 | ~20 min |
+| [9 · Prvý DAG](#9--prvý-dag) | 1 | ~5 min |
+| [10 · Tasky a XCom](#10--tasky-a-xcom) | 1 | ~10 min |
+| [11 · Connections a Variables](#11--connections-a-variables) | 1 | ~5 min |
+| [12 · Validácia dát](#12--validácia-dát) | 1 | ~10 min |
+| [13 · Štruktúra projektu](#13--štruktúra-projektu) | 2 | ~10 min |
+| [14 · Logovanie a chyby](#14--logovanie-a-chyby) | 1 | ~15 min |
+| [15 · Healthcheck a retries](#15--healthcheck-a-retries) | 2 | ~25 min |
+| [16 · Skupiny taskov](#16--skupiny-taskov) | 1 | ~5 min |
+| [17 · S3 a boto3](#17--s3-a-boto3) | 1 | ~5 min |
+| [18 · Assety](#18--assety) | 1 | ~15 min |
+| [19 · Dynamické mapovanie](#19--dynamické-mapovanie) | 2 | ~20 min |
+| [20 · Notifikácie](#20--notifikácie) | 1 | ~15 min |
+| [21 · Polnočný report](#21--polnočný-report) | 2 | ~15 min |
+
+## 1 · Workflowy a ETL
+
+<p class="exercise-source">Z kapitoly [Workflowy a ETL](/devops-notes/python-advanced/workflow-a-etl/) · 1 cvičenie · ~10 min</p>
+
+### 1.1 · Rozšírený CSV riadok
+
+<Duration min={10} />
+
+Uprav Bash workflow tak, aby do `dataset.csv` ukladal aj vlhkosť (`main.humidity`) a krajinu (`sys.country`). Čas merania ulož namiesto Unix timestampu v čitateľnom tvare.
+
+<p class="practises">Precvičíš: `jq` cesty, `@csv`, pipe, `tee -a`.</p>
+
+<Solution variant="hint">
+jq má zabudovaný filter `todate`, ktorý prevedie Unix timestamp na dátum vo formáte ISO 8601: `.dt | todate`. Vo vnútri poľa ho daj do zátvoriek.
+</Solution>
+
+<Solution>
+```bash
+http https://api.openweathermap.org/data/2.5/weather \
+    q==kosice,sk appid==$APPID units==metric \
+  | jq -r '[(.dt | todate), .name, .sys.country, .main.temp, .main.humidity] | @csv' \
+  | tee -a dataset.csv
+```
+
+Výsledok: `"2026-05-19T13:07:18Z","Košice","SK",15.8,67`.
+</Solution>
+
+## 2 · Príprava prostredia
+
+<p class="exercise-source">Z kapitoly [Príprava prostredia](/devops-notes/python-advanced/prostredie/) · 1 cvičenie · ~5 min</p>
+
+### 2.1 · Projekt s vlastným prostredím
+
+<Duration min={5} />
+
+Na serveri vytvor priečinok `weather/`, v ňom virtuálne prostredie a nainštaluj `httpx`, `ipython` a `ruff`. Zapíš závislosti do `requirements.txt` a over, že `ipython` beží z prostredia.
+
+<Solution>
+```bash
+mkdir weather && cd weather
+python3 -m venv venv
+source venv/bin/activate
+pip install httpx ipython ruff
+pip freeze > requirements.txt
+which ipython        # /home/ubuntu/weather/venv/bin/ipython
+```
+</Solution>
+
+## 3 · Workflow v Pythone
+
+<p class="exercise-source">Z kapitoly [Prvý workflow v Pythone](/devops-notes/python-advanced/workflow-v-pythone/) · 1 cvičenie · ~10 min</p>
+
+### 3.1 · Štvrtá úloha
+
+<Duration min={10} />
+
+Pridaj do workflowu úlohu `report_data(entry: str) -> None`, ktorá vypíše `>> Reporting Data` a dĺžku CSV riadku. Zaraď ju za `publish_data` a over, že sa pri importe modulu (`python3 -c "import workflow"`) nič nespustí.
+
+<Solution>
+```python
+def report_data(entry: str) -> None:
+    """Prints a short report about the stored entry."""
+    print(">> Reporting Data")
+    print(f"Stored {len(entry)} characters")
+
+def main() -> None:
+    measurement = scrape_data()
+    csv_entry = process_data(measurement)
+    publish_data(csv_entry)
+    report_data(csv_entry)
+```
+
+`python3 -c "import workflow"` nevypíše nič, lebo pri importe `__name__` nie je `"__main__"`.
+</Solution>
+
+## 4 · HTTP, JSON a slovníky
+
+<p class="exercise-source">Z kapitoly [HTTP, JSON a slovníky](/devops-notes/python-advanced/http-a-json/) · 1 cvičenie · ~10 min</p>
+
+### 4.1 · Počasie pre viac miest
+
+<Duration min={10} />
+
+Napíš funkciu `current_temp(city: str, appid: str) -> float`, ktorá vráti aktuálnu teplotu v °C. V cykle ju zavolaj pre Košice, Bratislavu a Prahu a vypíš `Mesto: teplota °C`.
+
+<Solution>
+```python
+import os
+
+import httpx
+
+URL = "https://api.openweathermap.org/data/2.5/weather"
+
+def current_temp(city: str, appid: str) -> float:
+    response = httpx.get(URL, params={"q": city, "appid": appid, "units": "metric"})
+    return response.json()["main"]["temp"]
+
+appid = os.environ["APPID"]
+for city in ["Kosice,sk", "Bratislava,sk", "Praha,cz"]:
+    print(f"{city}: {current_temp(city, appid)} °C")
+```
+</Solution>
+
+## 5 · Spracovanie a CSV
+
+<p class="exercise-source">Z kapitoly [Spracovanie dát a zápis do CSV](/devops-notes/python-advanced/spracovanie-a-csv/) · 1 cvičenie · ~20 min</p>
+
+### 5.1 · CSV s hlavičkou a časmi slnka
+
+<Duration min={20} />
+
+Uprav `process_data()`, aby vracala čas merania, východ a západ slnka v ISO 8601 a k tomu mesto a teplotu. `publish_data()` nech pri prvom zápise (súbor ešte neexistuje) pridá hlavičku `time;sunrise;sunset;city;temp`.
+
+<Solution variant="hint">
+Na prevod si sprav malú pomocnú funkciu (DRY). Existenciu súboru overíš cez `os.path.exists("dataset.csv")` alebo `pathlib.Path("dataset.csv").exists()`.
+</Solution>
+
+<Solution>
+```python
+from pathlib import Path
+
+import pendulum
+
+DATASET = Path("dataset.csv")
+HEADER = "time;sunrise;sunset;city;temp"
+
+def iso(timestamp: int) -> str:
+    return pendulum.from_timestamp(timestamp).to_iso8601_string()
+
+def process_data(data: dict) -> str:
+    print(">> Processing Data")
+    values = [
+        iso(data["dt"]),
+        iso(data["sys"]["sunrise"]),
+        iso(data["sys"]["sunset"]),
+        data["name"],
+        data["main"]["temp"],
+    ]
+    return ";".join(str(value) for value in values)
+
+def publish_data(entry: str) -> None:
+    print(">> Publishing Data")
+    is_new = not DATASET.exists()
+    with DATASET.open(mode="a", encoding="utf-8") as dataset:
+        if is_new:
+            print(HEADER, file=dataset)
+        print(entry, file=dataset)
+```
+</Solution>
+
+## 6 · CLI a výnimky
+
+<p class="exercise-source">Z kapitoly [CLI parametre a výnimky](/devops-notes/python-advanced/cli-a-vynimky/) · 2 cvičenia · ~20 min</p>
+
+### 6.1 · Výpadok siete
+
+<Duration min={10} />
+
+Keď server nie je dostupný, `httpx.get()` vyvolá výnimku `httpx.ConnectError` (podtrieda `httpx.RequestError`) a workflow skončí dlhým stack trace. Ošetri ju v `scrape_data()` tak, aby program vypísal zrozumiteľnú správu a skončil s exit kódom 1.
+
+<Solution>
+```python
+def scrape_data(query: str, appid: str, units: str) -> dict:
+    print(">> Scraping Data")
+    params = {"q": query, "appid": appid, "units": units}
+    try:
+        response = httpx.get(URL, params=params, timeout=10)
+    except httpx.RequestError as error:
+        sys.exit(f"Error: Cannot reach openweathermap.org ({error}).")
+    ...
+```
+
+`httpx.RequestError` zachytí výpadok spojenia aj timeout. Do správy pridaj text výnimky, nech vieš, čo sa stalo.
+</Solution>
+
+### 6.2 · Voliteľný výstupný súbor
+
+<Duration min={10} />
+
+Pridaj option `--output` s predvolenou hodnotou `dataset.csv` a odovzdaj ju do `publish_data()`.
+
+<Solution>
+```python
+@click.option("--output", default="dataset.csv", show_default=True, help="CSV file to append to.")
+def main(query: str, appid: str, units: str, output: str) -> None:
+    data = scrape_data(query, appid, units)
+    entry = process_data(data)
+    publish_data(entry, output)
+
+def publish_data(entry: str, path: str) -> None:
+    print(">> Publishing Data")
+    with open(path, mode="a", encoding="utf-8") as dataset:
+        print(entry, file=dataset)
+```
+</Solution>
+
+## 9 · Prvý DAG
+
+<p class="exercise-source">Z kapitoly [Prvý DAG](/devops-notes/python-advanced/prvy-dag/) · 1 cvičenie · ~5 min</p>
+
+### 9.1 · Cron výrazy
+
+<Duration min={5} />
+
+Napíš `schedule` pre: (a) každú hodinu o 15. minúte, (b) pracovné dni o 7:30, (c) každých 10 minút, (d) prvého v mesiaci o 6:00.
+
+<Solution>
+(a) `15 * * * *`, (b) `30 7 * * 1-5`, (c) `*/10 * * * *`, (d) `0 6 1 * *`. Pozor — Airflow ich vyhodnocuje v UTC.
+</Solution>
+
+## 10 · Tasky a XCom
+
+<p class="exercise-source">Z kapitoly [Tasky, XCom a testovanie](/devops-notes/python-advanced/tasky-a-xcom/) · 1 cvičenie · ~10 min</p>
+
+### 10.1 · Štvrtý task
+
+<Duration min={10} />
+
+Pridaj task `report_data(entry: str) -> int`, ktorý vypíše dĺžku CSV riadku a vráti ju. Zaraď ho za `publish_data` tak, aby dostal ten istý `entry`. Ako bude vyzerať graf?
+
+<Solution>
+```python
+@task
+def report_data(entry: str) -> int:
+    print(f"Stored {len(entry)} characters")
+    return len(entry)
+
+def main():
+    data = scrape_data("kosice,sk", "metric", "<API_KEY>")
+    entry = process_data(data)
+    publish_data(entry)
+    report_data(entry)
+```
+
+`publish_data` aj `report_data` závisia iba od `process_data`, takže v grafe budú **vedľa seba** (paralelne), nie za sebou. Ak má `report_data` bežať až po zápise, pridaj závislosť `publish_data(entry) >> report_data(entry)`.
+</Solution>
+
+## 11 · Connections a Variables
+
+<p class="exercise-source">Z kapitoly [Connections, hooky a Variables](/devops-notes/python-advanced/connections-a-variables/) · 1 cvičenie · ~5 min</p>
+
+### 11.1 · Iné mesto bez úpravy kódu
+
+<Duration min={5} />
+
+DAG beží s mestom z Variable `weather_city`. Zmeň mesto na Poprad tak, aby to platilo aj pre plánované behy — dvoma spôsobmi: cez UI a cez CLI.
+
+<Solution>
+- **UI:** Admin → Variables → `weather_city` → upraviť na `poprad,sk`.
+- **CLI:** `airflow variables set weather_city poprad,sk`.
+
+Premenná prostredia `AIRFLOW_VAR_WEATHER_CITY` by tiež fungovala, ale iba pre procesy, ktoré ju vidia, a nič by neuložila.
+</Solution>
+
+## 12 · Validácia dát
+
+<p class="exercise-source">Z kapitoly [Validácia dát JSON schémou](/devops-notes/python-advanced/validacia-dat/) · 1 cvičenie · ~10 min</p>
+
+### 12.1 · Rozsah pre vietor a čas
+
+<Duration min={10} />
+
+Doplň do schémy, že `wind.deg` je v rozsahu 0–360, `wind.speed` nemôže byť záporné a `dt` je kladné celé číslo. Over, že dokument s `"deg": 400` validáciou neprejde.
+
+<Solution>
+```json
+"dt": { "type": "integer", "exclusiveMinimum": 0 },
+"wind": {
+  "type": "object",
+  "required": ["speed", "deg"],
+  "properties": {
+    "speed": { "type": "number", "minimum": 0 },
+    "deg": { "type": "number", "minimum": 0, "maximum": 360 }
+  }
+}
+```
+
+`jsonschema -i weather.json openweathermap.schema.json` pre `"deg": 400` vypíše `400 is greater than the maximum of 360` a `echo $?` vráti `1`.
+</Solution>
+
+## 13 · Štruktúra projektu
+
+<p class="exercise-source">Z kapitoly [Štruktúra projektu — cesty, konštanty a moduly](/devops-notes/python-advanced/struktura-projektu/) · 2 cvičenia · ~10 min</p>
+
+### 13.1 · Priečinok na dáta vznikne sám
+
+<Duration min={5} />
+
+Uprav `constants.py` tak, aby pri importe priečinok `data/` vytvoril, ak ešte neexistuje (a nezlyhal, ak existuje).
+
+<Solution>
+```python
+DATA_PATH = Path(__file__).parent.parent / "data"
+DATA_PATH.mkdir(parents=True, exist_ok=True)
+```
+
+`exist_ok=True` zabezpečí, že opakované načítanie modulu (Airflow DAG-y parsuje opakovane) neskončí chybou `FileExistsError`.
+</Solution>
+
+### 13.2 · Zoznam datasetov
+
+<Duration min={5} />
+
+Napíš funkciu `list_datasets() -> list[str]`, ktorá vráti zoradené názvy všetkých `.csv` súborov v `DATA_PATH` bez prípony (napr. `["dataset", "kosice-sk"]`).
+
+<Solution>
+```python
+from constants import DATA_PATH
+
+def list_datasets() -> list[str]:
+    return sorted(path.stem for path in DATA_PATH.glob("*.csv"))
+```
+</Solution>
+
+## 14 · Logovanie a chyby
+
+<p class="exercise-source">Z kapitoly [Logovanie a chyby v taskoch](/devops-notes/python-advanced/logovanie-a-chyby/) · 1 cvičenie · ~15 min</p>
+
+### 14.1 · Rozlíš chyby podľa kódu
+
+<Duration min={15} />
+
+Uprav `scrape_data` tak, aby pri `401` zalogoval WARNING *„check the API key“*, pri `404` WARNING *„unknown city“* a v oboch prípadoch zlyhal bez opakovania. Pri ostatných chybách nech zlyhá **s možnosťou opakovania**.
+
+<Solution variant="hint">
+`HTTPStatus.UNAUTHORIZED`, `HTTPStatus.NOT_FOUND`; pre ostatné chyby stačí `response.raise_for_status()` — vyvolá `httpx.HTTPStatusError`, čo je obyčajná výnimka.
+</Solution>
+
+<Solution>
+```python
+if response.status_code == HTTPStatus.UNAUTHORIZED:
+    logger.warning("401: check the API key in the connection")
+    raise AirflowFailException("Invalid API key.")
+if response.status_code == HTTPStatus.NOT_FOUND:
+    logger.warning("404: unknown city %s", query)
+    raise AirflowFailException(f"City {query} does not exist.")
+response.raise_for_status()   # other 4xx/5xx → ordinary exception → retries apply
+```
+</Solution>
+
+## 15 · Healthcheck a retries
+
+<p class="exercise-source">Z kapitoly [Healthcheck, paralelné tasky a opakovanie](/devops-notes/python-advanced/healthcheck/) · 2 cvičenia · ~25 min</p>
+
+### 15.1 · Healthcheck cez otvorený port
+
+<Duration min={10} />
+
+Napíš variant healthchecku, ktorý sa iba pokúsi pripojiť na `conn.host` a `conn.port` (TCP) s timeoutom 3 sekundy. Pri neúspechu vyvolá výnimku, aby sa task opakoval.
+
+<Solution variant="hint">
+Modul `socket` zo štandardnej knižnice má funkciu `socket.create_connection((host, port), timeout=3)`. Spojenie otvor cez `with`, nech sa hneď zatvorí.
+</Solution>
+
+<Solution>
+```python
+import socket
+
+@task(task_display_name="Port Healthcheck", retries=3, retry_delay=timedelta(seconds=30))
+def is_service_alive() -> None:
+    conn = BaseHook.get_connection("openweathermap")
+    try:
+        with socket.create_connection((conn.host, conn.port), timeout=3):
+            pass
+    except OSError as error:
+        raise AirflowException(f"Cannot connect to {conn.host}:{conn.port}: {error}") from error
+```
+
+`OSError` pokrýva odmietnuté spojenie, timeout aj neznámy host. Vyvolaná je obyčajná `AirflowException`, takže `retries` zaberú.
+</Solution>
+
+### 15.2 · Healthcheck HTTP HEAD s opakovaním
+
+<Duration min={15} />
+
+Napíš `is_service_alive()` pre OpenWeatherMap cez `httpx.head` na koreň služby. Pri chybe spojenia alebo inom kóde ako 200 nech task zlyhá **a zopakuje sa** 3-krát s 30 s pauzou.
+
+<Solution>
+```python
+@task(
+    task_display_name="OpenWeatherMap Healthcheck",
+    retries=3,
+    retry_delay=timedelta(seconds=30),
+)
+def is_service_alive() -> None:
+    conn = BaseHook.get_connection("openweathermap")
+    url = f"{conn.schema}://{conn.host}:{conn.port}"
+    try:
+        response = httpx.head(url, follow_redirects=True, timeout=10)
+    except httpx.RequestError as error:
+        raise AirflowException(f"Service unavailable: {error}") from error
+    if response.status_code != HTTPStatus.OK:
+        raise AirflowException(f"Service unavailable. HTTP status: {response.status_code}")
+```
+
+`httpx.RequestError` zachytí nedostupný server aj timeout; `follow_redirects=True` je potrebné, lebo koreň služby presmerúva.
+</Solution>
+
+## 16 · Skupiny taskov
+
+<p class="exercise-source">Z kapitoly [Skupiny taskov a hľadanie chýb v DAG-u](/devops-notes/python-advanced/skupiny-taskov/) · 1 cvičenie · ~5 min</p>
+
+### 16.1 · Čo keď skupina vráti hodnotu?
+
+<Duration min={5} />
+
+Na koniec `tg_weather_ingestion` niekto pridá `return data` (výsledok `scrape_data`). `main()` ostane `tg_healthcheck() >> tg_weather_ingestion(query)`. Čo sa zmení v grafe? A čo keby vracala výsledok `validate_data`?
+
+<Solution>
+Pri `return data` sa `>>` pripojí k tasku `scrape_data` — ten je v skupine prvý, takže sa v praxi nič nezmení: `scrape_data` stále čaká na healthchecky a ostatné tasky naň nadväzujú.
+
+Pri `return valid_data` (výsledok `validate_data`) sa `>>` pripojí k `validate_data`. `scrape_data` už nemá žiadneho predchodcu a **spustí sa hneď**, súbežne s healthcheckmi — presne tomu mali healthchecky zabrániť. Preto: skupina, ktorú reťazíš operátorom `>>`, nech nič nevracia.
+</Solution>
+
+## 17 · S3 a boto3
+
+<p class="exercise-source">Z kapitoly [Úložisko objektov S3 a boto3](/devops-notes/python-advanced/s3-a-boto3/) · 1 cvičenie · ~5 min</p>
+
+### 17.1 · Zoznam datasetov v buckete
+
+<Duration min={5} />
+
+Napíš funkciu `list_datasets(bucket) -> list[str]`, ktorá vráti zoradené kľúče všetkých `.csv` objektov v buckete.
+
+<Solution>
+```python
+def list_datasets(bucket) -> list[str]:
+    return sorted(obj.key for obj in bucket.objects.all() if obj.key.endswith(".csv"))
+```
+
+Ak objektov môže byť veľa, filtruj už na serveri podľa predpony: `bucket.objects.filter(Prefix="kosice")`.
+</Solution>
+
+## 18 · Assety
+
+<p class="exercise-source">Z kapitoly [Assety — DAG spúšťaný dátami](/devops-notes/python-advanced/assety/) · 1 cvičenie · ~15 min</p>
+
+### 18.1 · Polnočný report
+
+<Duration min={15} />
+
+Pridaj DAG `daily_report`, ktorý beží každý deň 5 minút po polnoci (UTC), bez catchup, a skladá sa z taskov `is_rustfs_alive` → `extract_yesterday_data` → `create_report` (zatiaľ prázdne). Prečo tu cron dáva zmysel a asset nie?
+
+<Solution>
+```python
+from airflow.sdk import dag, task
+from pendulum import datetime
+
+from tasks import is_rustfs_alive
+
+@task(task_display_name="Extract data from yesterday")
+def extract_yesterday_data() -> None:
+    pass
+
+@task(task_display_name="Create Report")
+def create_report() -> None:
+    pass
+
+@dag(
+    "daily_report",
+    dag_display_name="Daily Report",
+    description="Creates daily weather report.",
+    schedule="5 0 * * *",
+    start_date=datetime(2026, 1, 1, tz="UTC"),
+    tags=["weather", "devops", "daily"],
+    catchup=False,
+)
+def main():
+    is_rustfs_alive() >> extract_yesterday_data() >> create_report()
+
+main()
+```
+
+Denný report závisí od **času** (koniec dňa), nie od jednej aktualizácie dát — po každom asset evente by vznikol 72-krát denne. Kostra je zo slajdov 4. dňa; spracovanie dát (pandas) sa na prednáške nebralo. Hotový polnočný report (bez pandas) je v kapitole [Polnočný report](/devops-notes/python-advanced/polnocny-report/).
+</Solution>
+
+## 19 · Dynamické mapovanie
+
+<p class="exercise-source">Z kapitoly [Dynamické mapovanie taskov](/devops-notes/python-advanced/dynamicke-mapovanie/) · 2 cvičenia · ~20 min</p>
+
+### 19.1 · Mestá bez duplicít
+
+<Duration min={10} />
+
+Uprav `get_locations()`, aby odstránil medzery okolo názvov, zmenil ich na malé písmená a vyradil prázdne položky a duplicity (poradie zachovaj).
+
+<Solution>
+```python
+@task(task_display_name="Get Locations")
+def get_locations() -> list[str]:
+    locations = get_current_context()["params"]["query"]
+    cleaned = (location.strip().lower() for location in locations)
+    return list(dict.fromkeys(location for location in cleaned if location))
+```
+
+`dict.fromkeys()` zachová poradie prvého výskytu a duplicity zahodí (kľúče slovníka sú jedinečné).
+</Solution>
+
+### 19.2 · Neznáme mesto preskoč
+
+<Duration min={10} />
+
+Uprav `scrape_data`, aby pri 404 zalogoval WARNING a vetvu daného mesta **preskočil** (beh má skončiť úspešne); pri ostatných chybách nech zlyhá.
+
+<Solution>
+```python
+from airflow.sdk.exceptions import AirflowFailException, AirflowSkipException
+
+@task(task_display_name="Scrape Data")
+def scrape_data(query: str) -> dict:
+    ...
+    response = httpx.get(url, params=params, timeout=10)
+    if response.status_code == HTTPStatus.NOT_FOUND:
+        logger.warning("Unknown city %s, skipping", query)
+        raise AirflowSkipException(f"City {query} not found.")
+    if response.status_code != HTTPStatus.OK:
+        raise AirflowFailException(f"Cannot get weather for {query}: {response.text}")
+    return response.json()
+```
+
+Funguje to vďaka mapovanej skupine: preskočí sa iba vetva neznámeho mesta.
+</Solution>
+
+## 20 · Notifikácie
+
+<p class="exercise-source">Z kapitoly [Notifikácie cez Apprise a Pushbullet](/devops-notes/python-advanced/notifikacie/) · 1 cvičenie · ~15 min</p>
+
+### 20.1 · Notifikácia pri chybe
+
+<Duration min={15} />
+
+Užitočnejšia ako notifikácia pri každom behu je notifikácia **pri chybe**. Pridaj na koniec skupiny task `alert`, ktorý sa spustí iba vtedy, keď niektorý predchádzajúci task v skupine zlyhá, a pošle správu *Spracovanie mesta … zlyhalo*.
+
+<Solution variant="hint">
+Parameter tasku `trigger_rule="one_failed"` — task sa spustí, keď zlyhá aspoň jeden priamy predchodca. Zapoj ho za `publish_data` (ak zlyhá skoršie, `publish_data` je `upstream_failed`, čo sa tiež počíta).
+</Solution>
+
+<Solution>
+```python
+@task(task_display_name="Alert", trigger_rule="one_failed")
+def alert(query: str) -> None:
+    send_notification(title="Chyba", body=f"Spracovanie mesta {query} zlyhalo.")
+
+@task_group(group_display_name="Weather Ingestion")
+def tg_weather_ingestion(query: str):
+    data = scrape_data(query)
+    valid_data = validate_data(data)
+    notify(valid_data)
+    published = publish_data(process_data(valid_data))
+    published >> alert(query)
+```
+
+Keď všetko prejde, `alert` sa preskočí (`skipped`).
+</Solution>
+
+## 21 · Polnočný report
+
+<p class="exercise-source">Z kapitoly [Šablóny Jinja a polnočný report](/devops-notes/python-advanced/polnocny-report/) · 2 cvičenia · ~15 min</p>
+
+### 21.1 · Počet meraní v reporte
+
+<Duration min={5} />
+
+Dopíš do šablóny pod tabuľku riadok *Spolu meraní: N* a do modelu nič nepridávaj.
+
+<Solution>
+```jinja
+Spolu meraní: **{{ data | length }}**
+```
+
+`| length` je Jinja **filter** — upraví hodnotu pred vypísaním (tu dĺžka zoznamu). Ďalšie: `upper`, `round(1)`, `default("–")`…
+</Solution>
+
+### 21.2 · Iba posledné meranie každého mesta
+
+<Duration min={10} />
+
+Uprav `create_report`, aby model obsahoval len **posledný** záznam každého mesta (napr. pre report o aktuálnom počasí).
+
+<Solution>
+```python
+latest = {}
+with open(path, encoding="utf-8") as file:
+    for row in csv.DictReader(file, delimiter=","):
+        latest[row["name"]] = row          # later rows overwrite earlier ones
+model["data"] = list(latest.values())
+```
+
+Kľúčom slovníka je mesto, takže každý ďalší riadok toho istého mesta prepíše predošlý — ostane posledný.
+</Solution>

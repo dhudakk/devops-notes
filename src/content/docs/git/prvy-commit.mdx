@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - `git init nazov` vytvorí priečinok s repozitárom. Celá história je v skrytom **`.git/`** — nemaž ho.
@@ -234,68 +233,4 @@ Druhá — povie typ zmeny aj čo presne sa opravilo. V histórii a na webe pri 
 
 ## Cvičenia
 
-### 3.1 · Prvý repozitár
-
-Vytvor repozitár `git-den1`, v ňom `README.md` s nadpisom a krátkym opisom projektu a sprav prvý commit. Over, že história má jeden commit a working tree je čistý.
-
-<p class="practises">Precvičíš: `git init`, `git add`, `git commit`, `git log --oneline`.</p>
-
-<Solution>
-```bash
-git init git-den1
-cd git-den1
-echo "# Môj projekt" > README.md
-echo "Skúšobný repozitár z kurzu Git." >> README.md
-git status
-git add README.md
-git commit -m "docs: add README"
-git log --oneline
-git status
-```
-
-`git log --oneline` ukáže jeden riadok, `git status` hlási *working tree clean*.
-</Solution>
-
-### 3.2 · Commit iba vybraného súboru
-
-Vytvor `plan.txt` a `poznamky.txt`. Prvý commit má obsahovať iba `plan.txt`, druhý iba `poznamky.txt`.
-
-<p class="practises">Precvičíš: staging area, `git status`.</p>
-
-<Solution>
-```bash
-echo "plán" > plan.txt
-echo "poznámky" > poznamky.txt
-git add plan.txt
-git status            # plan.txt zelený, poznamky.txt červený
-git commit -m "docs: add plan"
-git add poznamky.txt
-git commit -m "docs: add notes"
-git log --oneline
-```
-
-Commit berie iba to, čo je v stagingu.
-</Solution>
-
-### 3.3 · Tri commity, premenovanie a zmazanie
-
-V tom istom repozitári sprav tri samostatné commity: pridaj súbor `a.txt`, premenuj ho na `b.txt` cez `git mv` a nakoniec ho zmaž cez `git rm`. Po každom kroku sa pozri na `git status`.
-
-<p class="practises">Precvičíš: `git mv`, `git rm`, `git status`.</p>
-
-<Solution>
-```bash
-echo "obsah" > a.txt
-git add a.txt
-git commit -m "feat: add a.txt"
-
-git mv a.txt b.txt
-git status            # renamed: a.txt -> b.txt
-git commit -m "refactor: rename a.txt to b.txt"
-
-git rm b.txt
-git status            # deleted: b.txt
-git commit -m "chore: remove b.txt"
-git log --oneline
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Git](/devops-notes/cvicenia/git/#3--staging-a-commit): 3 cvičenia, spolu ~11 min.

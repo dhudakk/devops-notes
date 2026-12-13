@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Artefakt sa dá pomenovať (`artifacts: name:`), cache oddeliť kľúčom (`cache: key:`, napr. `$CI_COMMIT_REF_SLUG`).
@@ -30,7 +29,7 @@ Deň začal otázkou z labáku *Pipelines*: kam dať `artifacts`, keď sa kompil
 Lektor odporúčal: v jobe, ktorý výsledok vytvorí, `cache`; v jobe, ktorý ho má uložiť, `cache` (aby ho dostal) aj `artifacts` (aby sa dal stiahnuť). Funguje aj artefakt v oboch jobch.
 
 :::caution[Oprava]
-Na kurze zaznelo, že výsledok z jedného jobu do ďalšieho prenesie iba cache, inak treba kompilovať znova. Podľa dokumentácie joby v neskorších stage **dostanú artefakty z predchádzajúcich stage automaticky** — artefakt v `compiling` stačí, `testing_file` aj `uploading` ho majú. Pozri [cvičenie 4.2](/devops-notes/gitlab-cicd/cache-a-artefakty/#42--iba-artefakty).
+Na kurze zaznelo, že výsledok z jedného jobu do ďalšieho prenesie iba cache, inak treba kompilovať znova. Podľa dokumentácie joby v neskorších stage **dostanú artefakty z predchádzajúcich stage automaticky** — artefakt v `compiling` stačí, `testing_file` aj `uploading` ho majú. Pozri [cvičenie 4.2](/devops-notes/cvicenia/gitlab-cicd/#42--iba-artefakty).
 :::
 
 Obom sa dajú pridať ďalšie vlastnosti (pozri [CI/CD YAML syntax reference ↗](https://docs.gitlab.com/ee/ci/yaml/)):
@@ -116,54 +115,4 @@ Je drahý alebo dlhý (napr. zostavenie ISO obrazu). Pri commitoch stačí rých
 
 ## Cvičenia
 
-### 6.1 · Stav a plán
-
-Zo slajdov (Lab):
-
-- pozri si stav predchádzajúcich zlyhaných pipeline a log jobu, ktorý zlyhal,
-- znova spusti posledný úspešný job,
-- naplánuj pipeline, ktorá pobeží každý deň o 02:00.
-
-<p class="practises">Precvičíš: *Pipelines*, *Retry*, *Pipeline schedules*, cron.</p>
-
-<Solution>
-1. *Build → Pipelines* — pipeline so stavom *failed*, klik na červený job → log (na konci býva chyba a *exit code*).
-2. Na stránke úspešného jobu tlačidlo **Retry**.
-3. *Build → Pipeline schedules → New schedule*: description napr. `nocny build`, *Custom* `0 2 * * *`, časová zóna podľa seba, vetva `main`, *Activated* → *Create pipeline schedule*. V zozname je čas najbližšieho spustenia; tlačidlom ▶ ho vyskúšaš hneď.
-</Solution>
-
-### 6.2 · Java Hello World
-
-Zo slajdov (Lab):
-
-1. Do nového projektu naklonuj repozitár `https://github.com/kriru/firstJava.git`.
-2. Použi obraz `ubuntu` a nainštaluj balík `default-jdk`.
-3. Pipeline skompiluje a spustí `HelloWorld.java` — `javac HelloWorld.java`, `java HelloWorld`.
-4. Skompilovaný `HelloWorld.class` si stiahni ako artefakt a spusti u seba.
-
-<p class="practises">Precvičíš: *Import project*, `artifacts`, Java v kontajneri.</p>
-
-<Solution variant="hint">
-*Import project → Repository by URL*. V jednom jobe stačí `apt update && apt install -y default-jdk`, `javac`, `java` a `artifacts` s `HelloWorld.class`.
-</Solution>
-
-<Solution>
-Lektorovo riešenie (na kurze ho poslal bez otestovania; študenti v ňom našli preklep `scripts:` namiesto `script:`, tu je opravený):
-
-```yaml title=".gitlab-ci.yml"
-image: ubuntu
-
-run:
-  script:
-    - apt update && apt install -y default-jdk
-    - javac HelloWorld.java
-    - java HelloWorld
-  artifacts:
-    paths:
-      - HelloWorld.class
-```
-
-Stiahnutý `HelloWorld.class` spustíš príkazom `java HelloWorld` v adresári, kde je súbor. Ak máš doma **staršiu Javu**, nespustí triedu skompilovanú novšou — študent to vyriešil `javac --release 8 HelloWorld.java` (bajtkód pre Javu 8 beží aj na novších).
-
-Pipeline nebola pri písaní poznámok spustená (nebola k dispozícii Java ani runner); na kurze študentom prešla.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#6--stav-a-plánovanie): 2 cvičenia, spolu ~20 min.

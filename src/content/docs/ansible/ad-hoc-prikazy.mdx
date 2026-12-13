@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Ad-hoc príkaz** = jedna úloha z príkazového riadku: `ansible <hosty> -m <modul> -a "<param>=<hodnota> …"`. Bez `-m` sa použije modul **`command`**.
@@ -131,7 +130,7 @@ Na Ubuntu (zatiaľ iba na ňom), všetko cez ad-hoc príkazy:
 8. Zmaž súbor aj celý priečinok `/tmp/test`.
 9. Nainštaluj balík `cmatrix` (moduly `apt` a `package`).
 
-Riešenia sú v [cvičeniach](#cvičenia). Ďalej je, čo sa pri nich ukázalo.
+Riešenia sú v [cvičeniach](/devops-notes/cvicenia/ansible/#4--ad-hoc-príkazy). Ďalej je, čo sa pri nich ukázalo.
 
 ## Become a heslo pre sudo
 
@@ -371,102 +370,4 @@ Predvolene 5 (*forks*). Zmeníš to prepínačom `-f 20` (alebo `forks` v `ansib
 
 ## Cvičenia
 
-### 4.1 · Reboot štyrmi spôsobmi
-
-Reštartuj Ubuntu všetkými štyrmi spôsobmi. Pri každom si všimni, čo Ansible vypíše a kedy sa vráti. Medzi pokusmi over `uptime`.
-
-<p class="practises">Precvičíš: `-a`, `command`, `shell`, `reboot`, `-b`.</p>
-
-<Solution>
-
-```bash
-ansible ubuntu -a "uptime"
-ansible ubuntu -a "/sbin/reboot" -b                 # spojenie sa preruší → UNREACHABLE/FAILED
-ansible ubuntu -a "uptime"                          # po chvíli: up 0 min
-ansible ubuntu -m command -a "/sbin/reboot" -b      # rovnaké správanie
-ansible ubuntu -m shell -a "/sbin/reboot" -b        # rovnaké správanie
-ansible ubuntu -m reboot -b                         # počká a vráti CHANGED s "rebooted": true
-```
-
-Prvé tri sa vrátia hneď s chybou (reštart prebehol, ale Ansible to nevie). `reboot` sa vráti až po naběhnutí stroja, s úspechom a s časom, ako dlho to trvalo (`elapsed`).
-
-</Solution>
-
-### 4.2 · Hostname tam a späť
-
-Zisti hostname Ubuntu, zmeň ho na svoje meno a priezvisko (spusti dvakrát a porovnaj výstup) a vráť pôvodné.
-
-<p class="practises">Precvičíš: `setup` s `filter`, `hostname`, CHANGED vs. SUCCESS.</p>
-
-<Solution>
-
-```bash
-ansible ubuntu -m setup -a "filter=ansible_hostname"     # napr. "ubuntu" alebo ip-172-…
-ansible ubuntu -m hostname -a "name=menopriezvisko" -b   # CHANGED
-ansible ubuntu -m hostname -a "name=menopriezvisko" -b   # SUCCESS, "changed": false
-ansible ubuntu -m hostname -a "name=<PÔVODNÉ_MENO>" -b   # späť
-```
-
-Na AWS má stroj pôvodne meno odvodené zo súkromnej IP (napr. `ip-172-31-…`).
-
-</Solution>
-
-### 4.3 · Súbory
-
-Vytvor na Debiane `test.txt`, skopíruj ho na Ubuntu do `/tmp`, vytvor `/tmp/test`, presuň do neho súbor a nakoniec zmaž súbor aj priečinok.
-
-<p class="practises">Precvičíš: `copy`, `remote_src`, `file` (`directory`, `absent`).</p>
-
-<Solution>
-
-```bash
-echo "Hello World" > test.txt
-ansible ubuntu -m copy -a "src=test.txt dest=/tmp/test.txt"
-ansible ubuntu -m file -a "path=/tmp/test state=directory"
-
-# presun = kópia na hoste + zmazanie originálu
-ansible ubuntu -m copy -a "src=/tmp/test.txt dest=/tmp/test/ remote_src=yes"
-ansible ubuntu -m file -a "path=/tmp/test.txt state=absent"
-ansible ubuntu -a "ls -l /tmp/test"
-
-ansible ubuntu -m file -a "path=/tmp/test/test.txt state=absent"
-ansible ubuntu -m file -a "path=/tmp/test state=absent"     # zmaže priečinok aj s obsahom
-```
-
-Každý z týchto príkazov spusti dvakrát — druhýkrát vráti SUCCESS.
-
-</Solution>
-
-### 4.4 · cmatrix
-
-Nainštaluj na Ubuntu balík `cmatrix` cez `apt` a potom ho skús „nainštalovať“ znova cez `package`. Čo vráti druhý príkaz?
-
-<p class="practises">Precvičíš: `apt`, `update_cache`, `package`, `state`.</p>
-
-<Solution>
-
-```bash
-ansible ubuntu -m apt -a "name=cmatrix update_cache=yes" -b   # CHANGED
-ansible ubuntu -m package -a "name=cmatrix" -b                # SUCCESS — už je nainštalovaný
-ansible ubuntu -m apt -a "name=cmatrix state=absent" -b       # odinštalovanie
-```
-
-`package` na Ubuntu zavolá `apt`. Bez predchádzajúceho `update_cache` by na čerstvom stroji balík nenašiel.
-
-</Solution>
-
-### 4.5 · Fakty o všetkých hostoch
-
-Zisti pre všetky hosty distribúciu a jej verziu jedným príkazom.
-
-<p class="practises">Precvičíš: `setup`, `filter` so zástupným znakom.</p>
-
-<Solution>
-
-```bash
-ansible all -m setup -a "filter=ansible_distribution*"
-```
-
-Vráti `ansible_distribution` (Debian, Ubuntu, RedHat), `ansible_distribution_version`, `ansible_distribution_major_version` a ďalšie. `filter` podporuje zástupné znaky ako v shelli.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Ansible](/devops-notes/cvicenia/ansible/#4--ad-hoc-príkazy): 5 cvičení, spolu ~30 min.

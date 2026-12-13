@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 import Pipeline from '../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -169,41 +168,4 @@ Spustia sa **dve** pipeline — branch pipeline a merge request pipeline. Rieše
 
 ## Cvičenia
 
-### 5.1 · Test len v MR
-
-Pridaj job `integration-test` (stage `test`, skript `gradle integrationTest`), ktorý beží **len** v merge request pipeline. Job `build` nech beží pri pushi na `main` aj v MR, ale nie pri pushi na feature vetvu bez MR.
-
-<p class="practises">Precvičíš: `rules`, `$CI_PIPELINE_SOURCE`, `$CI_COMMIT_BRANCH`.</p>
-
-<Solution>
-```yaml
-build:
-  stage: build
-  script:
-    - gradle assemble
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "main"
-
-integration-test:
-  stage: test
-  script:
-    - gradle integrationTest
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-```
-
-Push na feature vetvu bez MR: žiadne pravidlo neplatí, joby sa nevytvoria (a pipeline bez jobov sa nespustí).
-</Solution>
-
-### 5.2 · Nastav projekt
-
-Napíš zoznam nastavení (kde v GitLabe a aká hodnota), aby: do `main` nikto nepushoval priamo, MR sa nedal zlúčiť s červenou pipeline ani s nevyriešenou diskusiou, autor nemohol schváliť sám seba a schválenie prepadlo po novom commite.
-
-<p class="practises">Precvičíš: protected branches, approval rules, merge checks.</p>
-
-<Solution>
-- **Settings → Repository → Protected branches**: `main` — Allowed to merge: Maintainers, Allowed to push: No one.
-- **Settings → Merge Requests → Merge checks**: Pipelines must succeed, All threads must be resolved.
-- **Settings → Merge Requests → Approval rules / settings**: Minimum approvals 1, Prevent approval by author, Remove all approvals when commits are added.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Magenta CI/CD workshop](/devops-notes/cvicenia/magenta-cicd/#5--merge-requesty): 2 cvičenia, spolu ~25 min.

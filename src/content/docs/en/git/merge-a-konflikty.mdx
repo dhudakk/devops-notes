@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - `git merge branch` merges `branch` **into the current branch**. Always check where you are first (`git status`).
@@ -228,72 +227,4 @@ Between `<<<<<<< HEAD` and `=======` is the version from the current branch, bet
 
 ## Exercises
 
-### 10.1 · A merge without a conflict
-
-Merge `feature/profile` from the previous chapter into the main branch and look at the graph. Was it a fast-forward?
-
-<p class="practises">Practises: `git merge`, fast-forward.</p>
-
-<Solution>
-```bash
-git checkout main
-git merge feature/profile
-git log --oneline --graph --all
-git branch -d feature/profile
-```
-
-If `main` got no commit since the branch was created, the output says *Fast-forward* and the graph is a straight line. Otherwise a merge commit was created.
-</Solution>
-
-### 10.2 · A merge commit
-
-Make two commits on a new branch and a different commit on `main`, then merge the branch. Look at the graph — the merge commit has two parents.
-
-<p class="practises">Practises: diverged branches, a merge commit, `--no-edit`.</p>
-
-<Solution>
-```bash
-git switch -c feature/day2-intro
-echo "# Day 2 demo" > day2-flow.md
-git add day2-flow.md && git commit -m "feat: add day 2 flow file"
-echo "A line from the feature branch." >> day2-flow.md
-git commit -am "feat: extend day 2 flow"
-
-git switch main
-echo "A change right on the main branch." > main-note.txt
-git add main-note.txt && git commit -m "feat: add main branch note"
-
-git log --oneline --graph --all     # two lines
-git merge feature/day2-intro --no-edit
-git log --oneline --graph --all     # joined by a merge commit
-git show --stat HEAD                # Merge: <parent1> <parent2>
-git branch -d feature/day2-intro
-```
-</Solution>
-
-### 10.3 · Create and resolve a conflict
-
-In `menu.txt` change the same line differently on `main` and on `feature/menu`. Merge, resolve the conflict (result `color: red and green`), and finish the merge.
-
-<p class="practises">Practises: a conflict, conflict markers, `git add` after resolving.</p>
-
-<Solution>
-```bash
-git checkout main
-echo "color: blue" > menu.txt
-git add menu.txt && git commit -m "feat: add menu"
-git checkout -b feature/menu
-echo "color: green" > menu.txt
-git commit -am "feat: change menu color in feature"
-git checkout main
-echo "color: red" > menu.txt
-git commit -am "feat: change menu color in main"
-git merge feature/menu              # CONFLICT
-cat menu.txt                        # markers
-echo "color: red and green" > menu.txt
-git add menu.txt
-git commit -m "merge: resolve menu color conflict"
-git log --oneline --graph --all
-git branch -d feature/menu
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Git](/devops-notes/en/cvicenia/git/#10--merge-and-conflicts) page with the rest of the course: 3 exercises, about 18 min in total.

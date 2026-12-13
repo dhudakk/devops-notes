@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A **chart repository** = a web location with an **`index.yaml`** file (the catalogue — essentially every chart's `Chart.yaml` joined together) and `.tgz` archives.
@@ -265,65 +264,4 @@ The dashboard listens on all addresses, not just localhost — you can connect f
 
 ## Exercises
 
-### 11.1 · Your own repository
-
-Package two of your charts, make a repository from them, serve it on port 9000, and add it as `mine`. Install a chart from it.
-
-<p class="practises">Practises: `helm package`, `helm repo index`, `python3 -m http.server`, `helm repo add`.</p>
-
-<Solution>
-
-```bash
-helm package hello-world
-helm package umbrella
-mkdir -p charts && mv *.tgz charts/
-helm repo index charts/
-cd charts && python3 -m http.server 9000 &      # or in a second terminal
-cd ..
-helm repo add mine http://localhost:9000
-helm repo update
-helm search repo mine/
-helm install u mine/umbrella
-```
-
-On the lab machine the port must be open if the repository should be addable from another computer.
-
-</Solution>
-
-### 11.2 · A new version in the repository
-
-Bump the `hello-world` chart to 0.2.0, package it, add it to the repository, and upgrade the release from the repository. What must the repository maintainer do, and what the user?
-
-<Solution>
-
-```bash
-sed -i 's/^version: 0.1.0/version: 0.2.0/' hello-world/Chart.yaml
-helm package hello-world -d charts/       # -d = destination folder
-helm repo index charts/                   # maintainer: updates index.yaml
-helm repo update                          # user: downloads the new catalogue
-helm search repo mine/hello-world --versions
-# mine/hello-world  0.2.0 …
-# mine/hello-world  0.1.0 …
-helm upgrade hello mine/hello-world
-```
-
-Without `helm repo index` the index doesn't know about the new package; without `helm repo update` the user's local catalogue doesn't.
-
-</Solution>
-
-### 11.3 · The difference before an upgrade
-
-With the `diff` plugin, find out what upgrading release `www` from `bitnami/nginx` 13.0.0 to 14.0.0 would change, then do the upgrade and compare the revisions. Finally uninstall the plugin.
-
-<Solution>
-
-```bash
-helm plugin install https://github.com/databus23/helm-diff --verify=false
-helm install www bitnami/nginx --version 13.0.0
-helm diff upgrade www bitnami/nginx --version 14.0.0
-helm upgrade www bitnami/nginx --version 14.0.0
-helm diff revision www 1 2
-helm plugin uninstall diff
-```
-
-</Solution>
+This chapter's exercises are on the [Exercises → Helm](/devops-notes/en/cvicenia/helm/#11--repository-and-plugins) page with the rest of the course: 3 exercises, about 35 min in total.

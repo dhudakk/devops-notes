@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **Imperative** = commands saying *how* to do it (a recipe). **Declarative** = a description of *what* you want (an order in a restaurant). Kubernetes doesn't impose either; declarative is better for automation and *Infrastructure as Code*.
@@ -363,46 +362,4 @@ Files are processed alphabetically and `namespace.yaml` came after the others. N
 
 ## Exercises
 
-### 8.1 · The composition in one manifest
-
-Make one `manifest.yaml` from the files `step.00.yaml` to `step.07.yaml`. Delete the composition and create it with one command. Then set NodePort `32222` for the `adminer-np` service in the manifest and apply the change.
-
-<p class="practises">Practises: several YAML documents, `apply`, `delete -f`, `nodePort`.</p>
-
-<Solution>
-```bash
-sed --separate '$a---' step.0*.yaml > manifest.yaml
-for file in $(ls -r step.0*); do kubectl delete -f "$file"; done
-kubectl apply -f manifest.yaml
-```
-
-```yaml title="manifest.yaml (the adminer-np service)"
-spec:
-  type: NodePort
-  ports:
-  - port: 8080
-    protocol: TCP
-    targetPort: 8080
-    nodePort: 32222
-```
-
-```bash
-kubectl apply -f manifest.yaml       # service/adminer-np configured, the rest unchanged
-kubectl get svc adminer-np           # 8080:32222/TCP
-```
-</Solution>
-
-### 8.2 · Session affinity
-
-Change the `adminer-lb` service so that each client stays on one pod, and check logging in with three Adminer replicas.
-
-<p class="practises">Practises: `sessionAffinity`, `get -o yaml`.</p>
-
-<Solution>
-```bash
-kubectl expose deployment adminer --name adminer-lb --port 8080 \
-  --type LoadBalancer --session-affinity ClientIP --dry-run=client -o yaml
-```
-
-`sessionAffinity: ClientIP` appears in the service's `spec`. Add it to the manifest and apply it (`kubectl apply -f manifest.yaml`). The first login may still fail; after that you stay on one pod.
-</Solution>
+This chapter's exercises are on the [Exercises → Kubernetes](/devops-notes/en/cvicenia/kubernetes/#8--manifests) page with the rest of the course: 2 exercises, about 20 min in total.

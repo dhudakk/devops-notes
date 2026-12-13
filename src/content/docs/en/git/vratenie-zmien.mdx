@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A change in a file, not staged yet → `git restore file` (older form `git checkout -- file`). **The change is gone for good.**
@@ -165,89 +164,4 @@ Amend replaces the commit with a new one with a different hash. The server and y
 
 ## Exercises
 
-### 6.1 · Discarding a change
-
-Add some deliberately wrong text to `README.md`, look at the diff, and throw the change away.
-
-<p class="practises">Practises: `git diff`, `git restore`.</p>
-
-<Solution>
-```bash
-echo "THIS IS A MISTAKE" >> README.md
-git diff
-git restore README.md      # or: git checkout -- README.md
-git status                 # clean
-```
-</Solution>
-
-### 6.2 · Unstaging
-
-Edit two files and add both with `git add .`. Unstage one of them so its change stays. The commit must contain only the other file.
-
-<p class="practises">Practises: `git restore --staged`.</p>
-
-<Solution>
-```bash
-echo "a" >> README.md
-echo "b" >> plan.txt
-git add .
-git restore --staged README.md   # or: git reset -- README.md
-git status                       # plan.txt staged, README.md modified
-git commit -m "docs: update plan"
-```
-</Solution>
-
-### 6.3 · Changing the last commit message
-
-Make a commit with a typo in the message and fix it.
-
-<p class="practises">Practises: `git commit --amend`.</p>
-
-<Solution>
-```bash
-echo "x" > x.txt
-git add x.txt
-git commit -m "feat: ad x fiel"
-git commit --amend -m "feat: add x file"
-git log --oneline -2       # only one commit, with the right message
-```
-</Solution>
-
-### 6.4 · Reverting a mistake
-
-Create `mistake.txt`, commit it, and undo the commit with `git revert`. The history must not be rewritten.
-
-<p class="practises">Practises: `git revert`, `git log`.</p>
-
-<Solution>
-```bash
-echo "mistake" > mistake.txt
-git add mistake.txt
-git commit -m "feat: add file by mistake"
-git log --oneline
-git revert HEAD            # in the editor Esc, :wq
-git log --oneline          # the original commit and Revert "…"
-ls                         # mistake.txt is gone
-```
-</Solution>
-
-### 6.5 · The three reset modes
-
-Make three commits (`r1.txt`, `r2.txt`, `r3.txt`). Try `git reset --soft HEAD~1`, `git reset HEAD~1`, and `git reset --hard HEAD~1` in turn and check `git status` and `ls` after each.
-
-<p class="practises">Practises: `--soft`, `--mixed`, `--hard`.</p>
-
-<Solution>
-```bash
-for i in 1 2 3; do echo $i > r$i.txt; git add r$i.txt; git commit -qm "feat: add r$i"; done
-
-git reset --soft HEAD~1    # r3.txt: "Changes to be committed"
-git commit -qm "feat: add r3 again"
-
-git reset HEAD~1           # r3.txt: untracked (change kept on disk, not staged)
-git add r3.txt && git commit -qm "feat: add r3 once more"
-
-git reset --hard HEAD~1    # r3.txt is gone from disk too
-ls
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Git](/devops-notes/en/cvicenia/git/#6--undoing-changes) page with the rest of the course: 5 exercises, about 15 min in total.

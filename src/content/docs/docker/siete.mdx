@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Každý kontajner dostane vlastnú **IP adresu**. Bez ďalšieho nastavenia sú všetky v **predvolenej sieti `bridge`** (172.17.0.0/16) a vidia sa iba cez IP.
@@ -159,25 +158,4 @@ Každý kontajner by videl aj heslá a kľúče, ktoré nepotrebuje (napr. root 
 
 ## Cvičenia
 
-### 8.1 · Adminer cez IP aj cez meno
-
-Spusti `db` a `ui` z labu v predvolenej sieti a prihlás sa cez IP adresu. Potom ich zmaž, vytvor sieť `lab` a spusti ich v nej — prihlás sa cez meno `db`.
-
-<p class="practises">Precvičíš: `inspect --format`, `docker network create`, `--network`.</p>
-
-<Solution>
-```bash
-docker container run -d --name db -e MYSQL_RANDOM_ROOT_PASSWORD=yes \
-  -e MYSQL_DATABASE=batcave -e MYSQL_USER=batman -e MYSQL_PASSWORD=catwoman mysql
-docker container run -d --name ui -p 80:8080 adminer
-docker container inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' db
-# Adminer: server 172.17.0.x, batman / catwoman
-
-docker container rm -f db ui
-docker network create lab
-docker container run -d --name db --network lab -e MYSQL_RANDOM_ROOT_PASSWORD=yes \
-  -e MYSQL_DATABASE=batcave -e MYSQL_USER=batman -e MYSQL_PASSWORD=catwoman mysql
-docker container run -d --name ui --network lab -p 80:8080 adminer
-# Adminer: server db
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Docker](/devops-notes/cvicenia/docker/#8--prepojenie-kontajnerov): 1 cvičenie, spolu ~15 min.

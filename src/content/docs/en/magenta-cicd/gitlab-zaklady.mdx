@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 import Pipeline from '../../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -222,42 +221,4 @@ The URL isn't sensitive — it can live in `variables:` in `.gitlab-ci.yml`. The
 
 ## Exercises
 
-### 2.1 · Move an existing folder into GitLab
-
-You have a folder `~/app` with files, not in Git, and an empty project `git@<gitlab>:<group>/app.git`. Write the commands: initialise with branch `main`, first commit, connect to GitLab, push, and create your own branch `feature/<name>`, which you push too.
-
-<p class="practises">Practises: `git init -b`, `git remote add`, `git push -u`, a feature branch.</p>
-
-<Solution>
-```bash
-cd ~/app
-git init -b main
-git add .
-git commit -m "Import app"
-git remote add origin git@<gitlab>:<group>/app.git
-git push -u origin main
-git checkout -b feature/<name>
-git push -u origin feature/<name>
-```
-
-You can try the whole thing locally too: instead of GitLab use a bare repository `git init --bare /tmp/app.git` and `git remote add origin /tmp/app.git`.
-</Solution>
-
-### 2.2 · Fix the variables
-
-`.gitlab-ci.yml` contains:
-
-```yaml
-variables:
-  ARTIFACTORY_URL: "https://<artifactory>"
-  ARTIFACTORY_TOKEN: "<token>"
-  ARTIFACTORY_REPO: "<team>-maven-local"
-```
-
-What can stay, what has to move and with which flags? And what do you do about a token that is already in the Git history?
-
-<p class="practises">Practises: CI/CD variables, Masked, Protected, rotating a secret.</p>
-
-<Solution>
-`ARTIFACTORY_URL` and `ARTIFACTORY_REPO` aren't secrets — they can stay. Delete `ARTIFACTORY_TOKEN` from the file and set it as a project or group CI/CD variable with **Masked** (and **Protected** if you only publish from `main`). A token that was committed is **exposed** even after deletion (it stays in the history) — **revoke it and issue a new one** (rotate it) right away.
-</Solution>
+This chapter's exercises are on the [Exercises → Magenta CI/CD Workshop](/devops-notes/en/cvicenia/magenta-cicd/#2--groups-branches-variables) page with the rest of the course: 2 exercises, about 8 min in total.

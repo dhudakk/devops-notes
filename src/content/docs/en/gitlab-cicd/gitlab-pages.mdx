@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **GitLab Pages** publishes a **static website** (HTML, CSS, images) straight from a project.
@@ -150,52 +149,4 @@ Until you turn it off or delete it — it doesn't expire.
 
 ## Exercises
 
-### 10.1 · Hello world on Pages
-
-Create a project from the *Pages/Plain HTML* template, run the pipeline, open the site, then change the heading in `public/index.html` to "Ahoj svet" and check the change on the site.
-
-<p class="practises">Practises: project templates, `pages`, *Deploy → Pages*.</p>
-
-<Solution>
-*New project → Create from template → Pages/Plain HTML*. *Build → Pipelines → New pipeline → Run*. *Deploy → Pages → Visit site*. Then *Code → Repository → public/index.html → Edit*, change the `<h1>`, *Commit changes*. The pipeline runs by itself (a commit to `main`); when it finishes, reload the site.
-</Solution>
-
-### 10.2 · Documentation from XML (Publican)
-
-From the slides (Lab XML → HTML) — Publican turns DocBook XML into a website (also PDF, EPUB):
-
-1. Create a new **blank** project.
-2. `.gitlab-ci.yml`: the `fedora:32` image, a `pages` job, commands:
-   - `yum -y install publican-doc publican wget`
-   - `wget <DEVOPS_TAR_URL>` — the `devops.tar` archive with a sample book (the link was in the instructor's materials)
-   - `tar xvf devops.tar`, `cd devops`
-   - `publican build --langs en-US --formats html-single`
-   - `test -d ../public || mkdir ../public`
-   - `cp -r tmp/en-US/html-single/* ../public/`
-3. Artifact: `public`.
-4. The result: *Deploy → Pages*.
-
-<p class="practises">Practises: `pages`, generating a site in a pipeline.</p>
-
-<Solution>
-```yaml title=".gitlab-ci.yml"
-image: fedora:32
-
-pages:
-  script:
-    - yum -y install publican-doc publican wget
-    - wget <DEVOPS_TAR_URL>
-    - tar xvf devops.tar
-    - cd devops
-    - publican build --langs en-US --formats html-single
-    - test -d ../public || mkdir ../public
-    - cp -r tmp/en-US/html-single/* ../public/
-  artifacts:
-    paths:
-      - public
-```
-
-The archive contains the book's XML files (`devops.xml`, `Book_Info.xml`, `Chapter.xml`, `Preface.xml`…). The site is built from the archive — if you wanted to edit it, unpack it into the repository and drop `wget` and `tar` from the pipeline. The result is a single HTML page with the whole book. Instead of `html-single` you could use e.g. `pdf`.
-
-The pipeline wasn't run while writing the notes (the archive's address isn't in the notes).
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#10--gitlab-pages) page with the rest of the course: 2 exercises, about 30 min in total.

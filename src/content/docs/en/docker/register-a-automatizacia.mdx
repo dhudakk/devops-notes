@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **Traefik** = a reverse proxy: one entry point (ports 80/443) that forwards requests to the right containers by **rules** (domain, path). It also handles HTTPS and certificates and reads rules from container **labels**.
@@ -185,22 +184,4 @@ A container's contents and behaviour — files, permissions, packages, processes
 
 ## Exercises
 
-### 16.1 · A private registry
-
-Run `registry:2`, push the nyancat image with the tags `latest`, `2026`, `2026.10`, and `2026.10.1` in one go, list the catalogue and tags through the API, remove the local images, and pull them from the registry.
-
-<p class="practises">Practises: `registry:2`, `image tag`, `push --all-tags`, `/v2/_catalog`.</p>
-
-<Solution>
-```bash
-docker container run -d --name registry -p 5000:5000 registry:2
-for t in latest 2026 2026.10 2026.10.1; do
-  docker image tag nyancat localhost:5000/bletvaska/nyancat:$t
-done
-docker image push --all-tags localhost:5000/bletvaska/nyancat
-curl http://localhost:5000/v2/_catalog
-curl http://localhost:5000/v2/bletvaska/nyancat/tags/list
-docker image rm $(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep localhost:5000)
-docker image pull localhost:5000/bletvaska/nyancat:2026.10
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Docker](/devops-notes/en/cvicenia/docker/#16--registry-and-automation) page with the rest of the course: 1 exercise, about 10 min in total.

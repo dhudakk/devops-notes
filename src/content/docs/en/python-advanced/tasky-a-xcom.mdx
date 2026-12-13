@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 import Pipeline from '../../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -32,7 +31,6 @@ import httpx
 from airflow.sdk import dag, task
 from pendulum import datetime, from_timestamp
 
-
 @task
 def scrape_data(query: str, units: str, appid: str) -> dict:
     print(">> Scraping Data")
@@ -40,20 +38,17 @@ def scrape_data(query: str, units: str, appid: str) -> dict:
     response = httpx.get(url, params={"q": query, "units": units, "appid": appid})
     return response.json()
 
-
 @task
 def process_data(data: dict) -> str:
     print(">> Processing Data")
     measured_at = from_timestamp(data["dt"]).to_iso8601_string()
     return f"{measured_at},{data['name']},{data['sys']['country']},{data['main']['temp']}"
 
-
 @task
 def publish_data(entry: str) -> None:
     print(">> Publishing Data")
     with open("/home/ubuntu/airflow/dataset.csv", mode="a", encoding="utf-8") as dataset:
         print(entry, file=dataset)
-
 
 @dag(
     "weather_scraper",
@@ -66,7 +61,6 @@ def main():
     data = scrape_data("kosice,sk", "metric", "<API_KEY>")
     entry = process_data(data)
     publish_data(entry)
-
 
 main()
 ```
@@ -205,24 +199,4 @@ Serialisation converts an object into a format that can be stored or sent over t
 
 ## Exercises
 
-### 10.1 · A fourth task
-
-Add a task `report_data(entry: str) -> int` that prints the length of the CSV line and returns it. Run it after `publish_data` so that it receives the same `entry`. What will the graph look like?
-
-<Solution>
-```python
-@task
-def report_data(entry: str) -> int:
-    print(f"Stored {len(entry)} characters")
-    return len(entry)
-
-
-def main():
-    data = scrape_data("kosice,sk", "metric", "<API_KEY>")
-    entry = process_data(data)
-    publish_data(entry)
-    report_data(entry)
-```
-
-`publish_data` and `report_data` both depend only on `process_data`, so in the graph they sit **side by side** (in parallel), not one after the other. If `report_data` must run only after the write, add the dependency `publish_data(entry) >> report_data(entry)`.
-</Solution>
+This chapter's exercises are on the [Exercises → Python Advanced](/devops-notes/en/cvicenia/python-advanced/#10--tasks-and-xcom) page with the rest of the course: 1 exercise, about 10 min in total.

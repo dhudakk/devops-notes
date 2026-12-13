@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 import Pipeline from '../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -226,39 +225,4 @@ Asi o 30 minút otvorí MR *Configure Renovate* (`renovate.json`) a issue *Depen
 
 ## Cvičenia
 
-### 6.1 · Skeny v samostatnom súbore
-
-Presuň tri bezpečnostné šablóny do súboru `ci/security.yml` a v hlavnom `.gitlab-ci.yml` ho načítaj. Zapni aj Advanced SAST. Pozor na stage.
-
-<p class="practises">Precvičíš: `include: local`, `include: template`, stage `test`.</p>
-
-<Solution>
-```yaml title="ci/security.yml"
-include:
-  - template: Jobs/Secret-Detection.gitlab-ci.yml
-  - template: Jobs/SAST.gitlab-ci.yml
-  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
-
-variables:
-  GITLAB_ADVANCED_SAST_ENABLED: "true"
-```
-
-```yaml title=".gitlab-ci.yml"
-include:
-  - local: ci/security.yml
-
-stages: [build, test, publish]
-```
-
-Vnorený `include` v lokálnom súbore je povolený. Šablóny dávajú joby do stage `test`, preto ju `stages:` musí obsahovať.
-</Solution>
-
-### 6.2 · Triage
-
-Dependency Scanning hlási `snakeyaml:1.33` (CVE-2022-1471, Critical) a `commons-text:1.9` (CVE-2022-42889, Critical). Ako postupuješ pri každom z nich, ak (a) existuje opravená verzia, (b) neexistuje a knižnicu používa jediná funkcia, ktorú nikto nevolá?
-
-<p class="practises">Precvičíš: oprava CVE, Dismiss with comment, Renovate.</p>
-
-<Solution>
-(a) Zvýš verziu v `build.gradle` (alebo zlúč MR od Renovate), nechaj pipeline overiť, že testy prechádzajú, nález sa po ďalšom skene vyrieši. (b) Zhodnoť riziko — najlepšie je knižnicu odstrániť spolu s nepoužívanou funkciou. Ak musí zostať, nález daj **Dismiss** s komentárom (prečo je riziko prijateľné), nikdy potichu.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Magenta CI/CD workshop](/devops-notes/cvicenia/magenta-cicd/#6--bezpečnostné-skeny): 2 cvičenia, spolu ~15 min.

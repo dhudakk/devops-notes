@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Tri stroje v AWS: **Debian 13** (riadiaci uzol), **Ubuntu 26.04** a **RHEL 10** (spravované). Typ **t3.small** (2 GB RAM), disk **30 GB**, **jeden key pair** a **jedna security group** (SSH 22, HTTP 80, HTTPS 443) pre všetky tri.
@@ -202,79 +201,4 @@ Jednoduchšia správa: jedno pravidlo pre SSH/HTTP/HTTPS a jeden kľúč, ktorý
 
 ## Cvičenia
 
-### 2.1 · Z Debianu na Ubuntu a RHEL
-
-Skopíruj privátny kľúč na Debian a over, že sa odtiaľ prihlásiš na oba ďalšie stroje.
-
-<p class="practises">Precvičíš: `scp`, `chmod`, `ssh-agent`, `ssh-add`, `ssh`.</p>
-
-<Solution>
-
-Na svojom počítači:
-
-```bash
-scp -i ~/.ssh/kluc.pem ~/.ssh/kluc.pem admin@<IP_DEBIAN>:~/.ssh/
-```
-
-Na Debiane:
-
-```bash
-chmod 600 ~/.ssh/kluc.pem
-eval $(ssh-agent -s)
-ssh-add ~/.ssh/kluc.pem
-ssh ubuntu@<IP_UBUNTU>       # pri prvom pripojení potvrď odtlačok: yes
-exit
-ssh ec2-user@<IP_REDHAT>
-exit
-```
-
-Potvrdenie odtlačku (*fingerprint*) zapíše server do `~/.ssh/known_hosts` — Ansible sa potom na stroj pripojí bez otázky.
-
-</Solution>
-
-### 2.2 · SSH config
-
-Zapíš do `~/.ssh/config` na svojom počítači záznamy pre všetky tri stroje, aby stačilo `ssh ansible-ubuntu`.
-
-<p class="practises">Precvičíš: `~/.ssh/config`.</p>
-
-<Solution>
-
-```text title="~/.ssh/config"
-Host ansible-debian
-    HostName <IP_DEBIAN>
-    User admin
-    IdentityFile ~/.ssh/kluc.pem
-
-Host ansible-ubuntu
-    HostName <IP_UBUNTU>
-    User ubuntu
-    IdentityFile ~/.ssh/kluc.pem
-
-Host ansible-redhat
-    HostName <IP_REDHAT>
-    User ec2-user
-    IdentityFile ~/.ssh/kluc.pem
-```
-
-Po reštarte inštancie sa verejná IP môže zmeniť — potom ju treba prepísať tu aj v inventári.
-
-</Solution>
-
-### 2.3 · Inštalácia Ansiblu
-
-Nainštaluj Ansible na Debian a zisti, akú verziu `ansible-core` máš a ktorý konfiguračný súbor používa.
-
-<p class="practises">Precvičíš: `apt-get`, `ansible --version`.</p>
-
-<Solution>
-
-```bash
-sudo apt-get update
-sudo apt-get install ansible
-ansible --version
-```
-
-V prvom riadku je verzia (`ansible [core 2.x.y]`), v druhom `config file`. Na čerstvej inštalácii býva `None` alebo `/etc/ansible/ansible.cfg` — vlastný konfiguračný súbor si vytvoríme v [kapitole 3](/devops-notes/ansible/inventar/).
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Ansible](/devops-notes/cvicenia/ansible/#2--príprava-strojov): 3 cvičenia, spolu ~15 min.

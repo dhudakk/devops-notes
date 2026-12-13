@@ -9,7 +9,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Design a program as **input → processing → output** (IPO).
@@ -205,78 +204,4 @@ No. Upper case is only a convention saying it is a constant. Technically you can
 
 ## Exercises
 
-### 1.1 · Business card
-
-Read a name, a city, and a favourite technology. Print them as a text business card inside a box.
-
-<p class="practises">You practise: `input`, variables, f-strings, `print`.</p>
-
-```text title="Sample output"
-┌──────────────────────────┐
-│ Name: Lucia              │
-│ City: Bratislava         │
-│ Technology: Python       │
-└──────────────────────────┘
-```
-
-<Solution variant="hint">
-The box does not have to adapt to the text width. Start with a fixed width and improve it later. In an f-string, `f"{text:<20}"` left-aligns text to a width of 20 characters.
-</Solution>
-
-<Solution>
-```python title="business_card.py"
-name = input("Name: ").strip()
-city = input("City: ").strip()
-technology = input("Favourite technology: ").strip()
-
-rows = [
-    f"Name: {name}",
-    f"City: {city}",
-    f"Technology: {technology}",
-]
-width = max(len(row) for row in rows) + 2
-
-print("┌" + "─" * width + "┐")
-for row in rows:
-    print(f"│ {row:<{width - 1}}│")
-print("└" + "─" * width + "┘")
-```
-
-This solution fits the width to the longest row. It uses a list and a loop, which come later — a simpler version with three `print()` calls and a fixed width is completely fine.
-</Solution>
-
-### 1.2 · Order with VAT
-
-Read a product, a unit price, and a quantity. Calculate the subtotal, 20% VAT, and the total. Show results with two decimal places.
-
-**Bonus** (needs `if` from [chapter 2](/devops-notes/en/python-basics/podmienky/)): for at least five items, subtract a 10% discount before calculating VAT.
-
-<p class="practises">You practise: converting input, constants, arithmetic, the `:.2f` format.</p>
-
-<Solution>
-```python title="order_vat.py"
-VAT_RATE = 0.20
-DISCOUNT_RATE = 0.10
-DISCOUNT_FROM_QUANTITY = 5
-
-product = input("Product: ").strip()
-unit_price = float(input("Unit price (€): "))
-quantity = int(input("Quantity: "))
-
-subtotal = unit_price * quantity
-
-discount = 0.0
-if quantity >= DISCOUNT_FROM_QUANTITY:  # bonus
-    discount = subtotal * DISCOUNT_RATE
-
-price_after_discount = subtotal - discount
-vat = price_after_discount * VAT_RATE
-total = price_after_discount + vat
-
-print(f"\n{quantity}× {product}")
-print(f"Subtotal: {subtotal:.2f} €")
-print(f"Discount: {discount:.2f} €")
-print(f"VAT: {vat:.2f} €")
-print(f"Total: {total:.2f} €")
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Python Basics](/devops-notes/en/cvicenia/python-basics/#1--variables-and-types) page with the rest of the course: 2 exercises, about 20 min in total.

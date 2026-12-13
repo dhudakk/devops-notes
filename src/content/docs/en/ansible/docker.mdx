@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A shell guide is rewritten **step by step into modules**: `apt` (prerequisites), `file` (keyrings directory), `get_url` (GPG key), `deb822_repository` (repository), `apt` (packages), `group`, `user`.
@@ -256,75 +255,4 @@ Without quotes YAML reads the number differently (`755` as decimal). The string 
 
 ## Exercises
 
-### 10.1 · The dev role
-
-Create the `dev` role and the `development.yml` playbook from this chapter. Run it twice and compare the status of the *Update cache when needed* task. Check `docker --version` and `groups`.
-
-<p class="practises">Practises: modules instead of shell, `register`, `when`, `deb822_repository`.</p>
-
-<Solution>
-
-```bash
-ansible-galaxy init --init-path roles dev
-# the tasks from this chapter into roles/dev/tasks/main.yml
-ansible-playbook development.yml     # Update cache when needed: changed
-ansible-playbook development.yml     # Update cache when needed: skipping
-ansible development_machines -a "docker --version"
-ansible development_machines -a "groups"     # … docker
-```
-
-The new group takes effect only on a new login (`docker ps` without `sudo` works after reconnecting).
-
-</Solution>
-
-### 10.2 · A condition on output
-
-Add a task that prints "The Docker repo was just added" only if the repository was added in this run, and another that prints "The repo already existed" otherwise.
-
-<p class="practises">Practises: `when`, `not`, `debug msg`.</p>
-
-<Solution>
-
-```yaml
-- name: Report new repo
-  ansible.builtin.debug:
-    msg: "The Docker repo was just added"
-  when: added_docker_repo.changed
-
-- name: Report existing repo
-  ansible.builtin.debug:
-    msg: "The repo already existed"
-  when: not added_docker_repo.changed
-```
-
-One of them always runs, the other is `skipping`.
-
-</Solution>
-
-### 10.3 · Managers
-
-Create a `managers.yml` playbook for the `managers_machines` group that runs the `common`, `dev`, and `office` roles.
-
-<p class="practises">Practises: combining roles.</p>
-
-<Solution>
-
-```ini title="hosts"
-[managers_machines]
-ubuntu
-```
-
-```yaml title="managers.yml"
----
-- name: Managers playbook
-  hosts:
-    - managers_machines
-  vars_files:
-    - secrets.yml
-  roles:
-    - common
-    - dev
-    - office
-```
-
-</Solution>
+This chapter's exercises are on the [Exercises → Ansible](/devops-notes/en/cvicenia/ansible/#10--docker-register-when) page with the rest of the course: 3 exercises, about 35 min in total.

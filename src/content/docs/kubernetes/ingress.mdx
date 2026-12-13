@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - LoadBalancer = jeden port na službu. **Ingress** smeruje HTTP(S) požiadavky na porte **80/443** na rôzne služby podľa **hostiteľa** a **cesty** v URL.
@@ -218,92 +217,4 @@ Podporuje iba HTTP(S), rozšírenia závisia od anotácií konkrétneho controll
 
 ## Cvičenia
 
-### 13.1 · Rambo s Ingressom
-
-Vytvor Ingress pre celú sériu Rambo: `/rambo/1` → Rambo 1 až `/rambo/5` → Rambo 5. Každý diel je samostatný deployment a služba v mennom priestore `rambo`. Stačí jednotka a dvojka — ostatné sú rovnaké.
-
-Po spustení pravdepodobne namiesto vysmiateho Ramba uvidíš len text — aplikácia nevie pracovať s prefixom. Ak máš možnosť, uprav úlohu na pravidlá podľa hostiteľa: `1.rambo.sk/` až `5.rambo.sk/`.
-
-<p class="practises">Precvičíš: generovanie manifestu, Ingress s viacerými pravidlami, cesta vs. hostiteľ.</p>
-
-<Solution>
-```bash
-kubectl create namespace rambo --dry-run=client -o yaml > manifest.yaml
-echo "---" >> manifest.yaml
-kubectl create deployment rambo-1 --image bletvaska/rambo:1 --namespace rambo \
-  --dry-run=client -o yaml >> manifest.yaml
-echo "---" >> manifest.yaml
-kubectl expose deployment rambo-1 --name rambo-1 --port 8000 --namespace rambo \
-  --dry-run=client -o yaml >> manifest.yaml
-# … rovnako rambo-2 až rambo-5 (expose s --dry-run potrebuje existujúci deployment,
-#   inak službu dopíš podľa vzoru ručne)
-echo "---" >> manifest.yaml
-kubectl create ingress rambo --namespace rambo \
-  --rule '/rambo/1*=rambo-1:8000' \
-  --rule '/rambo/2*=rambo-2:8000' \
-  --dry-run=client -o yaml >> manifest.yaml
-```
-
-Verzia s hostiteľmi (`/etc/hosts`: `<IP> 1.rambo.sk 2.rambo.sk`):
-
-```yaml
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: rambo
-  namespace: rambo
-spec:
-  rules:
-  - host: 1.rambo.sk
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: rambo-1
-            port:
-              number: 8000
-  - host: 2.rambo.sk
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: rambo-2
-            port:
-              number: 8000
-```
-
-Služby `rambo-1` a `rambo-2` sú typu ClusterIP — von ide všetko cez Ingress na porte 80. `host` je na úrovni `- host:`, nad `http:`.
-</Solution>
-
-### 13.2 · RustFS cez Ingress
-
-*Ranný labák 4. dňa.* Rozšír RustFS z [predchádzajúcej kapitoly](/devops-notes/kubernetes/configmapy-a-secrety/#121--rustfs-s-configmapou-a-secretom) tak, aby bola konzola dostupná cez Ingress na `/`. Službu zmeň na ClusterIP.
-
-<p class="practises">Precvičíš: Ingress v manifeste, ClusterIP za Ingressom.</p>
-
-<Solution>
-```yaml
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: rustfs
-  namespace: prod
-spec:
-  rules:
-  - http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: rustfs
-            port:
-              number: 9001
-```
-
-V službe `rustfs` nastav `type: ClusterIP`. Konzola je potom na `http://<IP>/` (port 80). Backend je port **9001** — konzola, nie S3 API.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Kubernetes](/devops-notes/cvicenia/kubernetes/#13--ingress): 2 cvičenia, spolu ~40 min.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Windows** spravuje Ansible z Linuxu cez **WinRM** (porty **5985** HTTP / **5986** HTTPS) alebo cez **SSH**. Moduly pre Windows majú predponu **`win_`** — `win_ping`, `win_copy`, `win_get_url`, `win_updates`… Bežný `ping` na Windows nefunguje.
@@ -245,42 +244,4 @@ Opakuje úlohu (najviac `retries`-krát, s pauzou `delay` sekúnd), kým podmien
 
 ## Cvičenia
 
-### 16.1 · Projekt v AWX
-
-Priprav kópiu projektu pre AWX (bez `ansible.cfg`, `hosts`, `.vault_pass`, s `collections/requirements.yml`), pushni ju do svojho GitLab/GitHub repozitára a v AWX vytvor inventár s Ubuntu, projekt, credentials (machine + vault) a job template pre `lamp_install.yml`. Spusti ho ručne.
-
-<p class="practises">Precvičíš: inventár, projekt, credentials, job template.</p>
-
-<Solution>
-
-```bash
-cp -r 007-mariadb 008-awx && cd 008-awx
-rm ansible.cfg hosts .vault_pass
-mkdir -p collections && printf 'collections:\n  - name: community.general\n  - name: community.mysql\n' > collections/requirements.yml
-git add . && git commit -m "awx version" && git push
-```
-
-V AWX:
-
-1. Inventory `XY hosts` → host `ubuntu` s premennými `ansible_host: <IP_UBUNTU>`.
-2. Project `XY project` → Git URL repozitára, branch `main`, *Update revision on launch*.
-3. Credentials `XY ubuntu` (Machine: `ubuntu`, privátny kľúč, become `sudo`/`ubuntu`/heslo) a `XY vault` (Vault: `test`).
-4. Template `XY lamp` → inventory, project, playbook `008-awx/lamp_install.yml`, credentials oboch typov → Launch.
-
-V *Jobs* skontroluj výstup a rozklikni jednotlivé úlohy.
-
-</Solution>
-
-### 16.2 · Webhook a workflow
-
-K templatu zapni webhook z GitLabu a over ho pushom. Potom vytvor workflow: template s rolou LAMP a po jeho úspechu template s rolou `mariadb_conf`.
-
-<p class="practises">Precvičíš: webhook, workflow template.</p>
-
-<Solution>
-
-Webhook podľa časti [Webhook z GitLabu](#webhook-z-gitlabu). Push (napr. zmena `index.html`) → v *Jobs* nový beh.
-
-Workflow: *Templates → Add workflow template* → uložiť → v editore *Start* → pridať node s LAMP templatom → na ňom *+* → *On success* → node s MariaDB templatom → Save → Launch.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Ansible](/devops-notes/cvicenia/ansible/#16--windows-a-awx): 2 cvičenia, spolu ~1 h 5 min.

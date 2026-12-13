@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Kam sa obraz pošle, určuje **meno**: `docker image tag nyancat ttl.sh/mirek/nyancat:30m` a potom `docker image push ttl.sh/mirek/nyancat:30m`.
@@ -139,21 +138,4 @@ Interaktívne prezeranie vrstiev obrazu — ktorá vrstva čo zmenila v súborov
 
 ## Cvičenia
 
-### 11.1 · Push a pull cez ttl.sh
-
-Obraz `nyancat` otaguj dvoma tagmi pre ttl.sh (`30m` a `1h`) so svojím menným priestorom a pošli oba. Lokálne ho zmaž, stiahni a spusti.
-
-<p class="practises">Precvičíš: `image tag`, `image push`, `image rm`, `image pull`.</p>
-
-<Solution>
-```bash
-docker image tag nyancat ttl.sh/jano/nyancat:30m
-docker image tag nyancat ttl.sh/jano/nyancat:1h
-docker image ls | grep nyancat           # rovnaké IMAGE ID
-docker image push ttl.sh/jano/nyancat:30m
-docker image push ttl.sh/jano/nyancat:1h
-docker image rm nyancat ttl.sh/jano/nyancat:30m ttl.sh/jano/nyancat:1h
-docker image pull ttl.sh/jano/nyancat:30m
-docker container run --rm -it ttl.sh/jano/nyancat:30m
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Docker](/devops-notes/cvicenia/docker/#11--zdieľanie-obrazov): 1 cvičenie, spolu ~5 min.

@@ -9,7 +9,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Slovník (`dict`) mapuje **unikátny kľúč** na hodnotu: `{"name": "Eva", "score": 92}`.
@@ -160,71 +159,4 @@ Zoznam nie — je meniteľný (`TypeError: unhashable type: 'list'`). N-tica án
 
 ## Cvičenia
 
-### 7.1 · Správa účastníkov
-
-Máš zoznam slovníkov. Každý účastník má meno, e-mail a bodové skóre. Vypíš priemer, najlepší výsledok a mená ľudí so skóre aspoň 75 %. Ošetri prázdny zoznam.
-
-```python title="Štartovacie dáta"
-participants = [
-    {"name": "Eva", "email": "eva@example.com", "score": 92},
-    {"name": "Marek", "email": "marek@example.com", "score": 64},
-    {"name": "Zuzana", "email": "zuzana@example.com", "score": 81},
-]
-```
-
-<p class="practises">Precvičíš: zoznam slovníkov, `max` s `key`, `sum`, list comprehension.</p>
-
-<Solution>
-```python title="ucastnici.py"
-participants = [
-    {"name": "Eva", "email": "eva@example.com", "score": 92},
-    {"name": "Marek", "email": "marek@example.com", "score": 64},
-    {"name": "Zuzana", "email": "zuzana@example.com", "score": 81},
-]
-
-if participants:
-    average = sum(person["score"] for person in participants) / len(participants)
-    best = max(participants, key=lambda person: person["score"])
-    successful = [person for person in participants if person["score"] >= 75]
-
-    print(f"Priemer: {average:.1f} %")
-    print(f"Najlepší výsledok: {best['name']} ({best['score']} %)")
-    print("Úspešní účastníci:")
-    for person in successful:
-        print(f"- {person['name']} ({person['email']})")
-else:
-    print("Zoznam účastníkov je prázdny.")
-```
-</Solution>
-
-### 7.2 · Najčastejšie slová
-
-Načítaj vetu a vypíš tri najčastejšie slová s počtom výskytov. Veľkosť písmen ignoruj a z okrajov slov odstráň interpunkciu `.,!?`.
-
-```text title="Príklad"
-Veta: Git je rýchly. Git je distribuovaný, a Git je všade!
-git: 3
-je: 3
-rýchly: 1
-```
-
-<p class="practises">Precvičíš: slovník ako počítadlo, `.get()`, `sorted` s `key` a `reverse`, rezy.</p>
-
-<Solution>
-```python title="slova.py"
-sentence = input("Veta: ")
-counts = {}
-
-for raw_word in sentence.casefold().split():
-    word = raw_word.strip(".,!?")
-    if word:
-        counts[word] = counts.get(word, 0) + 1
-
-ranking = sorted(counts.items(), key=lambda pair: pair[1], reverse=True)
-
-for word, count in ranking[:3]:
-    print(f"{word}: {count}")
-```
-
-`strip(".,!?")` odstráni uvedené znaky z oboch okrajov. `sorted` je stabilný — slová s rovnakým počtom ostanú v poradí, v akom sa prvýkrát objavili.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – základy](/devops-notes/cvicenia/python-basics/#7--slovníky-a-množiny): 2 cvičenia, spolu ~30 min.

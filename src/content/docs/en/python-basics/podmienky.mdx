@@ -9,7 +9,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - `=` **assigns** a value, `==` **compares** values.
@@ -195,64 +194,4 @@ When `has_ticket` is `True` **and** `is_banned` is `False`.
 
 ## Exercises
 
-### 2.1 · Temperature advisor
-
-Read a temperature and print one of:
-
-- below `0`: freezing,
-- from `0` to `14`: cold,
-- from `15` to `24`: pleasant,
-- from `25`: warm.
-
-<p class="practises">You practise: `if` / `elif` / `else`, order of bounds.</p>
-
-<Solution>
-```python title="temperature.py"
-temperature = float(input("Temperature (°C): "))
-
-if temperature < 0:
-    message = "Freezing."
-elif temperature < 15:
-    message = "It's cold."
-elif temperature < 25:
-    message = "It's pleasant."
-else:
-    message = "It's warm."
-
-print(message)
-```
-
-Because branches are tested in order, the second condition no longer needs `temperature >= 0` — the first branch already caught negative values.
-</Solution>
-
-### 2.2 · Workshop registration
-
-The user enters an age and whether they have a guardian's consent. Entry is allowed from 18, or from 15 with consent. The program must explain **why** a registration is rejected.
-
-**Bonus:** add capacity and an open/closed registration state.
-
-<p class="practises">You practise: logical operators, an `elif` chain, text normalisation.</p>
-
-<Solution>
-```python title="registration_check.py"
-age = int(input("Age: "))
-answer = input("Guardian consent? (yes/no): ")
-has_guardian_consent = answer.strip().lower() == "yes"
-
-registration_open = True
-free_places = 3
-
-if not registration_open:
-    print("Registration is closed.")
-elif free_places <= 0:
-    print("The workshop is full.")
-elif age >= 18:
-    print("Registration successful.")
-elif age >= 15 and has_guardian_consent:
-    print("Registration successful with guardian consent.")
-elif age >= 15:
-    print("A minor needs guardian consent.")
-else:
-    print("The minimum age is 15.")
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Python Basics](/devops-notes/en/cvicenia/python-basics/#2--conditions) page with the rest of the course: 2 exercises, about 15 min in total.

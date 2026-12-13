@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Vetva (*branch*) = samostatná línia vývoja. Novú funkciu robíš bokom a do hlavnej vetvy ju spojíš, až keď je hotová.
@@ -198,60 +197,4 @@ Nastaví upstream — lokálna `dev` bude sledovať `origin/dev`, takže ďalši
 
 ## Cvičenia
 
-### 9.1 · Prvá feature vetva
-
-V repozitári z 1. dňa vytvor vetvu `feature/profil`, pridaj na nej `profil.txt`, commitni a vráť sa na hlavnú vetvu. Pozri si graf histórie.
-
-<p class="practises">Precvičíš: `git checkout -b`, `git branch`, `git log --graph`.</p>
-
-<Solution>
-```bash
-git branch
-git checkout -b feature/profil
-echo "Meno: …" > profil.txt
-git add profil.txt
-git commit -m "feat: add profile"
-git checkout main
-ls                                   # profil.txt tu nie je
-git log --oneline --graph --all
-```
-</Solution>
-
-### 9.2 · Prepínanie bez chaosu
-
-Vytvor vetvu `feature/day2-program` so súborom `den2/program.md`, pushni ju na server a sleduj, ako sa mení obsah priečinka pri prepínaní medzi vetvami.
-
-<p class="practises">Precvičíš: `git switch`, `git push -u`, working tree podľa vetvy.</p>
-
-<Solution>
-```bash
-git switch -c feature/day2-program
-mkdir -p den2
-printf '# Program dňa 2\n\n- Branches\n- Merge\n- Stash\n' > den2/program.md
-git add den2/program.md
-git commit -m "feat: add day 2 program"
-git push -u origin feature/day2-program
-git switch main
-ls den2                  # program.md tu nie je (alebo priečinok neexistuje)
-git switch feature/day2-program
-cat den2/program.md
-```
-</Solution>
-
-### 9.3 · Bezpečné mazanie
-
-Vytvor vetvu `experiment` s jedným commitom, vráť sa na hlavnú vetvu a skús ju zmazať cez `-d`. Prečítaj si chybu a vetvu zmaž násilne.
-
-<p class="practises">Precvičíš: `git branch -d`, `git branch -D`.</p>
-
-<Solution>
-```bash
-git checkout -b experiment
-echo "pokus" > experiment.txt
-git add experiment.txt
-git commit -m "feat: add experiment"
-git checkout main
-git branch -d experiment     # error: not fully merged
-git branch -D experiment     # Deleted branch experiment
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Git](/devops-notes/cvicenia/git/#9--vetvy): 3 cvičenia, spolu ~11 min.

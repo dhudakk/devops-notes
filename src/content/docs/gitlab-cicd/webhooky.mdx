@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Webhook** je opačný smer ako trigger: keď sa v projekte niečo **udeje**, GitLab zavolá **externú URL** (HTTP POST).
@@ -61,7 +60,7 @@ https://gitlab.com/api/v4/projects/<ID_B>/ref/main/trigger/pipeline?token=<TOKEN
 - `main` — vetva v projekte B,
 - `<TOKEN_B>` — trigger token projektu B.
 
-Rovnaký výsledok ako [job s curl](/devops-notes/gitlab-cicd/triggre/#142--pipeline-z-iného-projektu), ale bez jobu — projekt A ani nemusí mať `.gitlab-ci.yml`.
+Rovnaký výsledok ako [job s curl](/devops-notes/cvicenia/gitlab-cicd/#142--pipeline-z-iného-projektu), ale bez jobu — projekt A ani nemusí mať `.gitlab-ci.yml`.
 
 ## Otestuj sa
 
@@ -87,19 +86,4 @@ V B vytvoríš trigger token. V A pridáš webhook na *Push events* s URL `…/p
 
 ## Cvičenia
 
-### 16.1 · Webhook spustí iný projekt
-
-Zo slajdov (Lab): v projekte (1) sprav webhook, ktorý pri pushi alebo commite spustí pipeline v inom projekte (2).
-
-- v projekte 2 pridaj trigger token,
-- URL: `$CI_API_V4_URL/projects/<ID>/ref/main/trigger/pipeline?token=<TOKEN>`.
-
-<p class="practises">Precvičíš: *Webhooks*, *Pipeline trigger tokens*.</p>
-
-<Solution>
-1. Projekt 2: *Settings → CI/CD → Pipeline trigger tokens → Add new token*. Pod tokenom je príklad *Use webhook* — skopíruj URL a doplň token a vetvu (`main`/`master`). Projekt 2 musí mať `.gitlab-ci.yml`.
-2. Projekt 1 (môže byť úplne prázdny, bez pipeline): *Settings → Webhooks → Add new webhook* — URL z kroku 1, *Trigger: Push events* → *Add webhook*.
-3. Pridaj do projektu 1 súbor. V projekte 2 v *Build → Pipelines* pribudne pipeline spustená triggerom.
-
-Token a webhook sú v rôznych menu: token v *CI/CD* cieľového projektu, webhook v *Webhooks* zdrojového.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#16--webhooky): 1 cvičenie, spolu ~10 min.

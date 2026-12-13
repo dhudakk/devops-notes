@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A **starter** is your own skeleton: `helm create hello-ng --starter /path/to/starter`. Without a path Helm looks in `~/.local/share/helm/starters/`.
@@ -268,71 +267,4 @@ In `Chart.yaml` with `repository: "file://../path/to/chart"`.
 
 ## Exercises
 
-### 10.1 · A company starter
-
-Make a `company` starter so that every new chart has a README and 2 replicas by default in `values.yaml`. Create a `shop` chart from it and check both.
-
-<p class="practises">Practises: `helm create --starter`, `<CHARTNAME>`, absolute path.</p>
-
-<Solution variant="hint">
-`<CHARTNAME>` is replaced in templates and values, not in the README. The README can stay generic — or generate it some other way.
-</Solution>
-
-<Solution>
-
-```bash
-helm create company
-sed -i 's/^replicaCount: 1/replicaCount: 2/' company/values.yaml
-printf '# Chart\n\nMaintained by the platform team.\n' > company/README.md
-helm create shop --starter "$(pwd)/company"
-grep '^replicaCount' shop/values.yaml      # replicaCount: 2
-head -n 3 shop/README.md
-grep '^name:' shop/Chart.yaml              # name: shop
-```
-
-</Solution>
-
-### 10.2 · An umbrella with values
-
-Make an umbrella chart `shop-stack` with subcharts `web` and `api`. Install it so that `web` has 2 replicas and `api` 3, and check that a value without the subchart's name changes nothing.
-
-<Solution>
-
-```bash
-helm create shop-stack
-rm -rf shop-stack/templates/* shop-stack/values.yaml
-helm create shop-stack/charts/web
-helm create shop-stack/charts/api
-cat > stack-values.yaml <<'EOF'
-web:
-  replicaCount: 2
-api:
-  replicaCount: 3
-EOF
-helm template s ./shop-stack --set replicaCount=5 | grep replicas    # 1 everywhere
-helm template s ./shop-stack -f stack-values.yaml | grep -E '^  name: s-|replicas'
-helm install s ./shop-stack -f stack-values.yaml
-```
-
-</Solution>
-
-### 10.3 · WordPress + Adminer
-
-Repeat the `wordpress-deps` chart with dependencies WordPress 34.2.6 (Bitnami) and Adminer 1.1.1 (startechnica). Package it without a manual `helm dependency update` and look at what's in the archive.
-
-<Solution>
-
-```bash
-helm create wordpress-deps
-rm -rf wordpress-deps/templates/* wordpress-deps/values.yaml wordpress-deps/charts
-# add the dependencies to wordpress-deps/Chart.yaml (see above)
-helm dependency list wordpress-deps                 # missing
-helm package wordpress-deps --dependency-update
-tar tzf wordpress-deps-0.1.0.tgz | cut -d/ -f1-3 | sort -u
-# wordpress-deps/Chart.lock
-# wordpress-deps/Chart.yaml
-# wordpress-deps/charts/adminer
-# wordpress-deps/charts/wordpress
-```
-
-</Solution>
+This chapter's exercises are on the [Exercises → Helm](/devops-notes/en/cvicenia/helm/#10--starters-and-dependencies) page with the rest of the course: 3 exercises, about 50 min in total.

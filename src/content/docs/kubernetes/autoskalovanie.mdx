@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - `kubectl scale` musí zadať človek. **Autoškálovanie** mení počet (alebo veľkosť) podov samo podľa záťaže.
@@ -193,35 +192,4 @@ V objekte HorizontalPodAutoscaler, nie v deploymente.
 
 ## Cvičenia
 
-### 11.1 · Škálovaný weather
-
-Nasaď weather z ukážky (requesty a limity, služba LoadBalancer na 8000). Vytvor HPA s minimom 2, maximom 5 a cieľom 50 % CPU. Vyrob záťaž nekonečnou slučkou a sleduj HPA; potom ju zastav a zmeraj, kedy sa počet podov vráti na 2.
-
-<p class="practises">Precvičíš: `autoscale`, `get hpa --watch`, správanie pri poklese.</p>
-
-<Solution>
-```bash
-kubectl apply -f weather.yaml
-kubectl autoscale deployment weather --min 2 --max 5 --cpu 50
-kubectl get hpa --watch                                  # okno 1
-kubectl exec -it deployment/weather -- bash -c 'while true; do date; done'   # okno 2
-# REPLICAS 2 → 3 → 4 → 5; Ctrl+C
-# približne po 5 minútach REPLICAS klesne na 2
-```
-</Solution>
-
-### 11.2 · Záťaž cez wrk
-
-Vyrob záťaž na službu weather nástrojom wrk (400 spojení, 2 minúty, 20 vlákien) a sleduj, ako HPA pridá pody.
-
-<p class="practises">Precvičíš: záťažový test HTTP.</p>
-
-<Solution>
-```bash
-sudo apt install wrk
-wrk http://localhost:8000/ --connections 400 --duration 2m --threads 20
-kubectl get hpa --watch
-```
-
-Na konci wrk vypíše počet požiadaviek za sekundu a latencie.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Kubernetes](/devops-notes/cvicenia/kubernetes/#11--autoškálovanie): 2 cvičenia, spolu ~25 min.

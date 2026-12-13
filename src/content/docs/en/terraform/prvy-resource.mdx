@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A **working directory** = one Terraform project. Terraform loads **every `.tf` file** in it and merges them — file names are only for people. It doesn't see other directories.
@@ -303,98 +302,4 @@ The file goes into Git — anyone with access would see the password (and scanne
 
 ## Exercises
 
-The first two exercises work without a cloud — the `hashicorp/local` provider (files) and the built-in `terraform_data` need no login.
-
-### 2.1 · Your first resource, locally
-
-In a new directory create `provider.tf` with the `hashicorp/local` provider (version `~> 2.5`) and `subor.tf` with a `local_file` resource that creates `pozdrav.txt` containing `Ahoj, Terraform!`. Run init, a saved plan, apply, and check `state list`.
-
-<p class="practises">Practises: `required_providers`, the `resource` block, `init`, `plan -out`, `apply`, `state list`.</p>
-
-<Solution variant="hint">
-The `local_file` arguments are `filename` and `content`. The path to the current directory: `${path.module}`.
-</Solution>
-
-<Solution>
-
-```hcl title="provider.tf"
-terraform {
-  required_providers {
-    local = {
-      source  = "hashicorp/local"
-      version = "~> 2.5"
-    }
-  }
-}
-```
-
-```hcl title="subor.tf"
-resource "local_file" "pozdrav" {
-  filename = "${path.module}/pozdrav.txt"
-  content  = "Ahoj, Terraform!\n"
-}
-```
-
-```bash
-terraform init
-terraform plan -out=tfplan     # Plan: 1 to add, 0 to change, 0 to destroy.
-terraform apply tfplan
-cat pozdrav.txt                # Ahoj, Terraform!
-terraform state list           # local_file.pozdrav
-terraform plan                 # No changes.
-```
-
-</Solution>
-
-### 2.2 · Read a saved plan
-
-Change the text in `subor.tf`, save the plan to `zmena.tfplan`, and read it without applying it. What happens to `pozdrav.txt`?
-
-<p class="practises">Practises: `plan -out`, `terraform show`, reading a plan.</p>
-
-<Solution>
-
-```bash
-terraform plan -out=zmena.tfplan
-terraform show zmena.tfplan
-```
-
-```text
-  # local_file.pozdrav must be replaced
--/+ resource "local_file" "pozdrav" {
-      ~ content              = <<-EOT # forces replacement
-…
-Plan: 1 to add, 0 to change, 1 to destroy.
-```
-
-`local_file` can't change the content in place — a change to `content` **forces replacement** (`-/+`: delete and create again). `cat zmena.tfplan` would only print a binary zip.
-
-</Solution>
-
-### 2.3 · A keypair in OpenStack
-
-Write `keypair.tf` for your public key (the `openstack_compute_keypair_v2` resource). Put your name in both the label and the cloud name. If you have access to an OpenStack cloud, apply it; otherwise at least `init` and `validate` with the provider from this chapter.
-
-<p class="practises">Practises: the `resource` block, `public_key` without the comment.</p>
-
-<Solution>
-
-```bash
-cat ~/.ssh/id_ed25519.pub
-# ssh-ed25519 AAAAC3Nza… jano@notebook   ← leave out the comment at the end
-```
-
-```hcl title="keypair.tf"
-resource "openstack_compute_keypair_v2" "jano-keypair" {
-  name       = "jano-keypair"
-  public_key = "ssh-ed25519 AAAAC3Nza…"
-}
-```
-
-```bash
-terraform init
-terraform validate     # Success! The configuration is valid.
-terraform plan -out=tfplan && terraform apply tfplan
-```
-
-</Solution>
+This chapter's exercises are on the [Exercises → Terraform](/devops-notes/en/cvicenia/terraform/#2--provider-and-first-resource) page with the rest of the course: 3 exercises, about 25 min in total.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - `helm install www bitnami/nginx` — the **release name**, then **repository/chart**. Without `--version` the latest version is installed (like `latest` in Docker).
@@ -215,47 +214,4 @@ Helm would still have a record that the release is installed (the `sh.helm.relea
 
 ## Exercises
 
-### 4.1 · Nginx from install to uninstall
-
-Install `bitnami/nginx` as `www`, open it in a browser through the NodePort, look at the manifest Helm used, and finally uninstall it. After each step check the state with both `helm list` and `kubectl get all`.
-
-<p class="practises">Practises: `helm install`, `status`, `list`, `get manifest`, `uninstall`, `kubectl get all`.</p>
-
-<Solution>
-
-```bash
-helm install www bitnami/nginx
-helm status www
-helm list
-kubectl get all                         # NodePort in the PORT(S) column, e.g. 80:30497/TCP
-curl http://localhost:30497             # or in a browser http://<IP>:30497
-helm get manifest www | grep '^kind:'
-helm uninstall www
-helm list
-kubectl get all                         # only service/kubernetes is left
-```
-
-</Solution>
-
-### 4.2 · Two releases from one chart
-
-Install the same chart twice — as `web1` and `web2`. What will the deployments be called? What does `helm install web1 bitnami/nginx` do a third time?
-
-<p class="practises">Practises: release vs. chart, object names.</p>
-
-<Solution>
-
-```bash
-helm install web1 bitnami/nginx
-helm install web2 bitnami/nginx
-kubectl get deployments
-# web1-nginx   1/1 …
-# web2-nginx   1/1 …
-helm install web1 bitnami/nginx
-# Error: INSTALLATION FAILED: release name check failed: cannot reuse a name that is still in use
-helm uninstall web1 web2
-```
-
-One chart can have any number of releases, but a release name must be unique in its namespace — like a container name in Docker or a file in a folder. To change an existing release, use `helm upgrade` ([chapter 5](/devops-notes/en/helm/upgrade-a-rollback/)).
-
-</Solution>
+This chapter's exercises are on the [Exercises → Helm](/devops-notes/en/cvicenia/helm/#4--installing-and-releases) page with the rest of the course: 2 exercises, about 20 min in total.

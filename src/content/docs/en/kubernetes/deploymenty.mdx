@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A **Deployment** describes the **desired state** (declaratively) — e.g. "5 replicas of image X". A controller in a **control loop** compares the actual state with the desired one and reconciles them.
@@ -180,38 +179,4 @@ Logs are produced by the applications in containers. `kubectl` picks one pod and
 
 ## Exercises
 
-### 4.1 · Deploy Rambo
-
-Deploy the application from the `bletvaska/rambo` image: the deployment is called `rambo`, the image is `bletvaska/rambo:1`, five replicas. Check that it works with port forwarding (the app listens on port 8000 in the container).
-
-<p class="practises">Practises: `create deployment`, `--replicas`, `port-forward` to a deployment.</p>
-
-<Solution>
-```bash
-kubectl create deployment rambo --image bletvaska/rambo:1 --replicas 5
-kubectl get all
-kubectl port-forward --address 0.0.0.0 deployment/rambo 8000:8000
-# browser: http://<IP>:8000
-```
-
-The page refreshes itself every second and shows the pod's IP address and hostname. The hostname doesn't change, though — `port-forward` sends everything to just **one** pod even though five are running. Even distribution and access without `port-forward` come with a [service](/devops-notes/en/kubernetes/sluzby/).
-</Solution>
-
-### 4.2 · Self-healing live
-
-In one pane, watch the pods of the `rambo` deployment. In another, delete all the pods, then scale the deployment to 0 and back to 3.
-
-<p class="practises">Practises: `get --watch`, `delete pods --all`, `scale`.</p>
-
-<Solution>
-```bash
-# pane 1
-kubectl get pods --watch
-
-# pane 2
-kubectl delete pods --all                     # old ones Terminating, new ones ContainerCreating → Running
-kubectl scale deployment/rambo --replicas 0   # all pods disappear
-kubectl get deployment,replicaset             # deployment 0/0, the ReplicaSet remains
-kubectl scale deployment/rambo --replicas 3
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Kubernetes](/devops-notes/en/cvicenia/kubernetes/#4--deployments) page with the rest of the course: 2 exercises, about 10 min in total.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 import Pipeline from '../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -32,7 +31,6 @@ import httpx
 from airflow.sdk import dag, task
 from pendulum import datetime, from_timestamp
 
-
 @task
 def scrape_data(query: str, units: str, appid: str) -> dict:
     print(">> Scraping Data")
@@ -40,20 +38,17 @@ def scrape_data(query: str, units: str, appid: str) -> dict:
     response = httpx.get(url, params={"q": query, "units": units, "appid": appid})
     return response.json()
 
-
 @task
 def process_data(data: dict) -> str:
     print(">> Processing Data")
     measured_at = from_timestamp(data["dt"]).to_iso8601_string()
     return f"{measured_at},{data['name']},{data['sys']['country']},{data['main']['temp']}"
 
-
 @task
 def publish_data(entry: str) -> None:
     print(">> Publishing Data")
     with open("/home/ubuntu/airflow/dataset.csv", mode="a", encoding="utf-8") as dataset:
         print(entry, file=dataset)
-
 
 @dag(
     "weather_scraper",
@@ -66,7 +61,6 @@ def main():
     data = scrape_data("kosice,sk", "metric", "<API_KEY>")
     entry = process_data(data)
     publish_data(entry)
-
 
 main()
 ```
@@ -205,24 +199,4 @@ Serializácia prevedie objekt do formátu, ktorý sa dá uložiť alebo poslať 
 
 ## Cvičenia
 
-### 10.1 · Štvrtý task
-
-Pridaj task `report_data(entry: str) -> int`, ktorý vypíše dĺžku CSV riadku a vráti ju. Zaraď ho za `publish_data` tak, aby dostal ten istý `entry`. Ako bude vyzerať graf?
-
-<Solution>
-```python
-@task
-def report_data(entry: str) -> int:
-    print(f"Stored {len(entry)} characters")
-    return len(entry)
-
-
-def main():
-    data = scrape_data("kosice,sk", "metric", "<API_KEY>")
-    entry = process_data(data)
-    publish_data(entry)
-    report_data(entry)
-```
-
-`publish_data` aj `report_data` závisia iba od `process_data`, takže v grafe budú **vedľa seba** (paralelne), nie za sebou. Ak má `report_data` bežať až po zápise, pridaj závislosť `publish_data(entry) >> report_data(entry)`.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – pokročilé](/devops-notes/cvicenia/python-advanced/#10--tasky-a-xcom): 1 cvičenie, spolu ~10 min.

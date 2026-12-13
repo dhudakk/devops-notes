@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Over SSH a job can do anything on a remote machine — run a command, copy files (`scp`), deploy an application.
@@ -127,33 +126,4 @@ That `authorized_keys` holds the public key (not the private one), the `600`/`70
 
 ## Exercises
 
-### 9.1 · SSH with a password (sshpass)
-
-From the slides (Lab — not done on the course):
-
-- a new project with `.gitlab-ci.yml` and your own runner (`tags`, `gitlab-runner register`),
-- UI variables: `LOGIN = devops`, `PASS = password`, `SERVER = <IP>` (the lab machine's IP),
-- a job that uses **sshpass** with `LOGIN`, `PASS`, and the port `PORT` to run a command on the remote machine.
-
-<p class="practises">Practises: project variables, masking, `sshpass`.</p>
-
-<Solution variant="hint">
-The machine needs a `devops` user with a password and password login allowed (`PasswordAuthentication yes`). `sshpass -p "$PASS" ssh …` supplies the password. Instead of `ssh-keyscan`, `-o StrictHostKeyChecking=no` helps.
-</Solution>
-
-<Solution>
-Variables in *Settings → CI/CD → Variables*: `LOGIN`, `PASS` (Masked), `SERVER`, `PORT` (e.g. `22`).
-
-```yaml title=".gitlab-ci.yml"
-image: alpine
-
-remote_date:
-  tags:
-    - skolenie
-  script:
-    - apk add --no-cache openssh-client sshpass
-    - sshpass -p "$PASS" ssh -o StrictHostKeyChecking=no -p "$PORT" "$LOGIN@$SERVER" "date; hostname"
-```
-
-`-o StrictHostKeyChecking=no` skips the yes/no question (convenient, but less safe than `ssh-keyscan`). A password in a variable is weaker than a key — use keys in production. The solution wasn't run.
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#9--ssh-from-a-pipeline) page with the rest of the course: 1 exercise, about 20 min in total.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Kontajner zabalí kód, runtime (JRE 17), knižnice, OS balíky a konfiguráciu do jedného prenosného celku — beží rovnako na notebooku, v CI, na testovacom serveri aj v produkcii. Na rozdiel od VM nemá vlastný OS, **zdieľa jadro**.
@@ -268,55 +267,4 @@ Od najmenej po najčastejšie menené — napr. základ, inštalácia závislost
 
 ## Cvičenia
 
-### 7.1 · Multi-stage pre inú aplikáciu
-
-Napíš multi-stage `Dockerfile` pre Node.js aplikáciu: build stage z `node:20` (zo zrkadla) spustí `npm ci` a `npm run build` (výstup v `dist/`), produkčná stage z `node:20-alpine` skopíruje `dist/`, `package*.json`, nainštaluje len produkčné závislosti, beží ako non-root a spúšťa `node dist/server.js` na porte 3000.
-
-<p class="practises">Precvičíš: multi-stage, `COPY --from`, non-root, poradie vrstiev.</p>
-
-<Solution>
-```dockerfile
-FROM <mirror>/hub.docker.com/node:20 AS builder
-WORKDIR /build
-COPY package*.json ./
-RUN npm ci
-COPY . .
-RUN npm run build
-
-FROM <mirror>/hub.docker.com/node:20-alpine
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci --omit=dev
-COPY --from=builder /build/dist ./dist
-USER node
-EXPOSE 3000
-CMD ["node", "dist/server.js"]
-```
-
-`package*.json` a `npm ci` sú pred `COPY . .` — závislosti sa zmenia zriedka, takže ich vrstva ostane v cache aj pri zmene kódu. Obraz `node` má používateľa `node` pripraveného. Na Magenta CICD by bolo lepšie vziať `nodejs` z katalógu MCC community.
-</Solution>
-
-### 7.2 · Kaniko job
-
-Napíš job `containerize`, ktorý zostaví obraz z `Dockerfile` v koreni repozitára, otaguje ho SHA commitu **aj** menom vetvy a zatiaľ ho nenahrá.
-
-<p class="practises">Precvičíš: Kaniko, `--destination`, `--no-push`, preddefinované premenné.</p>
-
-<Solution>
-```yaml
-containerize:
-  stage: containerize
-  image:
-    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
-    entrypoint: [""]
-  script:
-    - /kaniko/executor
-      --context "${CI_PROJECT_DIR}"
-      --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
-      --destination "${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
-      --destination "${IMAGE_NAME}:${CI_COMMIT_REF_SLUG}"
-      --no-push
-```
-
-`--destination` sa dá opakovať. Pre meno vetvy je lepší `CI_COMMIT_REF_SLUG` (bez lomiek a s malými písmenami) než `CI_COMMIT_REF_NAME`. Pozor: tag vetvy sa pri ďalšom pushi prepisuje — s tokenmi Keysmith by push zlyhal (403).
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Magenta CI/CD workshop](/devops-notes/cvicenia/magenta-cicd/#7--kontajnery-a-kaniko): 2 cvičenia, spolu ~25 min.

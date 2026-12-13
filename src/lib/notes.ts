@@ -21,6 +21,9 @@ const strings = {
     hint: 'Nápoveda',
     planned: 'Pripravuje sa',
     openCourse: 'Otvoriť kurz',
+    exercises: 'Cvičenia',
+    estimate: 'Odhad',
+    tac: 'TAC · príprava na skúšku',
   },
   en: {
     chapter: 'Chapter',
@@ -36,6 +39,9 @@ const strings = {
     hint: 'Hint',
     planned: 'Coming later',
     openCourse: 'Open course',
+    exercises: 'Exercises',
+    estimate: 'Estimate',
+    tac: 'TAC · exam prep',
   },
 } as const;
 
@@ -118,6 +124,25 @@ export async function getCoursePage(courseId: string, kind: 'cheatsheet' | 'sour
   const pages = await coursePages(courseId, lang);
   const page = pages.find((entry) => entry.data.kind === kind);
   return page && { href: hrefOf(slugOf(page.id), lang), title: page.data.title };
+}
+
+/** A course's page in the Exercises section (`cvicenia/<course>`), if it has one. */
+export async function getExercisesPage(courseId: string, lang: Lang) {
+  const all = await getCollection('docs');
+  const sk = all.find((entry) => entry.id === `cvicenia/${courseId}`);
+  if (!sk) return undefined;
+  const entry = (lang === 'en' && all.find((e) => e.id === `en/cvicenia/${courseId}`)) || sk;
+  return { href: hrefOf(`cvicenia/${courseId}`, lang), entry };
+}
+
+/** Minutes of every exercise on an Exercises page, read from its `<Duration min={N} />` tags. */
+export function exerciseMinutes(body: string | undefined) {
+  return [...(body ?? '').matchAll(/<Duration min=\{(\d+)\}/g)].map((m) => Number(m[1]));
+}
+
+/** 75 → "1 h 15 min". */
+export function formatMinutes(m: number) {
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 }
 
 /** Escapes text and turns `backticks` into <code> — for short strings passed as props. */

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 import Pipeline from '../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -298,54 +297,4 @@ Skrytý job (meno začína bodkou). GitLab ho nespustí — je to šablóna, z k
 
 ## Cvičenia
 
-### 3.1 · Prepíš pipeline s extends
-
-Prepíš minimálnu pipeline (build + test, obidve s Gradle obrazom zo zrkadla a tagom runnera) tak, aby sa `image`, `tags` a `GRADLE_USER_HOME` písali iba raz cez skrytý job. Build nech uloží `build/libs/` na 1 deň, test nech nahrá JUnit report aj pri chybe.
-
-<p class="practises">Precvičíš: skrytý job, `extends`, `artifacts`, `reports: junit`, `when: always`.</p>
-
-<Solution>
-```yaml title=".gitlab-ci.yml"
-stages: [build, test]
-
-.gradle-base:
-  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
-  tags: [<runner-tag>]
-  variables:
-    GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
-
-build:
-  extends: .gradle-base
-  stage: build
-  script:
-    - gradle assemble
-  artifacts:
-    paths: [build/libs/]
-    expire_in: 1 day
-
-test:
-  extends: .gradle-base
-  stage: test
-  script:
-    - gradle test
-  artifacts:
-    reports:
-      junit: build/test-results/test/*.xml
-    when: always
-```
-</Solution>
-
-### 3.2 · Oprav krehký test
-
-Test endpointu `GET /api/v1/machines?status=MAINTENANCE` overuje `jsonPath("$", hasSize(2))`. Prepíš podmienky tak, aby testovali správanie filtra, nie počet strojov v databáze.
-
-<p class="practises">Precvičíš: behaviorálne asercie, `everyItem`, `greaterThanOrEqualTo`.</p>
-
-<Solution>
-```java
-        .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(1))))
-        .andExpect(jsonPath("$[*].status", everyItem(is("MAINTENANCE"))));
-```
-
-Ak test sám pripraví dáta (vloží stroj v údržbe), `greaterThanOrEqualTo(1)` platí vždy. Rozhoduje druhá podmienka — filter nesmie vrátiť stroj v inom stave.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Magenta CI/CD workshop](/devops-notes/cvicenia/magenta-cicd/#3--prvá-pipeline): 2 cvičenia, spolu ~20 min.

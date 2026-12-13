@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Každý nový pracovný priečinok potrebuje **vlastný `provider.tf` a `terraform init`** — o `00-tenant-base` nič nevie.
@@ -322,92 +321,4 @@ Iba resourcy zo state tohto priečinka — VM a port. Data sources (keypair, sec
 
 ## Cvičenia
 
-### 4.1 · Data source lokálne
-
-Bez cloudu: v novom priečinku (provider `hashicorp/local`) vytvor súbor `kluc.pub` ručne. Načítaj ho data sourcom `local_file` a resourcom `local_file` z neho vyrob kópiu `authorized_keys`. Potom `kluc.pub` zmaž a spusti `plan`.
-
-<p class="practises">Precvičíš: blok `data`, odkaz `data.TYP.MENO.atribút`, data source vs. resource.</p>
-
-<Solution>
-
-```hcl title="main.tf"
-data "local_file" "kluc" {
-  filename = "${path.module}/kluc.pub"
-}
-
-resource "local_file" "kopia" {
-  filename = "${path.module}/authorized_keys"
-  content  = data.local_file.kluc.content
-}
-```
-
-```bash
-echo "ssh-ed25519 AAAATEST jano@notebook" > kluc.pub
-terraform init && terraform apply
-terraform state list
-# data.local_file.kluc
-# local_file.kopia
-rm kluc.pub && terraform plan
-# Error: Read local file data source error
-```
-
-`kluc.pub` vytvoril niekto iný (ty ručne) — Terraform ho len číta a pri `destroy` ho nezmaže. Keď zdroj chýba, plán zlyhá, rovnako ako pri preklepe v mene security groupy.
-
-</Solution>
-
-### 4.2 · Druhá VM
-
-Napíš `instance.tf` pre VM `student-vm02` s obrazom Ubuntu 22.04, flavorom s 1 vCPU a 8 GB RAM (`s3.medium.8`) v zóne `eu-de-01` a s IP `<IP_VM2>`. Použi rovnaké data sources ako v kapitole.
-
-<p class="practises">Precvičíš: port, compute instance, data sources, locals.</p>
-
-<Solution>
-
-```hcl title="locals.tf"
-locals {
-  ip_address = "<IP_VM2>"
-  subnet_id  = "<SUBNET_ID>"
-  network_id = "<NETWORK_ID>"
-}
-```
-
-V `instance.tf` z kapitoly zmeň v inštancii:
-
-```hcl
-resource "openstack_compute_instance_v2" "student-vm02" {
-  name              = "student-vm02"
-  image_name        = "Standard_Ubuntu_22.04_latest"
-  flavor_name       = "s3.medium.8"
-  availability_zone = "eu-de-01"
-  key_pair          = data.openstack_compute_keypair_v2.student-keypair.name
-
-  network {
-    port = openstack_networking_port_v2.primary_port.id
-  }
-}
-```
-
-Ak je to nový priečinok, nezabudni `cp ../00-tenant-base/provider.tf .` a `terraform init`.
-
-</Solution>
-
-### 4.3 · Zmaž, ale nie všetko
-
-V priečinku sú VM, port a dátový disk. Chceš zmazať iba VM. Ako na to bez `terraform destroy` a čo ukáže plán?
-
-<p class="practises">Precvičíš: deklaratívny destroy, čítanie plánu.</p>
-
-<Solution>
-
-Zakomentuj (alebo zmaž) blok `openstack_compute_instance_v2` — a všetko, čo naň odkazuje (napr. pripojenie disku). Potom:
-
-```bash
-terraform plan -out=tfplan
-# - destroy
-# Plan: 0 to add, 0 to change, 1 to destroy.
-terraform apply tfplan
-```
-
-Terraform porovná state s konfiguráciou: resource v state je, v kóde nie → zmaže ho. Tak to robí lektorov tím namiesto `terraform destroy`. Jednorazovo ide aj `terraform destroy -target=openstack_compute_instance_v2.student-vm`, ale kód by potom nezodpovedal realite — ďalší `apply` by VM vytvoril znova.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Terraform](/devops-notes/cvicenia/terraform/#4--prvá-virtuálka): 3 cvičenia, spolu ~30 min.

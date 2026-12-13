@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Zmena v súbore, ešte nie staged → `git restore subor` (starší zápis `git checkout -- subor`). **Zmena je nenávratne preč.**
@@ -165,89 +164,4 @@ Amend nahradí commit novým s iným hashom. Server a kolegovia majú pôvodný 
 
 ## Cvičenia
 
-### 6.1 · Zahodenie zmeny
-
-Do `README.md` pridaj zámerne zlý text, pozri si diff a zmenu zahoď.
-
-<p class="practises">Precvičíš: `git diff`, `git restore`.</p>
-
-<Solution>
-```bash
-echo "TOTO JE OMYL" >> README.md
-git diff
-git restore README.md      # alebo: git checkout -- README.md
-git status                 # čisté
-```
-</Solution>
-
-### 6.2 · Vybratie zo stagingu
-
-Uprav dva súbory a pridaj oba cez `git add .`. Jeden vyber zo stagingu tak, aby zmena v ňom ostala. Commit má obsahovať iba druhý súbor.
-
-<p class="practises">Precvičíš: `git restore --staged`.</p>
-
-<Solution>
-```bash
-echo "a" >> README.md
-echo "b" >> plan.txt
-git add .
-git restore --staged README.md   # alebo: git reset -- README.md
-git status                       # plan.txt staged, README.md modified
-git commit -m "docs: update plan"
-```
-</Solution>
-
-### 6.3 · Zmena správy posledného commitu
-
-Sprav commit s preklepom v správe a oprav ju.
-
-<p class="practises">Precvičíš: `git commit --amend`.</p>
-
-<Solution>
-```bash
-echo "x" > x.txt
-git add x.txt
-git commit -m "feat: ad x fiel"
-git commit --amend -m "feat: add x file"
-git log --oneline -2       # iba jeden commit so správnou správou
-```
-</Solution>
-
-### 6.4 · Revert omylu
-
-Vytvor `omyl.txt`, commitni ho a commit vráť cez `git revert`. História sa nemá prepísať.
-
-<p class="practises">Precvičíš: `git revert`, `git log`.</p>
-
-<Solution>
-```bash
-echo "omyl" > omyl.txt
-git add omyl.txt
-git commit -m "feat: add file by mistake"
-git log --oneline
-git revert HEAD            # v editore Esc, :wq
-git log --oneline          # pôvodný commit aj Revert "…"
-ls                         # omyl.txt už nie je
-```
-</Solution>
-
-### 6.5 · Tri režimy resetu
-
-Sprav tri commity (`r1.txt`, `r2.txt`, `r3.txt`). Postupne vyskúšaj `git reset --soft HEAD~1`, `git reset HEAD~1` a `git reset --hard HEAD~1` a po každom pozri `git status` a `ls`.
-
-<p class="practises">Precvičíš: `--soft`, `--mixed`, `--hard`.</p>
-
-<Solution>
-```bash
-for i in 1 2 3; do echo $i > r$i.txt; git add r$i.txt; git commit -qm "feat: add r$i"; done
-
-git reset --soft HEAD~1    # r3.txt: "Changes to be committed"
-git commit -qm "feat: add r3 again"
-
-git reset HEAD~1           # r3.txt: untracked (zmena ostala na disku, nie je staged)
-git add r3.txt && git commit -qm "feat: add r3 once more"
-
-git reset --hard HEAD~1    # r3.txt zmizol aj z disku
-ls
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Git](/devops-notes/cvicenia/git/#6--vrátenie-zmien): 5 cvičení, spolu ~15 min.

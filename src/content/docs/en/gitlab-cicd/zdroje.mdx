@@ -24,7 +24,7 @@ No GitLab Runner, Docker, or Java was available while writing the notes. The pip
 | *GitLab CI/CD* slides (Google Slides, only in the video) | CI/CD intro, definitions, config, architecture, runners, using pipelines, checking build status, pipeline types, environment variables, GitLab Pages, environments, troubleshooting, services, REST API, container registry, webhooks, releases, package registry, self-managed GitLab, runners autoscale |
 | shared document with code | `calc.c`, `test.sh`, pipeline states during the day, the DAG example, students' solutions, the SSH job, environments, MySQL, the registry, the release, the Package Registry, REST API calls, the instructor's final-task solution; a *docker* document with the Container Registry steps |
 | the *Task* document | the final task with the `pom.xml`, `App.java`, and `Dockerfile` files ([chapter 20](/devops-notes/en/gitlab-cicd/zaverecna-uloha/)) |
-| the *Pipelines* task | the end-of-day lab ([exercise 5.1](/devops-notes/en/gitlab-cicd/riadenie-jobov/#51--pipelines-end-of-day-lab)) |
+| the *Pipelines* task | the end-of-day lab ([exercise 5.1](/devops-notes/en/cvicenia/gitlab-cicd/#51--pipelines-end-of-day-lab)) |
 | [GitLab CI/CD ↗](https://docs.gitlab.com/ee/ci/), [CI/CD YAML syntax reference ↗](https://docs.gitlab.com/ee/ci/yaml/) | documentation the instructor pointed to |
 | [Install GitLab Runner manually ↗](https://docs.gitlab.com/runner/install/linux-manually.html), [lindevs: Install GitLab Runner on Ubuntu ↗](https://lindevs.com/install-gitlab-runner-on-ubuntu/) | runner install guides from the slide notes |
 
@@ -64,7 +64,7 @@ Compared with the lecture, according to GitLab's documentation:
 - **Default stage** — a job without `stage` is in the `test` stage (the instructor wasn't sure whether it's `test` or `default`).
 - **Tags for all jobs** — the instructor said they can only be set on each job (GitLab rejected a top-level `tags`). Common tags are set with `default:` → `tags:`.
 - **Cache across pipelines** — answering a question on the course, both cache and artifacts were said to apply to one pipeline only. The cache **lives on into later pipelines** (the *cache* slide says so too); that's why *Clear runner caches* exists. Artifacts belong to the job, and later stages of the same pipeline get them automatically.
-- **Passing the binary between stages** — on the course, through `cache`. The documentation recommends `artifacts` for build results; the cache is only "best effort" (it may not exist on another runner). See [exercise 4.2](/devops-notes/en/gitlab-cicd/cache-a-artefakty/#42--artifacts-only).
+- **Passing the binary between stages** — on the course, through `cache`. The documentation recommends `artifacts` for build results; the cache is only "best effort" (it may not exist on another runner). See [exercise 4.2](/devops-notes/en/cvicenia/gitlab-cicd/#42--artifacts-only).
 - **`only`/`except`** — not just branch names, also tags and other conditions. Today they're replaced by `rules`.
 - **`when: delayed`** needs `start_in` (not on the slide).
 - **Continuous delivery vs. deployment** — the instructor described CD generally as deployment. The difference (manual vs. automatic deployment to production) is from the *What is CD vs CD?* slide.

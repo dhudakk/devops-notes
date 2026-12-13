@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **`when`** — when a job runs: `on_success` (default), `on_failure`, `always`, `manual`, `delayed`.
@@ -286,99 +285,4 @@ It pulls configuration from another file (a template), e.g. a shared `before_scr
 
 ## Exercises
 
-### 5.1 · Pipelines (end-of-day lab)
-
-The task from the instructor's document:
-
-1. Create a new project.
-2. Create the stages `build`, `test`, `deploy`.
-3. Before anything, run `apt update`.
-4. Use the Docker image `ubuntu`.
-5. In the `build` stage, create a job `compiling` that compiles `gcc -o ./binary/demo demo.c`.
-   - Put a "funny" `demo.c` program in the repository:
-
-     ```c title="demo.c"
-     #include <stdio.h>
-
-     int main(void) {
-         printf("Hello World\n");
-         return 0;
-     }
-     ```
-
-   - Install the `gcc` package (`apt update; apt install -y gcc`).
-6. In the `test` stage, create a job `testing_file` that tests whether the file `./binary/demo` exists:
-
-   ```bash
-   if test -f ./binary/demo
-   then
-       exit 0
-   else
-       exit 1
-   fi
-   ```
-
-7. In the `deploy` stage, create a job `uploading` that saves the build results into artifacts.
-8. Create a job that deletes the binary folder on any error, stage `deploy`.
-
-<p class="practises">Practises: `stages`, `before_script`, `artifacts`, `when: on_failure`.</p>
-
-<Solution variant="hint">
-`gcc -o ./binary/demo` doesn't create the `binary/` folder — you need `mkdir -p binary`. The binary reaches `testing_file` as an artifact from `compiling`. The clean-up job has `when: on_failure`.
-</Solution>
-
-<Solution>
-```yaml title=".gitlab-ci.yml"
-image: ubuntu
-
-stages:
-  - build
-  - test
-  - deploy
-
-before_script:
-  - apt update
-
-compiling:
-  stage: build
-  script:
-    - apt install -y gcc
-    - mkdir -p binary
-    - gcc -o ./binary/demo demo.c
-  artifacts:
-    paths:
-      - binary/
-
-testing_file:
-  stage: test
-  script:
-    - |
-      if test -f ./binary/demo
-      then
-          exit 0
-      else
-          exit 1
-      fi
-
-uploading:
-  stage: deploy
-  script:
-    - echo "uploading ./binary/demo"
-  artifacts:
-    paths:
-      - binary/
-
-cleanup:
-  stage: deploy
-  script:
-    - rm -rf ./binary
-  when: on_failure
-```
-
-- `mkdir -p binary` — without it `gcc` fails because the output folder doesn't exist (checked locally).
-- `testing_file` and `uploading` get `binary/` automatically as an artifact from `compiling`. `uploading` stores it again as its own downloadable artifact.
-- `- |` is a multi-line command in YAML. A shorter test is `- test -f ./binary/demo` — `test` itself returns 0 or 1.
-- `cleanup` runs only on an error. When everything is fine, it's *skipped*.
-
-The build and test scripts were tested locally and the YAML was checked with a parser. The pipeline wasn't run on GitLab.
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#5--controlling-jobs) page with the rest of the course: 1 exercise, about 30 min in total.

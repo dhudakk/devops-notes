@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Ansible manages **Windows** from Linux via **WinRM** (ports **5985** HTTP / **5986** HTTPS) or via **SSH**. Windows modules have the **`win_`** prefix — `win_ping`, `win_copy`, `win_get_url`, `win_updates`… The ordinary `ping` doesn't work on Windows.
@@ -245,42 +244,4 @@ It repeats the task (at most `retries` times, with a pause of `delay` seconds) u
 
 ## Exercises
 
-### 16.1 · A project in AWX
-
-Prepare a copy of the project for AWX (without `ansible.cfg`, `hosts`, `.vault_pass`, with `collections/requirements.yml`), push it to your GitLab/GitHub repository, and in AWX create an inventory with Ubuntu, a project, credentials (machine + vault), and a job template for `lamp_install.yml`. Run it by hand.
-
-<p class="practises">Practises: inventory, project, credentials, job template.</p>
-
-<Solution>
-
-```bash
-cp -r 007-mariadb 008-awx && cd 008-awx
-rm ansible.cfg hosts .vault_pass
-mkdir -p collections && printf 'collections:\n  - name: community.general\n  - name: community.mysql\n' > collections/requirements.yml
-git add . && git commit -m "awx version" && git push
-```
-
-In AWX:
-
-1. Inventory `XY hosts` → host `ubuntu` with the variables `ansible_host: <IP_UBUNTU>`.
-2. Project `XY project` → the repository's Git URL, branch `main`, *Update revision on launch*.
-3. Credentials `XY ubuntu` (Machine: `ubuntu`, private key, become `sudo`/`ubuntu`/password) and `XY vault` (Vault: `test`).
-4. Template `XY lamp` → inventory, project, playbook `008-awx/lamp_install.yml`, credentials of both types → Launch.
-
-Check the output in *Jobs* and expand individual tasks.
-
-</Solution>
-
-### 16.2 · Webhook and workflow
-
-Enable a GitLab webhook on the template and test it with a push. Then create a workflow: the template with the LAMP role and, on its success, the template with the `mariadb_conf` role.
-
-<p class="practises">Practises: webhook, workflow template.</p>
-
-<Solution>
-
-The webhook as in [A webhook from GitLab](#a-webhook-from-gitlab). A push (e.g. a change to `index.html`) → a new run in *Jobs*.
-
-Workflow: *Templates → Add workflow template* → save → in the editor *Start* → add a node with the LAMP template → *+* on it → *On success* → a node with the MariaDB template → Save → Launch.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Ansible](/devops-notes/en/cvicenia/ansible/#16--windows-and-awx) page with the rest of the course: 2 exercises, about 1 h 5 min in total.

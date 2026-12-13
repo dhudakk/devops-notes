@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Cez SSH vie job na vzdialenom stroji čokoľvek — spustiť príkaz, skopírovať súbory (`scp`), nasadiť aplikáciu.
@@ -127,33 +126,4 @@ Zdieľaný runner je na internete mimo tvojej siete. Potrebuje verejnú IP, aleb
 
 ## Cvičenia
 
-### 9.1 · SSH s heslom (sshpass)
-
-Zo slajdov (Lab — na kurze sa už nerobil):
-
-- nový projekt s `.gitlab-ci.yml` a vlastným runnerom (`tags`, `gitlab-runner register`),
-- premenné v UI: `LOGIN = devops`, `PASS = password`, `SERVER = <IP>` (IP laboratórneho stroja),
-- job, ktorý cez **sshpass** s `LOGIN`, `PASS` a portom `PORT` spustí príkaz na vzdialenom stroji.
-
-<p class="practises">Precvičíš: premenné projektu, maskovanie, `sshpass`.</p>
-
-<Solution variant="hint">
-Na stroji musí byť používateľ `devops` s heslom a povolené prihlásenie heslom (`PasswordAuthentication yes`). `sshpass -p "$PASS" ssh …` podsunie heslo. Bez `ssh-keyscan` pomôže `-o StrictHostKeyChecking=no`.
-</Solution>
-
-<Solution>
-Premenné v *Settings → CI/CD → Variables*: `LOGIN`, `PASS` (Masked), `SERVER`, `PORT` (napr. `22`).
-
-```yaml title=".gitlab-ci.yml"
-image: alpine
-
-remote_date:
-  tags:
-    - skolenie
-  script:
-    - apk add --no-cache openssh-client sshpass
-    - sshpass -p "$PASS" ssh -o StrictHostKeyChecking=no -p "$PORT" "$LOGIN@$SERVER" "date; hostname"
-```
-
-`-o StrictHostKeyChecking=no` preskočí otázku yes/no (pohodlné, ale menej bezpečné ako `ssh-keyscan`). Heslo v premennej je slabšie ako kľúč — na produkciu kľúče. Riešenie nebolo spustené.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#9--ssh-z-pipeline): 1 cvičenie, spolu ~20 min.

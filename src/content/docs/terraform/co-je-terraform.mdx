@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 import Pipeline from '../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -175,40 +174,4 @@ State je obraz infraštruktúry, ktorý Terraform mapuje na konfiguráciu. Keby 
 
 ## Cvičenia
 
-### 1.1 · Nainštaluj Terraform
-
-Nainštaluj si Terraform na svoj počítač a over verziu. (Na kurze bol už pripravený na bastion serveri.)
-
-<p class="practises">Precvičíš: `terraform version`.</p>
-
-<Solution>
-
-Podľa [návodu HashiCorpu ↗](https://developer.hashicorp.com/terraform/install) — napr. na macOS `brew tap hashicorp/tap && brew install hashicorp/tap/terraform`, na Ubuntu z repozitára HashiCorpu (`apt install terraform`), alebo stiahni zip so samotnou binárkou z [releases.hashicorp.com ↗](https://releases.hashicorp.com/terraform/) a daj ju do `PATH`.
-
-```bash
-terraform version
-# Terraform v1.17.3
-# on darwin_arm64
-```
-
-Terraform je jediná binárka — bez providerov ešte nevie s ničím pracovať.
-
-</Solution>
-
-### 1.2 · Deklaratívne alebo imperatívne?
-
-Rozhodni pri každom príklade, či ide o deklaratívny alebo imperatívny prístup:
-
-1. `for i in 1 2 3; do openstack server create vm-$i …; done`
-2. `count = 3` v manifeste Terraformu
-3. Ansible úloha `user: name=jano state=present`, ktorú zo súboru zmažeš
-
-<p class="practises">Precvičíš: deklaratívny vs. imperatívny prístup.</p>
-
-<Solution>
-
-1. **Imperatívny** — skript hovorí, *čo urobiť*. Spustený dvakrát vytvorí 6 VM (alebo zlyhá na rovnakých menách).
-2. **Deklaratívny** — hovorí, *koľko ich má byť*. Opakovaný `apply` nič nezmení.
-3. **Imperatívny** v zmysle prednášky — zmazaním úlohy sa používateľ nezmaže. Musíš napísať `state=absent`. (Samotný modul `user` je idempotentný, ale playbook nepozná stav, ktorý *nie je* zapísaný.)
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Terraform](/devops-notes/cvicenia/terraform/#1--čo-je-terraform): 2 cvičenia, spolu ~8 min.

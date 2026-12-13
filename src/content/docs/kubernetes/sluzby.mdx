@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Service** sprístupní aplikáciu bežiacu v jednom alebo viacerých podoch pod **jedným menom a IP adresou** a funguje ako **load balancer** pre tieto pody. Vytvára sa cez `kubectl expose deployment weather --port 8000`.
@@ -22,7 +21,7 @@ import Solution from '../../../components/Solution.astro';
 
 ## Prečo služba
 
-Po [cvičení Deploy Rambo](/devops-notes/kubernetes/deploymenty/#41--deploy-rambo) ostali dva problémy:
+Po [cvičení Deploy Rambo](/devops-notes/cvicenia/kubernetes/#41--deploy-rambo) ostali dva problémy:
 
 1. ako sprístupniť aplikáciu navonok **bez `port-forward`**,
 2. ako rozhadzovať požiadavky **na všetky pody** — `port-forward` posiela všetko na jeden.
@@ -227,49 +226,4 @@ Iná LoadBalancer služba už používa rovnaký port na uzle (napr. 8080), aleb
 
 ## Cvičenia
 
-### 5.1 · Make Rambo Online
-
-Z deploymentu `rambo` vytvor tri služby. Aplikácia v kontajneri beží na porte 8000.
-
-- `rambo-cl` typu ClusterIP, v klastri dostupná na porte 8080,
-- `rambo-np` typu NodePort, v klastri tiež na porte 8080,
-- `rambo-lb` typu LoadBalancer, zvonku dostupná na porte 8080.
-
-Over ich prehliadačom, `curl`/`http` alebo cez `port-forward`. Po overení všetko zmaž.
-
-<p class="practises">Precvičíš: `expose`, `--type`, `--target-port`, prístup ku každému typu.</p>
-
-<Solution>
-```bash
-kubectl expose deployment rambo --name rambo-cl --type ClusterIP \
-  --port 8080 --target-port 8000
-kubectl expose deployment rambo --name rambo-np --type NodePort \
-  --port 8080 --target-port 8000
-kubectl expose deployment rambo --name rambo-lb --type LoadBalancer \
-  --port 8080 --target-port 8000
-
-kubectl get svc
-kubectl port-forward --address 0.0.0.0 svc/rambo-cl 8081:8080   # ClusterIP
-http "$HOST_IP:<NodePort>"                                         # NodePort z get svc
-http "$HOST_IP:8080"                                               # LoadBalancer
-
-kubectl delete svc rambo-cl rambo-np rambo-lb
-```
-
-Ak `rambo-lb` visí v `<pending>`, port 8080 drží iná LoadBalancer služba (napr. z ukážky s weather) — zmaž ju.
-</Solution>
-
-### 5.2 · Ráno: Rambo za load balancerom
-
-Spusti z obrazu `bletvaska/rambo:1` deployment v štyroch replikách a službu `rambo-lb` typu LoadBalancer na porte 8080 (Rambo počúva na 8000). Obnovuj stránku a sleduj, či sa mení hostname podu.
-
-<p class="practises">Precvičíš: deployment + služba jedným dychom, rozhadzovanie záťaže.</p>
-
-<Solution>
-```bash
-kubectl create deployment rambo --image bletvaska/rambo:1 --replicas 4
-kubectl expose deployment rambo --port 8080 --target-port 8000 \
-  --type LoadBalancer --name rambo-lb
-# http://<IP>:8080 — IP adresa a hostname podu sa pri obnovovaní striedajú
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Kubernetes](/devops-notes/cvicenia/kubernetes/#5--služby): 2 cvičenia, spolu ~15 min.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Remote** = vzdialený (zdieľaný) repozitár. Hlavný sa volá **`origin`**. Vzdialené vetvy vidíš lokálne ako `origin/main`.
@@ -205,97 +204,4 @@ Prepísal by vzdialenú vetvu tvojou verziou a kolegove commity by zo servera zm
 
 ## Cvičenia
 
-### 11.1 · Lokálny repozitár na server
-
-Vytvor lokálne repozitár cez `git init`, sprav commit, na GitHube vytvor **prázdny** repozitár a lokálny projekt doň pushni.
-
-<p class="practises">Precvičíš: `git remote add`, `git push -u`.</p>
-
-<Solution>
-```bash
-git init lokalny-projekt
-cd lokalny-projekt
-echo "# Lokálny projekt" > README.md
-git add README.md
-git commit -m "docs: add README"
-git branch -M main
-git remote add origin git@github.com:meno/lokalny-projekt.git
-git remote -v
-git push -u origin main
-```
-</Solution>
-
-### 11.2 · fetch, potom pull
-
-V druhom clone (alebo cez web) urob zmenu a pushni ju. V pôvodnom clone najprv `git fetch`, pozri históriu a stav, až potom `git pull`.
-
-<p class="practises">Precvičíš: `git fetch`, `origin/main`, `git pull`.</p>
-
-<Solution>
-```bash
-git clone git@github.com:meno/repo.git ../kolega-copy
-cd ../kolega-copy
-echo "Toto pridal druhý clone." > kolega.md
-git add kolega.md && git commit -m "feat: add colleague note"
-git push
-
-cd ../repo
-git fetch origin
-git log --oneline --graph --all --decorate    # origin/main je o commit vpredu
-git status                                    # behind 'origin/main' by 1 commit
-ls                                            # kolega.md ešte nie je
-git pull
-ls                                            # už je
-```
-</Solution>
-
-### 11.3 · Odmietnutý push
-
-V druhom clone pushni zmenu. V pôvodnom clone bez pullu sprav iný commit a skús push. Vyrieš to cez `git pull --no-rebase` a pushni znova.
-
-<p class="practises">Precvičíš: rejected push, merge commit z pullu.</p>
-
-<Solution>
-```bash
-cd ../kolega-copy
-echo "Remote zmena." > remote-first.md
-git add remote-first.md && git commit -m "feat: add remote first note"
-git push
-
-cd ../repo
-echo "Lokálna zmena bez pullu." > local-after-remote.md
-git add local-after-remote.md && git commit -m "feat: add local note"
-git push                        # rejected
-git pull --no-rebase origin main
-git log --oneline --graph --all --decorate --max-count=10
-git push
-```
-</Solution>
-
-### 11.4 · Vetva od kolegu
-
-V druhom clone vytvor vetvu `feature/remote-checklist` so súborom `checklist.md` a pushni ju. V pôvodnom clone ju stiahni, zlúč do hlavnej vetvy, pushni a vetvu zmaž lokálne aj na serveri.
-
-<p class="practises">Precvičíš: vzdialená vetva, `git branch -a`, `push --delete`.</p>
-
-<Solution>
-```bash
-cd ../kolega-copy
-git pull
-git checkout -b feature/remote-checklist
-printf '# Checklist\n\n- status\n- diff\n- commit\n- push\n- pull\n' > checklist.md
-git add checklist.md && git commit -m "feat: add remote checklist"
-git push -u origin feature/remote-checklist
-
-cd ../repo
-git fetch origin
-git branch -a
-git checkout feature/remote-checklist
-cat checklist.md
-git checkout main
-git merge feature/remote-checklist --no-edit
-git push origin main
-git push origin --delete feature/remote-checklist
-git branch -d feature/remote-checklist
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Git](/devops-notes/cvicenia/git/#11--remote-push-a-pull): 4 cvičenia, spolu ~30 min.

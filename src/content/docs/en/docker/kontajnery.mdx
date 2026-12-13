@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Back then: an expensive server treated as a **pet** — installed by hand, named, cared for. Google: **cattle** — cheap identical machines, replaced one for one; a server is just a number.
@@ -144,22 +143,4 @@ A container has no kernel of its own — it uses the host's. The image only cont
 
 ## Exercises
 
-### 1.1 · Image or container?
-
-Assign each statement to the image or the container: *has state*, *is immutable*, *can be started many times*, *has a PID on the host*, *is pulled from a registry*.
-
-<p class="practises">Practises: image vs. container.</p>
-
-<Solution>
-Image: immutable, many containers can be started from it, pulled from a registry. Container: has its own state, has a PID on the host (it is a process).
-</Solution>
-
-### 1.2 · Counting disk space
-
-Three apps share a Debian base (500 MB). Each app with its libraries is 150 MB. How much space as three virtual machines (each guest OS 1 GB) and as three containers?
-
-<p class="practises">Practises: layer sharing.</p>
-
-<Solution>
-Virtual machines: 3 × (1000 + 150) = 3450 MB. Containers: the base layer is downloaded once — 500 + 3 × 150 = 950 MB.
-</Solution>
+This chapter's exercises are on the [Exercises → Docker](/devops-notes/en/cvicenia/docker/#1--from-servers-to-containers) page with the rest of the course: 2 exercises, about 5 min in total.

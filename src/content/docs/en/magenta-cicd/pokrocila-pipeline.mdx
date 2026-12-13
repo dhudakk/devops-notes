@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 import Pipeline from '../../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -291,77 +290,4 @@ The first rule doesn't match, the second one does — the job is **manual** (wit
 
 ## Exercises
 
-### 9.1 · Split the pipeline
-
-Split a pipeline with the jobs `build`, `test`, and `publish` into three files in `ci/`. Leave only `stages`, `default`, `variables`, and `include` in the main file.
-
-<p class="practises">Practises: `include: local`, project layout.</p>
-
-<Solution>
-```yaml title=".gitlab-ci.yml"
-stages: [build, test, publish]
-
-default:
-  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
-  tags: [<runner-tag>]
-
-variables:
-  GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"
-
-include:
-  - local: '/ci/build.yml'
-  - local: '/ci/test.yml'
-  - local: '/ci/publish.yml'
-```
-
-```yaml title="ci/build.yml"
-build:
-  stage: build
-  script: [gradle assemble]
-  artifacts:
-    paths: [build/libs/]
-```
-
-```yaml title="ci/test.yml"
-test:
-  stage: test
-  script: [gradle test]
-  artifacts:
-    reports:
-      junit: build/test-results/test/*.xml
-    when: always
-```
-
-```yaml title="ci/publish.yml"
-publish:
-  stage: publish
-  variables:
-    ARTIFACTORY_REPO: <team>-maven-local
-  script: [gradle publish]
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-```
-</Solution>
-
-### 9.2 · DAG
-
-A pipeline has the jobs `build` (build), `test` (test), `sast` and `dependency_scanning` (scan), `containerize` (containerize, needs the JAR from build), and `deploy` (deploy). Add `needs` so that the scans start immediately, `containerize` doesn't wait for the tests, and `deploy` waits for both the tests and the image.
-
-<p class="practises">Practises: `needs`, artifacts with `needs`.</p>
-
-<Solution>
-```yaml
-sast:
-  needs: []
-dependency_scanning:
-  needs: []
-test:
-  needs: [build]
-containerize:
-  needs: [build]          # also gets the build/libs/ artifact
-deploy:
-  needs: [test, containerize]
-```
-
-`sast` and `dependency_scanning` come from templates — you add `needs` to them by writing a job with the same name and just the `needs` key in `.gitlab-ci.yml`. GitLab merges it with the template.
-</Solution>
+This chapter's exercises are on the [Exercises → Magenta CI/CD Workshop](/devops-notes/en/cvicenia/magenta-cicd/#9--include-needs-rules-cache) page with the rest of the course: 2 exercises, about 25 min in total.

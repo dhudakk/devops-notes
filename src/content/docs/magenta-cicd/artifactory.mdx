@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **GitLab artefakty** sú krátkodobé (hodiny/dni) — na odovzdanie medzi stage a ladenie. **Artifactory** je dlhodobé, verzované úložisko balíkov, ktoré používajú iné buildy a nasadenia.
@@ -225,35 +224,4 @@ V **CI/CD Portáli**: Groups → tvoja skupina → záložka Artifactory reposit
 
 ## Cvičenia
 
-### 4.1 · Publish iba z main
-
-Doplň job `publish` tak, aby: bežal v stage `publish` iba na vetve `main`, mal `ARTIFACTORY_REPO` = `<team>-maven-local` a nespúšťal sa, ak padnú testy.
-
-<p class="practises">Precvičíš: `rules`, `variables` v jobe, poradie stage.</p>
-
-<Solution>
-```yaml
-stages: [build, test, publish]
-
-publish:
-  stage: publish
-  variables:
-    ARTIFACTORY_REPO: <team>-maven-local
-  script:
-    - gradle publish
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-```
-
-Tretia podmienka je splnená sama: stage `publish` je za `test` a začne len vtedy, keď celá stage `test` uspeje.
-</Solution>
-
-### 4.2 · Kde je chyba
-
-Publish job zlyhá a v chybe Gradle je URL `https://<artifactory>/artifactory/null/…`. Čo chýba?
-
-<p class="practises">Precvičíš: `System.getenv` v `build.gradle`, premenné jobu.</p>
-
-<Solution>
-Chýba premenná **`ARTIFACTORY_REPO`** — `System.getenv('ARTIFACTORY_REPO')` vrátil `null` a Groovy ho vložil do reťazca. Nastav ju vo `variables:` jobu (alebo projektu).
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Magenta CI/CD workshop](/devops-notes/cvicenia/magenta-cicd/#4--artifactory): 2 cvičenia, spolu ~12 min.

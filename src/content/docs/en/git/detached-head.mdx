@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **Detached HEAD** = HEAD points directly at a commit, not at a branch. It happens with `git checkout <hash>`, `<tag>`, `HEAD~3`, or `origin/main`.
@@ -148,62 +147,4 @@ The diff shows *what* changed. *Why* cannot be read from the code — in six mon
 
 ## Exercises
 
-### 13.1 · A trip to the past and a rescue
-
-Switch to commit `HEAD~3`, check `git status`, make a commit there, and rescue it with a new branch. Then merge it into the main branch.
-
-<p class="practises">Practises: detached HEAD, `git switch -c`, merge.</p>
-
-<Solution>
-```bash
-git checkout main
-git log --oneline --decorate --max-count=10
-git checkout HEAD~3
-git status                          # HEAD detached at …
-echo "Created in detached HEAD." > detached-demo.txt
-git add detached-demo.txt
-git commit -m "demo: commit in detached HEAD"
-git switch -c rescue/detached-demo
-git status                          # On branch rescue/detached-demo
-git checkout main
-git merge rescue/detached-demo --no-edit
-git branch -d rescue/detached-demo
-```
-</Solution>
-
-### 13.2 · Rescue with reflog
-
-Repeat the previous exercise, but leave detached HEAD **without** creating a branch. Then find the commit and rescue it.
-
-<p class="practises">Practises: `git reflog`, `git branch <name> <hash>`.</p>
-
-<Solution>
-```bash
-git checkout HEAD~2
-echo "lost" > lost.txt
-git add lost.txt && git commit -m "demo: lost commit"
-git switch main                    # Warning: you are leaving 1 commit behind
-git reflog                         # find the line "commit: demo: lost commit"
-git branch rescue/lost <hash>
-git log --oneline rescue/lost -1
-```
-</Solution>
-
-### 13.3 · A final changelog
-
-Create `CHANGELOG.md` listing what you tried on day 2. Use `git log` and `git show` to help. Check `git diff --staged` before committing, then commit and push.
-
-<p class="practises">Practises: the whole rhythm `status` → `diff` → `add` → `diff --staged` → `commit` → `push`.</p>
-
-<Solution>
-```bash
-git status
-git log --oneline --graph --all --decorate --max-count=30
-printf '# Changelog\n\n## Day 2\n\n- branches and merge\n- resolved conflict\n- stash\n- remote workflow\n- tags\n- rebase\n' > CHANGELOG.md
-git add CHANGELOG.md
-git diff --staged
-git commit -m "docs: add day 2 changelog"
-git push
-git show HEAD --stat
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Git](/devops-notes/en/cvicenia/git/#13--detached-head-and-habits) page with the rest of the course: 3 exercises, about 15 min in total.

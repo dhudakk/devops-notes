@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Súbor je pre Git **tracked** (už bol commitnutý alebo staged), **untracked** (nový) alebo **ignored** (zakázaný v `.gitignore`).
@@ -136,60 +135,4 @@ Keď je ignorovaný celý priečinok, Git do neho nevojde a výnimku nemá na č
 
 ## Cvičenia
 
-### 5.1 · Ignorovanie logov a buildu
-
-Vytvor súbor `debug.log` a priečinok `build` so súborom `app.bin`. Nastav repozitár tak, aby ich Git neponúkal na commit, a `.gitignore` commitni.
-
-<p class="practises">Precvičíš: `.gitignore`, vzory `*.log` a `build/`.</p>
-
-<Solution>
-```bash
-echo "log" > debug.log
-mkdir build && echo "bin" > build/app.bin
-git status                # debug.log a build/ sú untracked
-printf 'build/\n*.log\n' > .gitignore
-git status                # ponúka už iba .gitignore
-git add .gitignore
-git commit -m "chore: add gitignore"
-```
-</Solution>
-
-### 5.2 · Všetko okrem
-
-V priečinku `assets/` máš `a.png`, `b.png` a `logo.png`. Nastav `.gitignore` tak, aby sa z `assets/` commitoval iba `logo.png`. Over cez `git status` a `git check-ignore -v`.
-
-<p class="practises">Precvičíš: negácia `!`, rozdiel `dir/` vs. `dir/*`.</p>
-
-<Solution>
-```text title=".gitignore"
-assets/*
-!assets/logo.png
-```
-
-```bash
-git status --short -uall      # ?? assets/logo.png
-git check-ignore -v assets/a.png
-# .gitignore:1:assets/*	assets/a.png
-```
-</Solution>
-
-### 5.3 · Omylom commitnutý súbor
-
-Commitni súbor `secret.env`, potom ho dodatočne začni ignorovať tak, aby ostal na disku, ale zmizol z repozitára.
-
-<p class="practises">Precvičíš: `git rm --cached`, `.gitignore` a sledované súbory.</p>
-
-<Solution>
-```bash
-echo "PASSWORD=<PASSWORD>" > secret.env
-git add secret.env && git commit -m "add env"   # omyl
-echo "*.env" >> .gitignore
-git rm --cached secret.env
-git add .gitignore
-git commit -m "chore: stop tracking secret.env"
-ls                     # secret.env stále na disku
-git status             # a Git ho nevidí
-```
-
-Pozor: v **starších commitoch** súbor ostáva. Ak išlo o skutočné heslo a už bolo pushnuté, treba ho zmeniť.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Git](/devops-notes/cvicenia/git/#5--gitignore): 3 cvičenia, spolu ~13 min.

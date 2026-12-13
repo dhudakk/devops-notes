@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - `git merge vetva` zlúči `vetva` **do aktuálnej vetvy**. Pred merge si vždy over, kde stojíš (`git status`).
@@ -228,72 +227,4 @@ Git spája textové súbory po riadkoch. Ak zmeny neboli na rovnakých riadkoch 
 
 ## Cvičenia
 
-### 10.1 · Merge bez konfliktu
-
-Zlúč `feature/profil` z predošlej kapitoly do hlavnej vetvy a pozri si graf. Bol to fast-forward?
-
-<p class="practises">Precvičíš: `git merge`, fast-forward.</p>
-
-<Solution>
-```bash
-git checkout main
-git merge feature/profil
-git log --oneline --graph --all
-git branch -d feature/profil
-```
-
-Ak na `main` od vytvorenia vetvy nepribudol commit, výstup obsahuje *Fast-forward* a graf je rovný. Inak vznikol merge commit.
-</Solution>
-
-### 10.2 · Merge commit
-
-Na novej vetve sprav dva commity, na `main` jeden iný commit a vetvu zlúč. Pozri si graf — merge commit má dvoch rodičov.
-
-<p class="practises">Precvičíš: rozídené vetvy, merge commit, `--no-edit`.</p>
-
-<Solution>
-```bash
-git switch -c feature/day2-intro
-echo "# Deň 2 demo" > day2-flow.md
-git add day2-flow.md && git commit -m "feat: add day 2 flow file"
-echo "Riadok z feature vetvy." >> day2-flow.md
-git commit -am "feat: extend day 2 flow"
-
-git switch main
-echo "Zmena priamo na hlavnom branchi." > main-note.txt
-git add main-note.txt && git commit -m "feat: add main branch note"
-
-git log --oneline --graph --all     # dve línie
-git merge feature/day2-intro --no-edit
-git log --oneline --graph --all     # spojené merge commitom
-git show --stat HEAD                # Merge: <rodič1> <rodič2>
-git branch -d feature/day2-intro
-```
-</Solution>
-
-### 10.3 · Vytvor a vyrieš konflikt
-
-V súbore `menu.txt` zmeň ten istý riadok inak na `main` a inak na `feature/menu`. Zlúč, vyrieš konflikt (výsledok `farba: červená a zelená`) a dokonči merge.
-
-<p class="practises">Precvičíš: konflikt, conflict markers, `git add` po vyriešení.</p>
-
-<Solution>
-```bash
-git checkout main
-echo "farba: modrá" > menu.txt
-git add menu.txt && git commit -m "feat: add menu"
-git checkout -b feature/menu
-echo "farba: zelená" > menu.txt
-git commit -am "feat: change menu color in feature"
-git checkout main
-echo "farba: červená" > menu.txt
-git commit -am "feat: change menu color in main"
-git merge feature/menu              # CONFLICT
-cat menu.txt                        # markery
-echo "farba: červená a zelená" > menu.txt
-git add menu.txt
-git commit -m "merge: resolve menu color conflict"
-git log --oneline --graph --all
-git branch -d feature/menu
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Git](/devops-notes/cvicenia/git/#10--merge-a-konflikty): 3 cvičenia, spolu ~18 min.

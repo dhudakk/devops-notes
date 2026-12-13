@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 import Pipeline from '../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -465,54 +464,4 @@ Deployment frequency a lead time for changes — *Analyze → CI/CD Analytics* a
 
 ## Cvičenia
 
-### 13.1 · Oprav moju pipeline
-
-Vezmi môj výsledný `.gitlab-ci.yml` (vyššie) a uprav ho podľa zoznamu „čo by som opravil“: vráť build a test s cache, skeny cez `ci/security.yml`, stage v poradí build, test, scan, publish, containerize, deploy, odstráň zbytočnú stage a pridaj `needs` tak, aby deploy čakal na test aj obraz.
-
-<p class="practises">Precvičíš: `stages`, `needs`, `include: local`, `rules`.</p>
-
-<Solution>
-Výsledok je v podstate kompletná pipeline z tejto kapitoly. Dôležité body:
-
-```yaml
-include:
-  - local: ci/security.yml
-
-stages: [build, test, scan, publish, containerize, deploy]
-
-containerize:
-  needs: [build]
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-
-deploy:
-  needs: [test, containerize]
-
-stop-staging:
-  stage: deploy
-  needs: []
-```
-
-V `ci/security.yml` zostanú tri šablóny. Ak majú skeny ísť do stage `scan`, pridaj do `ci/security.yml` joby `secret_detection`, `sast`, `dependency_scanning` so `stage: scan` a `needs: []`.
-</Solution>
-
-### 13.2 · Plánované drahé testy
-
-Pridaj job `performance-test` (stage `test`, skript `gradle performanceTest`), ktorý beží iba v plánovanej pipeline, dá sa zrušiť novým pushom a jeho zlyhanie nezhodí pipeline. Kde v GitLabe nastavíš plán na každú noc o 2:00?
-
-<p class="practises">Precvičíš: `rules` so `schedule`, `interruptible`, `allow_failure`.</p>
-
-<Solution>
-```yaml
-performance-test:
-  stage: test
-  script:
-    - gradle performanceTest
-  interruptible: true
-  allow_failure: true
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-```
-
-Plán: *Build → Pipeline schedules → New schedule*, cron `0 2 * * *`, cieľová vetva `main`.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Magenta CI/CD workshop](/devops-notes/cvicenia/magenta-cicd/#13--kompletná-pipeline): 2 cvičenia, spolu ~40 min.

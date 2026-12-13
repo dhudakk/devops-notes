@@ -11,6 +11,10 @@ const course = courseOf(route.id);
 let eyebrow: string | undefined;
 if (kind === 'home') {
   eyebrow = text.notebook;
+} else if (kind === 'exercises') {
+  eyebrow = text.exercises;
+} else if (kind === 'tac') {
+  eyebrow = text.tac;
 } else if (course) {
   const chapters = await getChapters(course.id, lang);
   const number = chapters.find((chapter) => chapter.slug === slug)?.number;
@@ -21,6 +25,8 @@ if (kind === 'home') {
     sources: text.sources,
     wisdom: text.wisdoms,
     home: undefined,
+    exercises: undefined,
+    tac: undefined,
   }[kind ?? 'chapter'];
   eyebrow = [course.label[lang], detail].filter(Boolean).join(' · ');
 }

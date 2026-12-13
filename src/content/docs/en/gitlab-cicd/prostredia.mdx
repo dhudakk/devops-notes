@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **`environment`** in a job marks **where** the code was deployed — `name` (required) and `url` (optional).
@@ -200,71 +199,4 @@ The runner's default image. If the runner has none set, the job fails.
 
 ## Exercises
 
-### 11.1 · An environment for each branch
-
-The lab builds on GitLab Pages from day 2. Put an `index.html` in the repository. The pipeline copies it to `public/<branch>` — each branch into its own subfolder — and deploys it to an environment:
-
-- on the main branch, the `main` environment,
-- on other branches, the `branch` environment,
-- the environment's `url` leads to that branch's page on Pages.
-
-Create a second branch and check both links in *Operate → Environments*.
-
-<p class="practises">Practises: `environment`, `only`/`except`, `$CI_COMMIT_REF_NAME`, `$CI_PAGES_URL`, a global `cache`.</p>
-
-<Solution variant="hint">
-`mkdir -p public/$CI_COMMIT_REF_NAME` and `cp index.html public/$CI_COMMIT_REF_NAME`. `url: $CI_PAGES_URL/$CI_COMMIT_REF_NAME`. For `pages` to see `public` from the deploy job, use a global `cache` and put `pages` in the **last** stage.
-</Solution>
-
-<Solution>
-The solution from the course (fixed with the `stage: page` on `pages` that a student noticed):
-
-```yaml title=".gitlab-ci.yml"
-image: busybox
-
-stages:
-  - test
-  - build
-  - deploy
-  - page
-
-cache:
-  paths:
-    - public
-
-job1:
-  stage: deploy
-  environment:
-    name: branch
-    url: $CI_PAGES_URL/$CI_COMMIT_REF_NAME
-  except:
-    - main
-  script:
-    - mkdir -p public/$CI_COMMIT_REF_NAME
-    - cp index.html public/$CI_COMMIT_REF_NAME
-
-job2:
-  stage: deploy
-  environment:
-    name: main
-    url: $CI_PAGES_URL/$CI_COMMIT_REF_NAME
-  only:
-    - main
-  script:
-    - mkdir -p public/$CI_COMMIT_REF_NAME
-    - cp index.html public/$CI_COMMIT_REF_NAME
-
-pages:
-  stage: page
-  script: echo
-  artifacts:
-    paths:
-      - public
-```
-
-Without a `stage`, `pages` would belong to the `test` stage and run **before** the deploy jobs.
-
-A student got a **404** when opening the address from *Deploy → Pages*. The page is in a subfolder, so there's nothing at the root address — add `/main` (or the branch name). The link from *Environments* works because its `url` includes the subfolder.
-
-The pipeline wasn't run while writing the notes; the YAML was checked with a parser.
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#11--environments) page with the rest of the course: 1 exercise, about 25 min in total.

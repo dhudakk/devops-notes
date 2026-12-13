@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - The pipeline is described in **`.gitlab-ci.yml`** at the root of the repository. It's YAML — **indentation matters**.
@@ -187,40 +186,4 @@ Every job runs in a clean, isolated Docker container.
 
 ## Exercises
 
-### 2.1 · Hello world
-
-From the slides (Lab): create a new project with a `.gitlab-ci.yml`:
-
-- use the Docker image `busybox`,
-- the job is called `welcome`,
-- the script prints `echo "Ahoj svet"` ("hello world").
-
-Commit and look at the pipeline result and the job log.
-
-<p class="practises">Practises: `.gitlab-ci.yml`, `image`, `script`, the Pipeline editor.</p>
-
-<Solution variant="hint">
-You only need `image` and one job with a `script`. No `stages` needed.
-</Solution>
-
-<Solution>
-```yaml title=".gitlab-ci.yml"
-image: busybox
-
-welcome:
-  script:
-    - echo "Ahoj svet"
-```
-
-The job has no `stage`, so it's in the `test` stage. In *Build → Pipelines* click the pipeline and the `welcome` job — the log shows `$ echo "Ahoj svet"` and below it `Ahoj svet`.
-</Solution>
-
-### 2.2 · A commit without a pipeline
-
-Edit `README.md` so that no pipeline runs. Check in *Build → Pipelines*.
-
-<p class="practises">Practises: `[skip ci]`.</p>
-
-<Solution>
-Write e.g. `Update README [skip ci]` in the commit message. A pipeline with the status *skipped* appears in the list.
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#2--a-first-pipeline) page with the rest of the course: 2 exercises, about 7 min in total.

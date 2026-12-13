@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Jobs are **independent** — a file created in `compile` is **not** in the `testing` job. Without passing it between jobs, the test fails.
@@ -228,7 +227,7 @@ package:
 | later pipelines | yes, until someone clears it | no, it belongs to the job; expires after a while |
 | guaranteed | no — "best effort" | yes |
 
-On the course the instructor passed the binary on through the cache. According to GitLab's documentation, build results are passed between stages with **artifacts** — the cache may not be available (e.g. on another runner). See [exercise 4.2](#42--artifacts-only).
+On the course the instructor passed the binary on through the cache. According to GitLab's documentation, build results are passed between stages with **artifacts** — the cache may not be available (e.g. on another runner). See [exercise 4.2](/devops-notes/en/cvicenia/gitlab-cicd/#42--artifacts-only).
 
 When a pipeline behaves oddly because of a stale cache, *Build → Pipelines* has a **Clear runner caches** button — "Mr. Proper".
 
@@ -270,85 +269,4 @@ Jobs are independent and each runs in a new container from the `ubuntu` image, w
 
 ## Exercises
 
-### 4.1 · The calculator
-
-Create a project with `calc.c` and `test.sh` and a pipeline with the stages `syntax`, `build`, `test`, `deploy` so that `testing` passes and the `calc` binary can be downloaded from the `testing` job.
-
-<p class="practises">Practises: `stages`, `cache`, `artifacts`, `dos2unix`.</p>
-
-<Solution variant="hint">
-Both `compile` and `testing` need a `cache` with `./calc`, and `testing` also needs `artifacts`. If the test fails with exit code 2, look at the line endings.
-</Solution>
-
-<Solution>
-```yaml title=".gitlab-ci.yml"
-image: ubuntu
-
-stages:
-  - syntax
-  - build
-  - test
-  - deploy
-
-check:
-  stage: syntax
-  script:
-    - apt update && apt install -y gcc
-    - gcc -fsyntax-only calc.c
-
-compile:
-  stage: build
-  script:
-    - apt update && apt install -y gcc
-    - gcc -o calc calc.c
-  cache:
-    paths:
-      - ./calc
-
-testing:
-  stage: test
-  script:
-    - apt update && apt install -y dos2unix
-    - dos2unix -O test.sh | bash
-  cache:
-    paths:
-      - ./calc
-  artifacts:
-    paths:
-      - ./calc
-
-upload:
-  stage: deploy
-  script:
-    - echo "upload to server...."
-```
-
-This is the state from the course. `calc.c` and `test.sh` were tested locally (gcc): the test returns 0, and the `\r\n` version ends with code 2 as on the course.
-</Solution>
-
-### 4.2 · Artifacts only
-
-Change the pipeline from 4.1 so that the binary reaches `testing` through an artifact from `compile`, not the cache.
-
-<p class="practises">Practises: `artifacts`, passing results between stages.</p>
-
-<Solution>
-```yaml
-compile:
-  stage: build
-  script:
-    - apt update && apt install -y gcc
-    - gcc -o calc calc.c
-  artifacts:
-    paths:
-      - ./calc
-
-testing:
-  stage: test
-  script:
-    - apt update && apt install -y dos2unix
-    - dos2unix -O test.sh | bash
-```
-
-Jobs in later stages download the artifacts from earlier stages automatically, so `testing` has `./calc`. On top of that, the binary can be downloaded from the `compile` job.
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#4--cache-and-artifacts) page with the rest of the course: 2 exercises, about 30 min in total.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - `helm install nginx bitnami/nginx --version 22.0.7` nainštaluje **konkrétnu verziu** chartu. Verzie zistíš cez `helm search repo bitnami/nginx --versions`.
@@ -176,47 +175,4 @@ Ak release existuje, aktualizuje ho. Ak neexistuje, nainštaluje ho. Hodí sa do
 
 ## Cvičenia
 
-### 5.1 · Celý scenár
-
-Zopakuj lektorov scenár: nainštaluj `bitnami/nginx` 22.0.7 ako `nginx`, aktualizuj na 22.0.10 a 22.0.11, vráť sa na revíziu 1 a potom aktualizuj na 22.2.3. V druhom okne sleduj pody. Pred každým krokom si tipni, aká bude revízia.
-
-<p class="practises">Precvičíš: `--version`, `upgrade`, `history`, `rollback`, `watch`, tmux.</p>
-
-<Solution variant="hint">
-tmux: `tmux`, potom `Ctrl+b "` rozdelí okno vodorovne, `Ctrl+b šípka` prepína medzi panelmi.
-</Solution>
-
-<Solution>
-
-```bash
-# panel 1
-watch -n1 kubectl get pods
-
-# panel 2
-helm install nginx bitnami/nginx --version 22.0.7     # revízia 1
-helm upgrade nginx bitnami/nginx --version 22.0.10    # 2
-helm upgrade nginx bitnami/nginx --version 22.0.11    # 3
-helm history nginx
-helm rollback nginx 1                                 # 4 (Rollback to 1)
-helm upgrade nginx bitnami/nginx --version 22.2.3     # 5
-helm history nginx
-helm list
-```
-
-</Solution>
-
-### 5.2 · Rollback bez čísla
-
-Release `nginx` je v revízii 5 (22.2.3). Čo urobí `helm rollback nginx` bez čísla revízie? Over v `helm history`.
-
-<Solution>
-
-```bash
-helm rollback nginx
-helm history nginx
-# 6  …  deployed  nginx-22.0.7  1.29.1  Rollback to 4
-```
-
-Bez čísla sa vráti na **predchádzajúcu** revíziu — tu revíziu 4 (ktorá bola sama rollbackom na 1, teda chart 22.0.7). Vznikne revízia 6.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Helm](/devops-notes/cvicenia/helm/#5--upgrade-a-rollback): 2 cvičenia, spolu ~23 min.

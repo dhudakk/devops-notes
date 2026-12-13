@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 import Pipeline from '../../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -35,7 +34,6 @@ We cut the list of parallel healthchecks we had directly in `main()` and return 
 
 ```python
 from airflow.sdk import dag, task, task_group
-
 
 @task_group(
     group_id="tg_healthcheck",
@@ -72,7 +70,6 @@ def tg_weather_ingestion(query: str):
     valid_data = validate_data(data)
     line = process_data(valid_data)
     publish_data(line)
-
 
 @dag("weather_scraper", ...)
 def main(query: str = Variable.get("weather_city", default="kosice,sk")):
@@ -133,12 +130,4 @@ In the red *DAG Import Errors* badge at the top of the UI (or `airflow dags list
 
 ## Exercises
 
-### 16.1 · What if a group returns a value?
-
-Someone adds `return data` (the result of `scrape_data`) at the end of `tg_weather_ingestion`. `main()` stays `tg_healthcheck() >> tg_weather_ingestion(query)`. What changes in the graph? And what if it returned the result of `validate_data`?
-
-<Solution>
-With `return data`, `>>` attaches to the `scrape_data` task — it is the first one in the group, so in practice nothing changes: `scrape_data` still waits for the healthchecks, and the other tasks follow it.
-
-With `return valid_data` (the result of `validate_data`), `>>` attaches to `validate_data`. `scrape_data` no longer has any predecessor and **starts right away**, in parallel with the healthchecks — exactly what the healthchecks were supposed to prevent. Hence: a group you chain with `>>` should return nothing.
-</Solution>
+This chapter's exercises are on the [Exercises → Python Advanced](/devops-notes/en/cvicenia/python-advanced/#16--task-groups) page with the rest of the course: 1 exercise, about 5 min in total.

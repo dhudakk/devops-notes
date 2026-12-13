@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **`services`** spustí popri kontajneri jobu **ďalší kontajner** — najčastejšie databázu.
@@ -102,63 +101,4 @@ Nie — beží iba počas jobu na internej sieti kontajnerov a potom zanikne.
 
 ## Cvičenia
 
-### 13.1 · Ukážková databáza
-
-Zo slajdov (Lab):
-
-- pipeline so službou MySQL,
-- naimportuj ukážkové dáta `mysqlsampledatabase.zip` (databáza **classicmodels** z [mysqltutorial.org ↗](https://www.mysqltutorial.org/mysql-sample-database.aspx); lektor dal odkaz na vlastnú kópiu),
-- vyber všetky údaje z tabuľky `customers` databázy `classicmodels`.
-
-Nápoveda zo slajdu:
-
-```bash
-unzip mysqlsampledatabase.zip
-cat mysqlsampledatabase.sql | mysql --skip-ssl -u root --password=heslo -h mysql
-echo "select * from customers" | mysql --skip-ssl -u root --password=heslo -h mysql classicmodels
-```
-
-<p class="practises">Precvičíš: `services`, premenné obrazu `mysql`, MySQL klient v jobe.</p>
-
-<Solution variant="hint">
-Súbor môžeš stiahnuť u seba a commitnúť `.sql` do repozitára, alebo ho v jobe stiahnuť cez `wget` (bez `-O`, uloží sa pod pôvodným menom) a rozbaliť `unzip`. Nezabudni na `-h "$MYSQL_HOST"` — inak klient hľadá server v tom istom kontajneri.
-</Solution>
-
-<Solution>
-Riešenie študenta z kurzu (`.sql` commitnutý do koreňa repozitára):
-
-```yaml title=".gitlab-ci.yml"
-variables:
-  MYSQL_DATABASE: "classicmodels"
-  MYSQL_ROOT_PASSWORD: "heslo"
-  MYSQL_USER: "username"
-  MYSQL_PASSWORD: "dbpass"
-  MYSQL_HOST: "mysql"
-
-test:
-  image: python:latest
-  services:
-    - name: mysql:5.7
-      alias: mysql
-  script:
-    - apt-get update && apt-get install -y git curl libmcrypt-dev default-mysql-client
-    - mysql --version
-    - sleep 10
-    - cat mysqlsampledatabase.sql | mysql --skip-ssl -u root --password="$MYSQL_ROOT_PASSWORD" -h "$MYSQL_HOST"
-    - echo "SELECT * FROM customers;" | mysql --skip-ssl -u root --password="$MYSQL_ROOT_PASSWORD" -h "$MYSQL_HOST" classicmodels
-```
-
-- `services` v dlhom tvare — `name` a `alias` (meno hostiteľa),
-- skript `.sql` databázu `classicmodels` sám vytvorí a naplní, preto pri importe nie je meno databázy; pri `SELECT` už áno,
-- ak `.sql` sťahuješ v jobe: `wget <URL>` a `unzip mysqlsampledatabase.zip` pred importom (v obraze `python` treba `unzip` doinštalovať).
-
-Chyby, na ktoré študenti narazili:
-
-- **`https` namiesto `http`** pri `wget` lektorovho odkazu — server HTTPS nemal,
-- **chýbajúci `-h "$MYSQL_HOST"`** — klient sa pokúšal pripojiť na lokálny server v kontajneri jobu,
-- **chyba SSL** — pomohlo `--skip-ssl` ako v ukážke,
-- **`create database kurz` z ukážky** — databáza už existovala, riadok stačí zakomentovať `#`,
-- **používateľ bez práv** — pri importe celej databázy je jednoduchšie `-u root` s `$MYSQL_ROOT_PASSWORD`.
-
-Pipeline nebola pri písaní poznámok spustená; na kurze študentom vypísala celú tabuľku `customers`.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#13--služby): 1 cvičenie, spolu ~25 min.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Takmer všetko, čo klikáš v GitLabe, sa dá urobiť cez **REST API** — `https://gitlab.com/api/v4/…`, odpoveď je **JSON**.
@@ -88,18 +87,4 @@ Naformátuje JSON odpoveď do čitateľnej podoby (a vie z nej vyberať polia).
 
 ## Cvičenia
 
-### 19.1 · Stav pipeline cez API
-
-Vypíš cez API ID a stav posledných pipeline svojho projektu.
-
-<p class="practises">Precvičíš: prístupový token, `curl`, `jq`.</p>
-
-<Solution>
-```bash
-curl -s --header "PRIVATE-TOKEN: <TOKEN>" \
-     "https://gitlab.com/api/v4/projects/<ID>/pipelines?per_page=5" \
-  | jq '.[] | {id, status, ref}'
-```
-
-`per_page=5` obmedzí počet výsledkov, `jq '.[] | {…}'` vyberie z každej pipeline iba tri polia. Filter `jq` je odskúšaný lokálne na ukážkovom JSON, volanie API spustené nebolo.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#19--rest-api): 1 cvičenie, spolu ~5 min.

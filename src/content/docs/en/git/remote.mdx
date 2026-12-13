@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A **remote** is a remote (shared) repository. The main one is called **`origin`**. You see remote branches locally as `origin/main`.
@@ -205,97 +204,4 @@ It would overwrite the remote branch with your version and your colleague's comm
 
 ## Exercises
 
-### 11.1 · A local repository onto a server
-
-Create a local repository with `git init`, make a commit, create an **empty** repository on GitHub, and push the local project into it.
-
-<p class="practises">Practises: `git remote add`, `git push -u`.</p>
-
-<Solution>
-```bash
-git init local-project
-cd local-project
-echo "# Local project" > README.md
-git add README.md
-git commit -m "docs: add README"
-git branch -M main
-git remote add origin git@github.com:name/local-project.git
-git remote -v
-git push -u origin main
-```
-</Solution>
-
-### 11.2 · fetch, then pull
-
-In a second clone (or on the web) make a change and push it. In the original clone first `git fetch`, look at the history and status, and only then `git pull`.
-
-<p class="practises">Practises: `git fetch`, `origin/main`, `git pull`.</p>
-
-<Solution>
-```bash
-git clone git@github.com:name/repo.git ../colleague-copy
-cd ../colleague-copy
-echo "Added by the second clone." > colleague.md
-git add colleague.md && git commit -m "feat: add colleague note"
-git push
-
-cd ../repo
-git fetch origin
-git log --oneline --graph --all --decorate    # origin/main is one commit ahead
-git status                                    # behind 'origin/main' by 1 commit
-ls                                            # colleague.md is not here yet
-git pull
-ls                                            # now it is
-```
-</Solution>
-
-### 11.3 · A rejected push
-
-Push a change from the second clone. In the original clone, without pulling, make another commit and try to push. Fix it with `git pull --no-rebase` and push again.
-
-<p class="practises">Practises: a rejected push, a merge commit from pull.</p>
-
-<Solution>
-```bash
-cd ../colleague-copy
-echo "Remote change." > remote-first.md
-git add remote-first.md && git commit -m "feat: add remote first note"
-git push
-
-cd ../repo
-echo "Local change without pull." > local-after-remote.md
-git add local-after-remote.md && git commit -m "feat: add local note"
-git push                        # rejected
-git pull --no-rebase origin main
-git log --oneline --graph --all --decorate --max-count=10
-git push
-```
-</Solution>
-
-### 11.4 · A colleague's branch
-
-In the second clone create branch `feature/remote-checklist` with `checklist.md` and push it. In the original clone fetch it, merge it into the main branch, push, and delete the branch locally and on the server.
-
-<p class="practises">Practises: a remote branch, `git branch -a`, `push --delete`.</p>
-
-<Solution>
-```bash
-cd ../colleague-copy
-git pull
-git checkout -b feature/remote-checklist
-printf '# Checklist\n\n- status\n- diff\n- commit\n- push\n- pull\n' > checklist.md
-git add checklist.md && git commit -m "feat: add remote checklist"
-git push -u origin feature/remote-checklist
-
-cd ../repo
-git fetch origin
-git branch -a
-git checkout feature/remote-checklist
-cat checklist.md
-git checkout main
-git merge feature/remote-checklist --no-edit
-git push origin main
-git push origin --delete feature/remote-checklist
-git branch -d feature/remote-checklist
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Git](/devops-notes/en/cvicenia/git/#11--remote-push-and-pull) page with the rest of the course: 4 exercises, about 30 min in total.

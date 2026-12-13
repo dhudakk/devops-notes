@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Heslo pre `sudo` dostane Ansible tromi spôsobmi: **`-K`** (`--ask-become-pass`, jedno pre všetky hosty), **`ansible_become_pass`** v inventári (čistý text — zle) alebo **premenná zo zašifrovaného súboru**.
@@ -257,99 +256,4 @@ Práva (`chmod 600`, vlastník iba účet, ktorý playbooky spúšťa), uloženi
 
 ## Cvičenia
 
-### 8.1 · Sudo s heslom
-
-Na Ubuntu nastav používateľovi `ubuntu` heslo a odstráň `NOPASSWD`. Over, že `ansible-playbook common.yml --tags install` teraz zlyhá a s `-K` prejde.
-
-<p class="practises">Precvičíš: `passwd`, `visudo`, `-K`.</p>
-
-<Solution>
-
-Na Ubuntu:
-
-```bash
-sudo passwd ubuntu                                  # dvakrát rovnaké heslo!
-sudo visudo -f /etc/sudoers.d/90-cloud-init-users   # NOPASSWD:ALL → ALL
-sudo -k && sudo echo test                           # pýta heslo
-```
-
-Na Debiane:
-
-```bash
-ansible-playbook common.yml --tags install          # Missing sudo password
-ansible-playbook common.yml --tags install -K       # BECOME password: …
-```
-
-`sudo -k` zabudne uložené overenie, aby sa `sudo` naozaj spýtalo.
-
-</Solution>
-
-### 8.2 · Heslo vo vaulte
-
-Ulož heslo do šifrovaného `secrets.yml`, namapuj ho na `ansible_become_pass`, heslo k vaultu daj do `.vault_pass` a `ansible.cfg` a načítaj `secrets.yml` v playbooku. Playbook musí bežať bez ďalších prepínačov.
-
-<p class="practises">Precvičíš: `ansible-vault`, mapovanie v inventári, `vault_password_file`, `vars_files`.</p>
-
-<Solution>
-
-```bash
-ansible-vault create secrets.yml        # heslo k vaultu: test
-# ubuntu_pass: <HESLO_UBUNTU>
-echo test > .vault_pass && chmod 600 .vault_pass
-echo .vault_pass >> .gitignore
-```
-
-```ini title="hosts"
-ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu  ansible_become_pass="{{ ubuntu_pass }}"
-```
-
-```ini title="ansible.cfg"
-[defaults]
-inventory=hosts
-vault_password_file=.vault_pass
-```
-
-```yaml title="common.yml (začiatok)"
-- name: Common playbook
-  hosts:
-    - ubuntu
-  vars_files:
-    - secrets.yml
-  tasks:
-    ...
-```
-
-```bash
-ansible-playbook common.yml
-ansible-vault view secrets.yml          # nepýta heslo — vezme ho z .vault_pass
-```
-
-</Solution>
-
-### 8.3 · Jedna šifrovaná hodnota
-
-Zašifruj reťazec `wordpress123` ako premennú `db_pass` a vypíš ju v playbooku modulom `debug`.
-
-<p class="practises">Precvičíš: `encrypt_string`, `!vault`.</p>
-
-<Solution>
-
-```bash
-ansible-vault encrypt_string 'wordpress123' --name 'db_pass'
-```
-
-Výstup vlož do `vars` playu:
-
-```yaml
-  vars:
-    db_pass: !vault |
-      $ANSIBLE_VAULT;1.1;AES256
-      ...
-  tasks:
-    - name: Show db password
-      ansible.builtin.debug:
-        msg: "{{ db_pass }}"
-```
-
-Heslo k vaultu sa vezme z `vault_password_file`. ansible-core 2.22 hodnoty z vaultu vo výstupe nahradí `$REDACTED$` — na overenie stačí, že úloha prešla bez chyby dešifrovania.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Ansible](/devops-notes/cvicenia/ansible/#8--ansible-vault): 3 cvičenia, spolu ~30 min.

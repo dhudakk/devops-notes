@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Multi-stage build**: viac `FROM` v jednom Dockerfile. V stage `builder` kompiluješ, do finálneho obrazu skopíruješ iba výsledok (`COPY --from=builder /app/venv /app/venv`). Weather: z **1,9 GB na 278 MB**.
@@ -35,7 +34,6 @@ RUN apt-get update \
 RUN python3 -m venv /app/venv
 ENV PATH="/app/venv/bin:$PATH"
 RUN pip install --no-cache-dir /tmp/weather-2024.4-py3-none-any.whl
-
 
 FROM python:3.13-slim AS main
 
@@ -202,7 +200,6 @@ RUN python3 -m venv /app/venv
 ENV PATH="/app/venv/bin:$PATH"
 RUN pip install --no-cache-dir /tmp/weather-2024.4-py3-none-any.whl
 
-
 FROM python:3.13-slim AS main
 
 RUN groupadd --gid 1000 pythonista \
@@ -255,38 +252,4 @@ Nie, iba ho označí. Reštart zariadi napr. autoheal alebo Kubernetes.
 
 ## Cvičenia
 
-### 13.1 · Z 1,9 GB na 280 MB
-
-Prepíš Dockerfile pre weather z predchádzajúcej kapitoly na multi-stage build a porovnaj veľkosti obrazov.
-
-<p class="practises">Precvičíš: `AS builder`, `COPY --from`, `WORKDIR`.</p>
-
-<Solution>
-Dockerfile z časti *Multi-stage build*, potom:
-
-```bash
-docker image build --tag weather:multistage .
-docker image ls weather
-# weather:debian      1.9GB
-# weather:multistage  278MB
-docker container run --rm -it -p 8000:8000 weather:multistage
-```
-</Solution>
-
-### 13.2 · Bezpečný a zdravý
-
-Doplň do obrazu používateľa `pythonista`, healthcheck a over: `whoami` v kontajneri, stav v `docker container ls` po minúte a výsledok `grype --fail-on critical`.
-
-<p class="practises">Precvičíš: `USER`, `HEALTHCHECK`, grype.</p>
-
-<Solution>
-Výsledný Dockerfile vyššie, potom:
-
-```bash
-docker image build --tag weather:secure .
-docker container run -d --name weather -p 8000:8000 weather:secure
-docker container exec weather whoami          # pythonista
-docker container ls                           # (health: starting) → (healthy)
-grype weather:secure --fail-on critical; echo $?
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Docker](/devops-notes/cvicenia/docker/#13--multi-stage-a-bezpečnosť): 2 cvičenia, spolu ~30 min.

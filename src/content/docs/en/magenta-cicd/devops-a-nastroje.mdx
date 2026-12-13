@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 import Pipeline from '../../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -163,22 +162,4 @@ A virtual partition of the cluster — an isolated space (e.g. for a team) holdi
 
 ## Exercises
 
-### 1.1 · Match the tool
-
-Match each situation to a platform tool: (a) the pipeline needs an Artifactory password and you don't want to store it, (b) you need to send a colleague the password of a test account, (c) someone committed an AWS key to a repository outside any pipeline, (d) an image in the registry contains a package with a known CVE, (e) you need a service account for the team.
-
-<p class="practises">Practises: Magenta CICD tools.</p>
-
-<Solution>
-(a) **Keysmith**, (b) **Secret Share**, (c) **GitGuardian** (scans every repository continuously, not only in pipelines), (d) **JFrog XRay**, (e) **CI/CD Portal**.
-</Solution>
-
-### 1.2 · Delivery or Deployment?
-
-A team's pipeline: build → unit tests → integration tests → automatic deploy to staging → production deploy after the team lead clicks. Is this Continuous Delivery or Continuous Deployment? What would the team have to change to get the other one?
-
-<p class="practises">Practises: CI, Continuous Delivery, Continuous Deployment.</p>
-
-<Solution>
-**Continuous Delivery** — production has a manual gate. For Continuous Deployment the gate goes away (production deploys automatically after a green pipeline), and the team needs tests it trusts enough to stop a bad change instead of a person.
-</Solution>
+This chapter's exercises are on the [Exercises → Magenta CI/CD Workshop](/devops-notes/en/cvicenia/magenta-cicd/#1--devops-and-tools) page with the rest of the course: 2 exercises, about 5 min in total.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Version control system (VCS)** spravuje zmeny dokumentov a ich verzie. Každá verzia (revízia) má **čas, autora a popis zmeny**.
@@ -116,22 +115,4 @@ Kópia cudzieho repozitára pod tvojím účtom. Urobíš v nej zmenu a pošleš
 
 ## Cvičenia
 
-### 1.1 · Ručné verzie súboru
-
-Vytvor priečinok `bez-gitu` a v ňom `navrh.txt` s krátkym opisom malej aplikácie. Potom vytvor tri kópie s názvami `navrh-final.txt`, `navrh-final2.txt` a `navrh-oprava.txt` a do každej urob malú zmenu. Zisti, ktorá je najnovšia a čo sa v nej zmenilo. Prečo by to pri reálnom projekte bol problém?
-
-<p class="practises">Precvičíš: motivácia pre version control.</p>
-
-<Solution>
-Z názvov súborov sa poradie verzií nedá spoľahlivo určiť (je `oprava` novšia ako `final2`?). Chýba čas zmeny, autor, dôvod a spoľahlivý diff — rozdiely musíš hľadať očami. Git to rieši commitmi: každý ukladá stav projektu spolu s metadátami a `git diff` / `git log` ukážu presne, čo, kto a kedy zmenil.
-</Solution>
-
-### 1.2 · Ukladať, či nie?
-
-Rozhodni pri každom súbore Java projektu, či patrí do repozitára: `Main.java`, `Main.class`, `pom.xml`, `README.md`, `target/app.jar`, `logo.png`, `debug.log`.
-
-<p class="practises">Precvičíš: čo patrí do repozitára.</p>
-
-<Solution>
-Áno: `Main.java` (zdroják), `pom.xml` (build skript), `README.md` (dokumentácia), `logo.png` (zdroj). Nie: `Main.class` a `target/app.jar` (výstup kompilácie), `debug.log` (generuje ho bežiaca aplikácia).
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Git](/devops-notes/cvicenia/git/#1--verzionovanie): 2 cvičenia, spolu ~7 min.

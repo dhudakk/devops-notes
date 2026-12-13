@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **Twelve-Factor App**, factor 3: whatever changes **between deployments** (addresses, passwords, API keys) belongs in **environment variables**, not in the code or a config file inside the image.
@@ -216,45 +215,4 @@ Yes — each container has its own IP address. Only on the host must they be pub
 
 ## Exercises
 
-### 4.1 · Weather in Bratislava
-
-Run a container from `bletvaska/weather` named `weather` that fetches the Bratislava weather every 30 seconds. Supply the API key through an environment variable. Check the variables inside the container.
-
-<p class="practises">Practises: `--env`, `printenv`, image documentation.</p>
-
-<Solution>
-```bash
-docker container run --rm -it \
-  --name weather \
-  --env WEATHER_QUERY=Bratislava \
-  --env WEATHER_UPDATE_INTERVAL=30 \
-  --env WEATHER_TOKEN=<API_KEY> \
-  bletvaska/weather
-
-# in another terminal
-docker container exec weather printenv | grep WEATHER
-```
-
-Variable names are in the image's documentation on Docker Hub. Create a key at openweathermap.org.
-</Solution>
-
-### 4.2 · Two cities, two ports
-
-Move the Bratislava variables into `local.env`. Run two containers: Bratislava on port 9000 and Košice on port 8000 (Košice via `--env`, key from the file). Check in the browser and get both states with `inspect`.
-
-<p class="practises">Practises: `--env-file`, variable precedence, `--publish`, `inspect --format`.</p>
-
-<Solution>
-```bash
-docker container run -d --rm --name weather-ba \
-  --env-file local.env --publish 9000:8000 bletvaska/weather:2023.12
-
-docker container run -d --rm --name weather-ke \
-  --env-file local.env --env WEATHER_QUERY=Košice \
-  --publish 8000:8000 bletvaska/weather:2023.12
-
-docker container inspect --format '{{.Name}} {{.State.Status}}' weather-ba weather-ke
-```
-
-`http://localhost:9000` shows Bratislava, `http://localhost:8000` Košice. `--env` overrides the file value.
-</Solution>
+This chapter's exercises are on the [Exercises → Docker](/devops-notes/en/cvicenia/docker/#4--configuration-and-ports) page with the rest of the course: 2 exercises, about 15 min in total.

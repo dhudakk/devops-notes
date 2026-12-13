@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Joby sú **nezávislé** — súbor vytvorený v `compile` v jobe `testing` **nie je**. Bez odovzdania medzi jobmi test zlyhá.
@@ -228,7 +227,7 @@ package:
 | ďalšie pipeline | áno, kým ho niekto nezmaže | nie, patrí k jobu; po čase expiruje |
 | zaručené | nie — „best effort“ | áno |
 
-Lektor na kurze odovzdával binárku cez cache. Podľa dokumentácie GitLabu sa výsledky buildu medzi stage odovzdávajú **artefaktmi** — cache nemusí byť k dispozícii (napr. na inom runneri). Pozri [cvičenie 4.2](#42--iba-artefakty).
+Lektor na kurze odovzdával binárku cez cache. Podľa dokumentácie GitLabu sa výsledky buildu medzi stage odovzdávajú **artefaktmi** — cache nemusí byť k dispozícii (napr. na inom runneri). Pozri [cvičenie 4.2](/devops-notes/cvicenia/gitlab-cicd/#42--iba-artefakty).
 
 Keď sa pipeline správa divne kvôli starej cache, v *Build → Pipelines* je tlačidlo **Clear runner caches** — „Mr. Proper“.
 
@@ -270,85 +269,4 @@ Joby sú nezávislé a každý beží v novom kontajneri z obrazu `ubuntu`, kde 
 
 ## Cvičenia
 
-### 4.1 · Kalkulačka
-
-Vytvor projekt s `calc.c` a `test.sh` a pipeline so stage `syntax`, `build`, `test`, `deploy` tak, aby `testing` prešiel a binárka `calc` sa dala stiahnuť z jobu `testing`.
-
-<p class="practises">Precvičíš: `stages`, `cache`, `artifacts`, `dos2unix`.</p>
-
-<Solution variant="hint">
-`compile` aj `testing` potrebujú `cache` s `./calc`, `testing` navyše `artifacts`. Ak test padá s exit kódom 2, pozri konce riadkov.
-</Solution>
-
-<Solution>
-```yaml title=".gitlab-ci.yml"
-image: ubuntu
-
-stages:
-  - syntax
-  - build
-  - test
-  - deploy
-
-check:
-  stage: syntax
-  script:
-    - apt update && apt install -y gcc
-    - gcc -fsyntax-only calc.c
-
-compile:
-  stage: build
-  script:
-    - apt update && apt install -y gcc
-    - gcc -o calc calc.c
-  cache:
-    paths:
-      - ./calc
-
-testing:
-  stage: test
-  script:
-    - apt update && apt install -y dos2unix
-    - dos2unix -O test.sh | bash
-  cache:
-    paths:
-      - ./calc
-  artifacts:
-    paths:
-      - ./calc
-
-upload:
-  stage: deploy
-  script:
-    - echo "upload to server...."
-```
-
-Toto je stav z kurzu. `calc.c` a `test.sh` sú odskúšané lokálne (gcc): test vráti 0, verzia s `\r\n` skončí s kódom 2 ako na kurze.
-</Solution>
-
-### 4.2 · Iba artefakty
-
-Uprav pipeline z 4.1 tak, aby binárku do `testing` neodovzdávala cache, ale artefakt z `compile`.
-
-<p class="practises">Precvičíš: `artifacts`, odovzdávanie medzi stage.</p>
-
-<Solution>
-```yaml
-compile:
-  stage: build
-  script:
-    - apt update && apt install -y gcc
-    - gcc -o calc calc.c
-  artifacts:
-    paths:
-      - ./calc
-
-testing:
-  stage: test
-  script:
-    - apt update && apt install -y dos2unix
-    - dos2unix -O test.sh | bash
-```
-
-Joby v neskorších stage si artefakty z predchádzajúcich stage stiahnu automaticky, `testing` teda `./calc` má. Binárka je navyše na stiahnutie v jobe `compile`.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#4--cache-a-artefakty): 2 cvičenia, spolu ~30 min.

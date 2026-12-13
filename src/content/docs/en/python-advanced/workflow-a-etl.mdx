@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A **workflow** is a sequence of **tasks**. Task order matters, and a workflow **must not contain a loop**.
@@ -191,23 +190,4 @@ Without it jq prints the CSV line as a JSON string — in quotes, with the inner
 
 ## Exercises
 
-### 1.1 · A richer CSV line
-
-Change the Bash workflow so that `dataset.csv` also stores humidity (`main.humidity`) and the country (`sys.country`). Store the measurement time in a readable form instead of a Unix timestamp.
-
-<p class="practises">You practise: jq paths, `@csv`, pipes, `tee -a`.</p>
-
-<Solution variant="hint">
-jq has a built-in `todate` filter that turns a Unix timestamp into an ISO 8601 date: `.dt | todate`. Wrap it in parentheses inside the array.
-</Solution>
-
-<Solution>
-```bash
-http https://api.openweathermap.org/data/2.5/weather \
-    q==kosice,sk appid==$APPID units==metric \
-  | jq -r '[(.dt | todate), .name, .sys.country, .main.temp, .main.humidity] | @csv' \
-  | tee -a dataset.csv
-```
-
-Result: `"2026-05-19T13:07:18Z","Košice","SK",15.8,67`.
-</Solution>
+This chapter's exercises are on the [Exercises → Python Advanced](/devops-notes/en/cvicenia/python-advanced/#1--workflows-and-etl) page with the rest of the course: 1 exercise, about 10 min in total.

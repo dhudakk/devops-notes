@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 import Pipeline from '../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -297,76 +296,4 @@ Obsahuje keypair a security groupy, ktoré ostatné projekty čítajú cez data 
 
 ## Cvičenia
 
-### 14.1 · Poradie jobov lokálne
-
-Bez GitLabu: v jednom priečinku vytvor dva resourcy `terraform_data` „vm“ a „elb“ tak, aby sa „elb“ vytvoril až po „vm“, hoci na „vm“ priamo neodkazuje.
-
-<p class="practises">Precvičíš: `depends_on` — obdoba `needs` v Terraforme.</p>
-
-<Solution>
-
-```hcl
-resource "terraform_data" "vm" {
-  input = "vm"
-}
-
-resource "terraform_data" "elb" {
-  input      = "elb"
-  depends_on = [terraform_data.vm]
-}
-```
-
-```bash
-terraform apply -auto-approve
-# terraform_data.vm: Creation complete…
-# terraform_data.elb: Creating…
-```
-
-V jednom projekte rieši poradie `depends_on` (alebo odkaz). Medzi projektmi (priečinkami s vlastným state) ho musí riešiť pipeline — `needs`.
-
-</Solution>
-
-### 14.2 · Pipeline s rules
-
-Prepíš `plan:elb` z `only` na `rules` s rovnakým správaním (merge request alebo `main`, len pri zmene `manifest/04-elb/`).
-
-<p class="practises">Precvičíš: `rules`, `changes`, `needs` s `optional`.</p>
-
-<Solution>
-
-```yaml
-plan:elb:
-  stage: plan_elb
-  script:
-    - cd ./manifest/04-elb
-    - terraform init
-    - terraform plan -out=$PLAN
-  artifacts:
-    paths:
-      - ./manifest/04-elb/$PLAN
-  needs:
-    - job: apply:03-multiple-instances
-      optional: true
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH == "main"
-      changes:
-        - manifest/04-elb/**/*
-```
-
-</Solution>
-
-### 14.3 · Celé upratanie
-
-Napíš presný postup, ako na konci zmazať všetko z kurzu (GitLab aj bastion) a čo pri tom skontrolovať.
-
-<p class="practises">Precvičíš: deklaratívne mazanie, poradie, čítanie plánu.</p>
-
-<Solution>
-
-1. Vetva z aktuálneho `main`. V `manifest/03-multiple-instances/instances.tf` a `manifest/04-elb/elb.tf` zakomentovať všetko. Commit, push, merge request.
-2. V merge requeste skontrolovať plány: `03` → *10 to destroy*, ELB → *6 to destroy*, nič iné.
-3. Merge → na `main` ▶ apply oboch.
-4. Na bastione: `cd ~/00-tenant-base && terraform plan -destroy` (skontrolovať: keypair, security groupa, pravidlá) → `terraform destroy`.
-5. V konzole OTC skontrolovať, že nič s tvojím menom neostalo. Ostatné priečinky na bastione (`01`–`05`) zmazal už 3. deň.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Terraform](/devops-notes/cvicenia/terraform/#14--load-balancer-v-pipeline): 3 cvičenia, spolu ~30 min.

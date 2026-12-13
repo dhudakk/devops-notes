@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **`lineinfile`** ensures one line in a file (`path`, `line`, `state`, `insertafter`/`insertbefore`, `regexp`). A second run doesn't add the line again. **`blockinfile`** inserts a multi-line block between `# BEGIN/END ANSIBLE MANAGED BLOCK` markers.
@@ -378,60 +377,4 @@ A trial run — it connects and evaluates the tasks but changes nothing.
 
 ## Exercises
 
-### 15.1 · The mariadb_conf role
-
-Create the `mariadb_conf` role as assigned: phpMyAdmin + `lineinfile`, PyMySQL, the password, `.my.cnf`, `mysql_user` for four hosts, anonymous users, the `test` database, all only once. Run it twice and check logging in with `sudo mysql` and `http://<IP>/phpmyadmin`.
-
-<p class="practises">Practises: `lineinfile`, collections, `set_fact` + lookup, `template`, `mysql_user` with `loop`, `stat`, a block with `when`.</p>
-
-<Solution>
-
-The tasks are in this chapter (the sections *phpMyAdmin and lineinfile* and *Only once — stat and a block*). The playbook:
-
-```yaml title="lamp_install.yml"
-- name: Install LAMP
-  hosts:
-    - ubuntu
-  vars_files:
-    - vars/secrets.yml
-  roles:
-    - lamp
-    - mariadb_conf
-```
-
-```bash
-ansible-galaxy collection install community.mysql
-ansible-playbook lamp_install.yml          # Print new root password: …
-ansible-playbook lamp_install.yml          # Print info to user: No change to root password
-ansible ubuntu -b -a "mysql -e 'SELECT user, host FROM mysql.user'"   # root via /root/.my.cnf
-```
-
-Installing `phpmyadmin` takes longer. The `apt` module runs it non-interactively (`DEBIAN_FRONTEND=noninteractive`), so the installer's questions get default answers.
-
-</Solution>
-
-### 15.2 · The openssl password with `creates`
-
-Rewrite the password generation as `openssl rand -base64 12` with `register` that doesn't run if `/root/.my.cnf` exists.
-
-<p class="practises">Practises: `command` with `creates`, `args`, `register.stdout`.</p>
-
-<Solution>
-
-```yaml
-- name: Generate new root password
-  become: yes
-  ansible.builtin.command:
-    cmd: openssl rand -base64 12
-    creates: /root/.my.cnf
-  register: root_pass_out
-
-- name: Use it
-  ansible.builtin.set_fact:
-    root_pass: "{{ root_pass_out.stdout }}"
-  when: root_pass_out is changed
-```
-
-When the file exists, `command` is skipped (`ok`, no `rc`). Hence the `is changed` condition on the next task.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Ansible](/devops-notes/en/cvicenia/ansible/#15--mariadb) page with the rest of the course: 2 exercises, about 55 min in total.

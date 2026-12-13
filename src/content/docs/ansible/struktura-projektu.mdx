@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Best practices pre playbooky: **prázdne riadky** medzi úlohami, **`name`** pre každú úlohu, **`state`** vždy explicitne, **komentáre**, kde treba vysvetliť.
@@ -255,41 +254,4 @@ Keď hosty nie sú známe dopredu (cloud). Skript alebo plugin vráti JSON s hos
 
 ## Cvičenia
 
-### 11.1 · Refaktoring
-
-Uprac projekt podľa odporúčanej štruktúry: roly do `roles/`, `secrets.yml` do `vars/`, premenné z inventára do `group_vars/all.yml` a `host_vars/*.yml`. Over, že playbooky bežia ako predtým.
-
-<p class="practises">Precvičíš: štruktúru projektu, `group_vars`, `host_vars`.</p>
-
-<Solution>
-
-Postup je v časti [Refaktoring projektu z kurzu](#refaktoring-projektu-z-kurzu). Kontrola:
-
-```bash
-ansible-inventory --graph
-ansible-inventory --host ubuntu       # premenné z host_vars aj group_vars
-ansible-playbook administrative.yml
-ansible-playbook development.yml
-```
-
-`ansible-inventory --host` ukáže, či sa premenné z nových súborov načítali. Ak tam chýbajú, skontroluj mená súborov a dvojbodky.
-
-</Solution>
-
-### 11.2 · Ktorá vyhrá?
-
-Premennú `color` nastav na `all` v `group_vars/all.yml`, na `group` v `group_vars/development_machines.yml`, na `host` v `host_vars/ubuntu.yml` a na `play` vo `vars` playbooku. Čo vypíše `debug`? Čo s `-e color=cli`?
-
-<p class="practises">Precvičíš: priorita premenných.</p>
-
-<Solution>
-
-```yaml
-- name: Show color
-  ansible.builtin.debug:
-    msg: "{{ color }}"
-```
-
-Vypíše `play` (vars playu sú nad všetkými `group_vars`/`host_vars`). S `-e color=cli` vypíše `cli`. Po zmazaní z playu `host`, potom `group`, potom `all`.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Ansible](/devops-notes/cvicenia/ansible/#11--štruktúra-projektu): 2 cvičenia, spolu ~25 min.

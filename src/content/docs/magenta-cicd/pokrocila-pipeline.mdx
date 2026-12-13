@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 import Pipeline from '../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -291,77 +290,4 @@ Prvé pravidlo nesedí, platí druhé — job je **ručný** (s `allow_failure: 
 
 ## Cvičenia
 
-### 9.1 · Rozdeľ pipeline
-
-Rozdeľ pipeline s jobmi `build`, `test` a `publish` do troch súborov v `ci/`. V hlavnom súbore nechaj len `stages`, `default`, `variables` a `include`.
-
-<p class="practises">Precvičíš: `include: local`, štruktúra projektu.</p>
-
-<Solution>
-```yaml title=".gitlab-ci.yml"
-stages: [build, test, publish]
-
-default:
-  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
-  tags: [<runner-tag>]
-
-variables:
-  GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"
-
-include:
-  - local: '/ci/build.yml'
-  - local: '/ci/test.yml'
-  - local: '/ci/publish.yml'
-```
-
-```yaml title="ci/build.yml"
-build:
-  stage: build
-  script: [gradle assemble]
-  artifacts:
-    paths: [build/libs/]
-```
-
-```yaml title="ci/test.yml"
-test:
-  stage: test
-  script: [gradle test]
-  artifacts:
-    reports:
-      junit: build/test-results/test/*.xml
-    when: always
-```
-
-```yaml title="ci/publish.yml"
-publish:
-  stage: publish
-  variables:
-    ARTIFACTORY_REPO: <team>-maven-local
-  script: [gradle publish]
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-```
-</Solution>
-
-### 9.2 · DAG
-
-Pipeline má joby `build` (build), `test` (test), `sast` a `dependency_scanning` (scan), `containerize` (containerize, potrebuje JAR z build) a `deploy` (deploy). Doplň `needs` tak, aby skeny začali hneď, `containerize` nečakal na testy a `deploy` počkal na testy aj obraz.
-
-<p class="practises">Precvičíš: `needs`, artefakty pri `needs`.</p>
-
-<Solution>
-```yaml
-sast:
-  needs: []
-dependency_scanning:
-  needs: []
-test:
-  needs: [build]
-containerize:
-  needs: [build]          # dostane aj artefakt build/libs/
-deploy:
-  needs: [test, containerize]
-```
-
-`sast` a `dependency_scanning` sú joby zo šablón — `needs` sa im pridá tak, že v `.gitlab-ci.yml` napíšeš job s rovnakým menom a len kľúčom `needs`. GitLab ho zlúči so šablónou.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Magenta CI/CD workshop](/devops-notes/cvicenia/magenta-cicd/#9--include-needs-rules-cache): 2 cvičenia, spolu ~25 min.

@@ -9,7 +9,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Open files with `with open(...) as file:` — the file closes itself, even if an error happens.
@@ -116,7 +115,6 @@ def divide(a, b):
         raise ValueError("Cannot divide by zero.")
     return a / b
 
-
 try:
     print(divide(10, 0))
 except ValueError as error:
@@ -222,132 +220,4 @@ JSON is readable text that other languages and tools can process. `pickle` is bi
 
 ## Exercises
 
-### 8.1 · Text file analysis
-
-Read the path to a `.txt` file and print:
-
-- the number of lines,
-- the number of words,
-- the number of non-whitespace characters,
-- the longest line.
-
-Open the file with UTF-8 and handle `FileNotFoundError`.
-
-<p class="practises">You practise: `with open`, `readlines`, `split`, `max` with `key`, `try`/`except`.</p>
-
-<Solution>
-```python title="file_analysis.py"
-filename = input("Path to a text file: ").strip()
-
-try:
-    with open(filename, "r", encoding="utf-8") as file:
-        lines = file.readlines()
-except FileNotFoundError:
-    print(f"File {filename!r} does not exist.")
-except PermissionError:
-    print("Cannot read the file — permission denied.")
-else:
-    word_count = sum(len(line.split()) for line in lines)
-    character_count = sum(len("".join(line.split())) for line in lines)
-    longest_line = max((line.rstrip("\n") for line in lines), key=len, default="")
-
-    print(f"Lines: {len(lines)}")
-    print(f"Words: {word_count}")
-    print(f"Non-whitespace characters: {character_count}")
-    print(f"Longest line: {longest_line}")
-```
-
-`"".join(line.split())` joins the words without spaces, so `len(...)` counts only non-whitespace characters. `default=""` prevents an error for an empty file.
-</Solution>
-
-### 8.2 · Final project: daily tracker
-
-This brings the whole course together. Build a console program that lets you:
-
-1. add a completed task,
-2. show all tasks,
-3. filter them by category,
-4. save them to a file and load them on the next run.
-
-Represent a record as a dictionary, keep records in a list, and store them on disk as JSON.
-
-```python title="Suggested record shape"
-task = {
-    "title": "Finish the Python exercise",
-    "category": "study",
-    "completed": True,
-}
-```
-
-<p class="practises">You practise: functions, a menu in a loop, a list of dictionaries, JSON, exceptions.</p>
-
-<Solution variant="hint">
-Split the program into `load_tasks()`, `save_tasks(tasks)`, `add_task(tasks)`, and `show_tasks(tasks, category=None)`. The main part is a `while True` menu with `break` on “quit”. If the file does not exist yet, `load_tasks()` returns an empty list.
-</Solution>
-
-<Solution>
-```python title="tracker.py"
-import json
-from pathlib import Path
-
-DATA_FILE = Path("tasks.json")
-
-
-def load_tasks():
-    try:
-        with DATA_FILE.open("r", encoding="utf-8") as file:
-            return json.load(file)
-    except FileNotFoundError:
-        return []
-    except json.JSONDecodeError:
-        print("The data file is corrupted. Starting with an empty list.")
-        return []
-
-
-def save_tasks(tasks):
-    with DATA_FILE.open("w", encoding="utf-8") as file:
-        json.dump(tasks, file, ensure_ascii=False, indent=2)
-
-
-def add_task(tasks):
-    title = input("Task title: ").strip()
-    category = input("Category: ").strip().casefold()
-    if title:
-        tasks.append({"title": title, "category": category, "completed": True})
-        save_tasks(tasks)
-        print("The task was saved.")
-
-
-def show_tasks(tasks, category=None):
-    selected = [
-        task for task in tasks
-        if category is None or task["category"] == category
-    ]
-    if not selected:
-        print("No tasks found.")
-        return
-    for position, task in enumerate(selected, start=1):
-        print(f"{position}. {task['title']} [{task['category']}]")
-
-
-tasks = load_tasks()
-
-while True:
-    print("\n1 — add | 2 — show | 3 — filter | 0 — quit")
-    choice = input("Choice: ").strip()
-
-    if choice == "1":
-        add_task(tasks)
-    elif choice == "2":
-        show_tasks(tasks)
-    elif choice == "3":
-        category = input("Category: ").strip().casefold()
-        show_tasks(tasks, category)
-    elif choice == "0":
-        break
-    else:
-        print("Unknown choice.")
-```
-
-`Path` from `pathlib` is the modern way to work with paths; `DATA_FILE.open(...)` works the same as `open(DATA_FILE, ...)`. The solution saves after every addition. A larger application would separate the user interface, the data model, and storage.
-</Solution>
+This chapter's exercises are on the [Exercises → Python Basics](/devops-notes/en/cvicenia/python-basics/#8--files-and-errors) page with the rest of the course: 2 exercises, about 1 h 15 min in total.

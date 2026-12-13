@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - `helm create hello-world` creates a **chart skeleton** — `Chart.yaml`, `values.yaml`, `charts/`, `templates/` (with a sample Nginx), `.helmignore`.
@@ -323,53 +322,4 @@ A list of file patterns `helm package` leaves out of the archive (e.g. `.git/`, 
 
 ## Exercises
 
-### 8.1 · Hello World from skeleton to package
-
-Create the `hello-world` chart, check it with the linter, render the service with release name `demo` and port 8000, install it as `hello`, package it, and upgrade from the archive.
-
-<p class="practises">Practises: `helm create`, `lint`, `template --show-only --set`, `install` from a folder, `package`, `upgrade` from an archive.</p>
-
-<Solution>
-
-```bash
-helm create hello-world
-helm lint hello-world
-helm template demo hello-world --show-only templates/service.yaml --set service.port=8000
-helm install hello ./hello-world
-helm package hello-world
-helm upgrade hello hello-world-0.1.0.tgz
-helm list                     # hello, REVISION 2
-helm test hello               # runs test-connection
-```
-
-</Solution>
-
-### 8.2 · Turn on the Ingress
-
-In the `hello-world` chart, turn on an Ingress for the host `hello.local` and check it without installing. Look at what the `ingress` section of `values.yaml` looks like.
-
-<Solution variant="hint">
-In `values.yaml`, `ingress.hosts` is a list with `host` and `paths` keys. With `--set` you address a list item by index: `ingress.hosts[0].host=…`.
-</Solution>
-
-<Solution>
-
-```bash
-grep -n -A12 '^ingress:' hello-world/values.yaml
-helm template demo hello-world --show-only templates/ingress.yaml \
-  --set ingress.enabled=true --set 'ingress.hosts[0].host=hello.local'
-```
-
-The output has `kind: Ingress`, the name `demo-hello-world`, and a rule for `hello.local`. Quote indexes in `--set` so the shell doesn't treat `[0]` as a pattern.
-
-</Solution>
-
-### 8.3 · Break the chart
-
-In a copy of the chart make two errors: delete `{{` in one template, and write `.values` instead of `.Values` in another. What do `helm lint`, `helm template`, and `helm install --dry-run=client` say?
-
-<Solution>
-
-All three reject the chart. `helm lint` prints `[ERROR]` with the file name and line (`parse error … unexpected {{end}}`, `nil pointer evaluating interface {}.ingress`). `helm template` and `install` both fail while rendering — nothing is sent to the cluster. That's why it pays to run `helm lint` and `helm template` before every install.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Helm](/devops-notes/en/cvicenia/helm/#8--your-own-chart) page with the rest of the course: 3 exercises, about 25 min in total.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A **security group** (`openstack_networking_secgroup_v2`) is the VM's firewall. **Rules** (`openstack_networking_secgroup_rule_v2`) are separate resources, and each must belong to a group through `security_group_id`.
@@ -227,80 +226,4 @@ With the `/32` prefix, e.g. `10.0.0.5/32` — the argument expects a CIDR.
 
 ## Exercises
 
-### 3.1 · A rule for HTTP
-
-Add a file `sg-http.tf` to `00-tenant-base` with a rule that lets TCP port 80 from `10.0.0.0/8` into your group. Check with a plan that one resource is added.
-
-<p class="practises">Practises: `openstack_networking_secgroup_rule_v2`, referring to the group.</p>
-
-<Solution>
-
-```hcl title="sg-http.tf"
-resource "openstack_networking_secgroup_rule_v2" "allow_http_student" {
-  direction         = "ingress"
-  ethertype         = "IPv4"
-  protocol          = "tcp"
-  port_range_min    = 80
-  port_range_max    = 80
-  remote_ip_prefix  = "10.0.0.0/8"
-  security_group_id = openstack_networking_secgroup_v2.sg-student.id
-}
-```
-
-```bash
-terraform plan -out=tfplan     # Plan: 1 to add, 0 to change, 0 to destroy.
-```
-
-On day 2 of the course such a rule is added for 443 and 8080 too — in a version with `count`.
-
-</Solution>
-
-### 3.2 · Find the mistakes
-
-This file has three mistakes. Find them, then check with `terraform validate`.
-
-```hcl
-resource "openstack_networking_secgroup_rule_v2" "allow-ssh" {
-  direction         = "inbound"
-  ethertype         = "IPv4"
-  protocol          = "tcp"
-  port_range_min    = 22
-  port_range_max    = 22
-  remote_ip_prefix  = "10.0.0.5"
-  security_group_id = openstack_networking_secgroup.sg-student.id
-}
-```
-
-<p class="practises">Practises: rule arguments, CIDR, referring to a resource.</p>
-
-<Solution>
-
-1. `direction` is `ingress`, not `inbound`. (Neither `validate` nor `plan` catches it — the cloud API rejects the value only at `apply`.)
-2. `remote_ip_prefix` without a prefix — correctly `10.0.0.5/32`.
-3. The reference is missing `_v2`: `openstack_networking_secgroup_v2.sg-student.id`. `validate` reports *Reference to undeclared resource*.
-
-</Solution>
-
-### 3.3 · Update vs. replace, locally
-
-With the provider from exercise 2.1 add `resource "terraform_data" "popis" { input = "prvá verzia" }`, apply it, then change `input`. Change the text in `local_file` too. Which resource changes in place and which is replaced?
-
-<p class="practises">Practises: reading a plan, `~` vs. `-/+`.</p>
-
-<Solution>
-
-```text
-  # local_file.pozdrav must be replaced
--/+ resource "local_file" "pozdrav" {
-      ~ content              = <<-EOT # forces replacement
-…
-  # terraform_data.popis will be updated in-place
-  ~ resource "terraform_data" "popis" {
-      ~ input  = "prvá verzia" -> "druhá verzia"
-…
-Plan: 1 to add, 1 to change, 1 to destroy.
-```
-
-`terraform_data` changes `input` in place (`~`). `local_file` deletes the file and creates it again when the content changes (`-/+`, *forces replacement*). "1 to add, 1 to destroy" is that one replaced resource.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Terraform](/devops-notes/en/cvicenia/terraform/#3--security-groups) page with the rest of the course: 3 exercises, about 20 min in total.

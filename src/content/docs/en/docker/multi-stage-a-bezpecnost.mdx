@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **Multi-stage build**: several `FROM`s in one Dockerfile. Compile in the `builder` stage, copy only the result into the final image (`COPY --from=builder /app/venv /app/venv`). Weather: from **1.9 GB to 278 MB**.
@@ -35,7 +34,6 @@ RUN apt-get update \
 RUN python3 -m venv /app/venv
 ENV PATH="/app/venv/bin:$PATH"
 RUN pip install --no-cache-dir /tmp/weather-2024.4-py3-none-any.whl
-
 
 FROM python:3.13-slim AS main
 
@@ -202,7 +200,6 @@ RUN python3 -m venv /app/venv
 ENV PATH="/app/venv/bin:$PATH"
 RUN pip install --no-cache-dir /tmp/weather-2024.4-py3-none-any.whl
 
-
 FROM python:3.13-slim AS main
 
 RUN groupadd --gid 1000 pythonista \
@@ -255,38 +252,4 @@ No, it only marks it. A restart is handled by e.g. autoheal or Kubernetes.
 
 ## Exercises
 
-### 13.1 · From 1.9 GB to 280 MB
-
-Rewrite the weather Dockerfile from the previous chapter as a multi-stage build and compare the image sizes.
-
-<p class="practises">Practises: `AS builder`, `COPY --from`, `WORKDIR`.</p>
-
-<Solution>
-The Dockerfile from *Multi-stage build*, then:
-
-```bash
-docker image build --tag weather:multistage .
-docker image ls weather
-# weather:debian      1.9GB
-# weather:multistage  278MB
-docker container run --rm -it -p 8000:8000 weather:multistage
-```
-</Solution>
-
-### 13.2 · Secure and healthy
-
-Add the `pythonista` user and a healthcheck to the image and check: `whoami` in the container, the state in `docker container ls` after a minute, and the result of `grype --fail-on critical`.
-
-<p class="practises">Practises: `USER`, `HEALTHCHECK`, grype.</p>
-
-<Solution>
-The final Dockerfile above, then:
-
-```bash
-docker image build --tag weather:secure .
-docker container run -d --name weather -p 8000:8000 weather:secure
-docker container exec weather whoami          # pythonista
-docker container ls                           # (health: starting) → (healthy)
-grype weather:secure --fail-on critical; echo $?
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Docker](/devops-notes/en/cvicenia/docker/#13--multi-stage-and-security) page with the rest of the course: 2 exercises, about 30 min in total.

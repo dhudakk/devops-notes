@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Levels: `DEBUG` (10) < `INFO` (20) < `WARNING` (30) < `ERROR` (40) < `CRITICAL` (50). Messages with a level **≥ the configured one** are shown.
@@ -128,7 +127,6 @@ from http import HTTPStatus
 
 from airflow.sdk.exceptions import AirflowFailException
 
-
 @task(task_display_name="Scrape Data")
 def scrape_data(query: str) -> dict:
     logger.info("Scraping data for %s", query)
@@ -226,22 +224,4 @@ Both end the task as `failed`. After `AirflowException` the task is retried if i
 
 ## Exercises
 
-### 14.1 · Tell errors apart by code
-
-Change `scrape_data` so that on `401` it logs a WARNING *“check the API key”*, on `404` a WARNING *“unknown city”*, and in both cases fails without retrying. For other errors it should fail **with retries allowed**.
-
-<Solution variant="hint">
-`HTTPStatus.UNAUTHORIZED`, `HTTPStatus.NOT_FOUND`; for other errors `response.raise_for_status()` is enough — it raises `httpx.HTTPStatusError`, an ordinary exception.
-</Solution>
-
-<Solution>
-```python
-if response.status_code == HTTPStatus.UNAUTHORIZED:
-    logger.warning("401: check the API key in the connection")
-    raise AirflowFailException("Invalid API key.")
-if response.status_code == HTTPStatus.NOT_FOUND:
-    logger.warning("404: unknown city %s", query)
-    raise AirflowFailException(f"City {query} does not exist.")
-response.raise_for_status()   # other 4xx/5xx → ordinary exception → retries apply
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Python Advanced](/devops-notes/en/cvicenia/python-advanced/#14--logging-and-errors) page with the rest of the course: 1 exercise, about 15 min in total.

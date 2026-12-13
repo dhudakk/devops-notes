@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Security groupa** (`openstack_networking_secgroup_v2`) je firewall pre VM. **Pravidlá** (`openstack_networking_secgroup_rule_v2`) sú samostatné resourcy a každé musí patriť nejakej groupe cez `security_group_id`.
@@ -227,80 +226,4 @@ S prefixom `/32`, napr. `10.0.0.5/32` — argument očakáva CIDR.
 
 ## Cvičenia
 
-### 3.1 · Pravidlo pre HTTP
-
-Do `00-tenant-base` pridaj súbor `sg-http.tf` s pravidlom, ktoré do tvojej groupy pustí TCP port 80 z `10.0.0.0/8`. Over plánom, že pribudne jeden resource.
-
-<p class="practises">Precvičíš: `openstack_networking_secgroup_rule_v2`, odkaz na groupu.</p>
-
-<Solution>
-
-```hcl title="sg-http.tf"
-resource "openstack_networking_secgroup_rule_v2" "allow_http_student" {
-  direction         = "ingress"
-  ethertype         = "IPv4"
-  protocol          = "tcp"
-  port_range_min    = 80
-  port_range_max    = 80
-  remote_ip_prefix  = "10.0.0.0/8"
-  security_group_id = openstack_networking_secgroup_v2.sg-student.id
-}
-```
-
-```bash
-terraform plan -out=tfplan     # Plan: 1 to add, 0 to change, 0 to destroy.
-```
-
-Na 2. deň kurzu takéto pravidlo pribudne aj pre 443 a 8080 — vo verzii s `count`.
-
-</Solution>
-
-### 3.2 · Nájdi chyby
-
-V tomto súbore sú tri chyby. Nájdi ich, a potom over s `terraform validate`.
-
-```hcl
-resource "openstack_networking_secgroup_rule_v2" "allow-ssh" {
-  direction         = "inbound"
-  ethertype         = "IPv4"
-  protocol          = "tcp"
-  port_range_min    = 22
-  port_range_max    = 22
-  remote_ip_prefix  = "10.0.0.5"
-  security_group_id = openstack_networking_secgroup.sg-student.id
-}
-```
-
-<p class="practises">Precvičíš: argumenty pravidla, CIDR, odkaz na resource.</p>
-
-<Solution>
-
-1. `direction` je `ingress`, nie `inbound`. (Neodhalí to `validate` ani `plan` — hodnotu odmietne až API cloudu pri `apply`.)
-2. `remote_ip_prefix` bez prefixu — správne `10.0.0.5/32`.
-3. V odkaze chýba `_v2`: `openstack_networking_secgroup_v2.sg-student.id`. `validate` hlási *Reference to undeclared resource*.
-
-</Solution>
-
-### 3.3 · Update vs. replace lokálne
-
-S providerom z cvičenia 2.1 pridaj `resource "terraform_data" "popis" { input = "prvá verzia" }`, aplikuj ho, potom zmeň `input`. Zmeň aj text v `local_file`. Ktorý resource sa zmení na mieste a ktorý sa nahradí?
-
-<p class="practises">Precvičíš: čítanie plánu, `~` vs. `-/+`.</p>
-
-<Solution>
-
-```text
-  # local_file.pozdrav must be replaced
--/+ resource "local_file" "pozdrav" {
-      ~ content              = <<-EOT # forces replacement
-…
-  # terraform_data.popis will be updated in-place
-  ~ resource "terraform_data" "popis" {
-      ~ input  = "prvá verzia" -> "druhá verzia"
-…
-Plan: 1 to add, 1 to change, 1 to destroy.
-```
-
-`terraform_data` zmenu `input` urobí na mieste (`~`). `local_file` pri zmene obsahu súbor zmaže a vytvorí znova (`-/+`, *forces replacement*). „1 to add, 1 to destroy“ je ten jeden nahradený resource.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Terraform](/devops-notes/cvicenia/terraform/#3--security-groupy): 3 cvičenia, spolu ~20 min.

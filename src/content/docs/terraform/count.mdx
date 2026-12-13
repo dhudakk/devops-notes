@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **`count`** je meta-argument — Terraform z jedného bloku vytvorí toľko resourcov, koľko je `count`. Adresy sú `typ.label[0]`, `typ.label[1]`… Aktuálny index je **`count.index`** (od 0).
@@ -255,75 +254,4 @@ Nie. VM má priradenú security groupu a pravidlá patria groupe — platia hne�
 
 ## Cvičenia
 
-### 8.1 · Tri súbory cez count
-
-Lokálne: zo zoznamu `["dev", "test", "prod"]` vytvor cez `count` tri súbory `env-01.txt` … `env-03.txt`, každý s menom prostredia vo vnútri.
-
-<p class="practises">Precvičíš: `count`, `length`, `count.index`, `format`.</p>
-
-<Solution>
-
-```hcl
-locals {
-  prostredia = ["dev", "test", "prod"]
-}
-
-resource "local_file" "env" {
-  count    = length(local.prostredia)
-  filename = format("${path.module}/env-%02d.txt", count.index + 1)
-  content  = "${local.prostredia[count.index]}\n"
-}
-```
-
-```bash
-terraform apply
-terraform state list
-# local_file.env[0]
-# local_file.env[1]
-# local_file.env[2]
-cat env-02.txt     # test
-```
-
-</Solution>
-
-### 8.2 · Vyskúšaj posun indexov
-
-V cvičení 8.1 zmaž `"dev"` zo zoznamu a pozri plán. Ktoré súbory sa zmenia a čo bude v `env-01.txt`?
-
-<p class="practises">Precvičíš: posun indexov pri `count`, čítanie plánu.</p>
-
-<Solution>
-
-```text
-  # local_file.env[0] must be replaced     (content "dev" → "test")
-  # local_file.env[1] must be replaced     (content "test" → "prod")
-  # local_file.env[2] will be destroyed
-  # (because index [2] is out of range for count)
-Plan: 2 to add, 0 to change, 3 to destroy.
-```
-
-Chcel si zmazať jedno prostredie, ale menia sa všetky tri súbory. `env-01.txt` bude obsahovať `test`, `env-03.txt` zmizne. S VM by to znamenalo nahradiť dve bežiace VM — preto `for_each`.
-
-</Solution>
-
-### 8.3 · Tretia VM
-
-V `02-multiple-instances` pridaj tretiu VM. Čo všetko musíš zmeniť a koľko resourcov pridá plán?
-
-<p class="practises">Precvičíš: `count` so zoznamom IP.</p>
-
-<Solution>
-
-Len `locals.tf`:
-
-```hcl
-  ip_address = [
-    "<IP_VM1>",
-    "<IP_VM2>",
-    "<IP_VM3>",
-  ]
-```
-
-Plán pridá **5** resourcov s indexom `[2]` (port, VM, disk, pripojenie, null_resource) — plus nahradí null_resource prvých dvoch VM kvôli `timestamp()`. `instances.tf` sa nemení. Pridávanie na **koniec** zoznamu je pri `count` bezpečné, problém je len mazanie zo stredu alebo začiatku.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Terraform](/devops-notes/cvicenia/terraform/#8--count-a-viac-vm): 3 cvičenia, spolu ~25 min.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - `helm pull bitnami/nginx` downloads the chart as the archive **`nginx-25.2.13.tgz`** (61 kB — **no binary**, just text).
@@ -215,47 +214,4 @@ Nothing. The command prints Custom Resource Definitions — Kubernetes extension
 
 ## Exercises
 
-### 3.1 · Take a chart apart
-
-Download `bitnami/nginx` version 22.0.7 and unpack it. Find the application version and the default number of replicas in it. Check both with `helm show`.
-
-<p class="practises">Practises: `helm pull --version`, `tar`, `Chart.yaml`, `values.yaml`, `helm show`.</p>
-
-<Solution>
-
-```bash
-helm pull bitnami/nginx --version 22.0.7
-tar xvf nginx-22.0.7.tgz           # or straight away: helm pull … --untar
-grep appVersion nginx/Chart.yaml
-# appVersion: 1.29.1
-grep '^replicaCount' nginx/values.yaml
-# replicaCount: 1
-
-helm show chart bitnami/nginx --version 22.0.7 | grep appVersion
-helm show values bitnami/nginx --version 22.0.7 | grep '^replicaCount'
-```
-
-</Solution>
-
-### 3.2 · Which objects?
-
-From the `templates/` folder, guess which Kubernetes objects the Nginx chart creates. Then list them without a cluster using `helm template` (not used on day 1 — it just renders the templates to the output).
-
-<p class="practises">Practises: `templates/`, `helm template`.</p>
-
-<Solution>
-
-```bash
-ls nginx/templates/
-helm template nginx bitnami/nginx --version 25.2.13 | grep '^kind:' | sort | uniq -c
-#   1 kind: Deployment
-#   1 kind: NetworkPolicy
-#   1 kind: PodDisruptionBudget
-#   1 kind: Secret
-#   1 kind: Service
-#   1 kind: ServiceAccount
-```
-
-There are more templates than objects: `hpa.yaml`, `ingress.yaml`, and others render only when you enable them in the values (e.g. `ingress.enabled: true`). A template can contain a condition `{{ if … }}`.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Helm](/devops-notes/en/cvicenia/helm/#3--anatomy-of-a-chart) page with the rest of the course: 2 exercises, about 15 min in total.

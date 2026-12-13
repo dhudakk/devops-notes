@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - LoadBalancer = one port per service. **Ingress** routes HTTP(S) requests on port **80/443** to different services by the **host** and **path** in the URL.
@@ -218,92 +217,4 @@ It supports only HTTP(S), extensions depend on controller-specific annotations (
 
 ## Exercises
 
-### 13.1 · Rambo with Ingress
-
-Create an Ingress for the whole Rambo series: `/rambo/1` → Rambo 1 to `/rambo/5` → Rambo 5. Each part is a separate deployment and service in the `rambo` namespace. One and two are enough — the rest are the same.
-
-After starting it you'll probably see just text instead of a grinning Rambo — the application can't work with the prefix. If you can, change the task to host-based rules: `1.rambo.sk/` to `5.rambo.sk/`.
-
-<p class="practises">Practises: generating a manifest, an Ingress with several rules, path vs. host.</p>
-
-<Solution>
-```bash
-kubectl create namespace rambo --dry-run=client -o yaml > manifest.yaml
-echo "---" >> manifest.yaml
-kubectl create deployment rambo-1 --image bletvaska/rambo:1 --namespace rambo \
-  --dry-run=client -o yaml >> manifest.yaml
-echo "---" >> manifest.yaml
-kubectl expose deployment rambo-1 --name rambo-1 --port 8000 --namespace rambo \
-  --dry-run=client -o yaml >> manifest.yaml
-# … the same for rambo-2 to rambo-5 (expose with --dry-run needs an existing deployment,
-#   otherwise write the service by hand following the pattern)
-echo "---" >> manifest.yaml
-kubectl create ingress rambo --namespace rambo \
-  --rule '/rambo/1*=rambo-1:8000' \
-  --rule '/rambo/2*=rambo-2:8000' \
-  --dry-run=client -o yaml >> manifest.yaml
-```
-
-The host-based version (`/etc/hosts`: `<IP> 1.rambo.sk 2.rambo.sk`):
-
-```yaml
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: rambo
-  namespace: rambo
-spec:
-  rules:
-  - host: 1.rambo.sk
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: rambo-1
-            port:
-              number: 8000
-  - host: 2.rambo.sk
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: rambo-2
-            port:
-              number: 8000
-```
-
-The `rambo-1` and `rambo-2` services are ClusterIP — everything goes out through the Ingress on port 80. `host` sits at the `- host:` level, above `http:`.
-</Solution>
-
-### 13.2 · RustFS through Ingress
-
-*The day 4 morning lab.* Extend RustFS from the [previous chapter](/devops-notes/en/kubernetes/configmapy-a-secrety/#121--rustfs-with-a-configmap-and-a-secret) so that the console is reachable through an Ingress on `/`. Change the service to ClusterIP.
-
-<p class="practises">Practises: an Ingress in a manifest, ClusterIP behind an Ingress.</p>
-
-<Solution>
-```yaml
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: rustfs
-  namespace: prod
-spec:
-  rules:
-  - http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: rustfs
-            port:
-              number: 9001
-```
-
-Set `type: ClusterIP` in the `rustfs` service. The console is then at `http://<IP>/` (port 80). The backend is port **9001** — the console, not the S3 API.
-</Solution>
+This chapter's exercises are on the [Exercises → Kubernetes](/devops-notes/en/cvicenia/kubernetes/#13--ingress) page with the rest of the course: 2 exercises, about 40 min in total.

@@ -1,0 +1,789 @@
+---
+title: "Helm"
+description: "27 exercises from the Helm course, about 5 h 12 min in total."
+kind: exercises
+sidebar:
+  order: 8
+  label: "Helm"
+---
+
+import Solution from '../../../../components/Solution.astro';
+import Duration from '../../../../components/Duration.astro';
+
+All exercises from the chapters of the [Helm](/devops-notes/en/helm/) course in one place. Each has an estimate of how long it should take when you do it yourself and already know the material.
+
+| Chapter | Exercises | Time |
+| --- | --- | --- |
+| [1 · What Is Helm](#1--what-is-helm) | 2 | ~4 min |
+| [2 · Repositories](#2--repositories) | 3 | ~15 min |
+| [3 · Anatomy of a Chart](#3--anatomy-of-a-chart) | 2 | ~15 min |
+| [4 · Installing and Releases](#4--installing-and-releases) | 2 | ~20 min |
+| [5 · Upgrade and Rollback](#5--upgrade-and-rollback) | 2 | ~23 min |
+| [6 · Custom Values](#6--custom-values) | 2 | ~45 min |
+| [7 · Headlamp with Helm](#7--headlamp-with-helm) | 2 | ~35 min |
+| [8 · Your Own Chart](#8--your-own-chart) | 3 | ~25 min |
+| [9 · Templates](#9--templates) | 3 | ~45 min |
+| [10 · Starters and Dependencies](#10--starters-and-dependencies) | 3 | ~50 min |
+| [11 · Repository and Plugins](#11--repository-and-plugins) | 3 | ~35 min |
+
+## 1 · What Is Helm
+
+<p class="exercise-source">From the chapter [What Is Helm](/devops-notes/en/helm/co-je-helm/) · 2 exercises · about 4 min</p>
+
+### 1.1 · Check Helm on the machine
+
+<Duration min={2} />
+
+Log in to the lab machine (Kubernetes profile, K3s) and find Helm's version and whether it sees the cluster.
+
+<p class="practises">Practises: `helm version`, `kubectl`.</p>
+
+<Solution>
+
+```bash
+helm version              # client version, e.g. v4.3.1
+kubectl get nodes         # the cluster is running
+helm list                 # an empty list of releases for now
+```
+
+`helm list` already asks the cluster — if `kubectl` couldn't reach the cluster (no `~/.kube/config`), neither could Helm. Both use the same configuration.
+
+</Solution>
+
+### 1.2 · Concepts in your own words
+
+<Duration min={2} />
+
+For the command `helm install www bitnami/nginx`, match the concepts: chart, release, repository. Where would the hub be?
+
+<Solution>
+
+- `bitnami` — the **repository** (the local name you gave it in `helm repo add`),
+- `nginx` — the **chart** in that repository,
+- `www` — the name of the **release** the installation creates,
+- the **hub** (Artifact Hub) isn't in the command — you used it to find the repository.
+
+</Solution>
+
+## 2 · Repositories
+
+<p class="exercise-source">From the chapter [Repositories and Artifact Hub](/devops-notes/en/helm/repozitare/) · 3 exercises · about 15 min</p>
+
+### 2.1 · Find Nginx
+
+<Duration min={5} />
+
+On Artifact Hub, find the Nginx chart from Bitnami. Find its latest chart version, app version, when it was updated, and its security report. Then get the chart version and app version from the command line.
+
+<p class="practises">Practises: Artifact Hub, `helm search hub`, `helm search repo`.</p>
+
+<Solution>
+
+On [artifacthub.io ↗](https://artifacthub.io/) search for `nginx`, filter *Kind: Helm charts*, publisher Bitnami. Versions and dates are on the right, the *Security report* below them.
+
+```bash
+helm search hub nginx | grep bitnami
+# or through an added repository:
+helm repo add bitnami https://charts.bitnami.com/bitnami
+helm repo update
+helm search repo bitnami/nginx
+```
+
+</Solution>
+
+### 2.2 · A second repository
+
+<Duration min={5} />
+
+Add the `krakazyabra` repository (`https://krakazyabra.github.io/microservices`), check it in the list, search for `nginx` in all repositories and then only in `bitnami`. Finally remove the repository.
+
+<p class="practises">Practises: `helm repo add`, `list`, `remove`, `helm search repo`.</p>
+
+<Solution>
+
+```bash
+helm repo add krakazyabra https://krakazyabra.github.io/microservices
+helm repo list
+helm search repo nginx              # bitnami/… and krakazyabra/nginx
+helm search repo bitnami/nginx      # bitnami only
+helm repo remove krakazyabra
+helm repo list                      # only bitnami is left
+```
+
+</Solution>
+
+### 2.3 · How many versions?
+
+<Duration min={5} />
+
+Find how many versions of `bitnami/nginx` the repository has and which of them contain Nginx 1.29.2.
+
+<p class="practises">Practises: `--versions`, `awk`, `wc`.</p>
+
+<Solution variant="hint">
+The output columns are separated by tabs and spaces — `awk` splits them itself: `$1` is the name, `$2` the chart version, `$3` the app version.
+</Solution>
+
+<Solution>
+
+```bash
+helm search repo bitnami/nginx --versions | awk '$1 == "bitnami/nginx"' | wc -l
+helm search repo bitnami/nginx --versions | awk '$1 == "bitnami/nginx" && $3 == "1.29.2" {print $2}'
+# 22.2.1
+# 22.1.1
+# 22.0.11
+# 22.0.10
+```
+
+The condition `$1 == "bitnami/nginx"` excludes `nginx-ingress-controller` and `nginx-intel`. When checked in December 2026 the repository had 287 versions of the chart; the number keeps growing.
+
+</Solution>
+
+## 3 · Anatomy of a Chart
+
+<p class="exercise-source">From the chapter [Anatomy of a Chart](/devops-notes/en/helm/anatomia-chartu/) · 2 exercises · about 15 min</p>
+
+### 3.1 · Take a chart apart
+
+<Duration min={10} />
+
+Download `bitnami/nginx` version 22.0.7 and unpack it. Find the application version and the default number of replicas in it. Check both with `helm show`.
+
+<p class="practises">Practises: `helm pull --version`, `tar`, `Chart.yaml`, `values.yaml`, `helm show`.</p>
+
+<Solution>
+
+```bash
+helm pull bitnami/nginx --version 22.0.7
+tar xvf nginx-22.0.7.tgz           # or straight away: helm pull … --untar
+grep appVersion nginx/Chart.yaml
+# appVersion: 1.29.1
+grep '^replicaCount' nginx/values.yaml
+# replicaCount: 1
+
+helm show chart bitnami/nginx --version 22.0.7 | grep appVersion
+helm show values bitnami/nginx --version 22.0.7 | grep '^replicaCount'
+```
+
+</Solution>
+
+### 3.2 · Which objects?
+
+<Duration min={5} />
+
+From the `templates/` folder, guess which Kubernetes objects the Nginx chart creates. Then list them without a cluster using `helm template` (not used on day 1 — it just renders the templates to the output).
+
+<p class="practises">Practises: `templates/`, `helm template`.</p>
+
+<Solution>
+
+```bash
+ls nginx/templates/
+helm template nginx bitnami/nginx --version 25.2.13 | grep '^kind:' | sort | uniq -c
+#   1 kind: Deployment
+#   1 kind: NetworkPolicy
+#   1 kind: PodDisruptionBudget
+#   1 kind: Secret
+#   1 kind: Service
+#   1 kind: ServiceAccount
+```
+
+There are more templates than objects: `hpa.yaml`, `ingress.yaml`, and others render only when you enable them in the values (e.g. `ingress.enabled: true`). A template can contain a condition `{{ if … }}`.
+
+</Solution>
+
+## 4 · Installing and Releases
+
+<p class="exercise-source">From the chapter [Installing and Releases](/devops-notes/en/helm/instalacia/) · 2 exercises · about 20 min</p>
+
+### 4.1 · Nginx from install to uninstall
+
+<Duration min={10} />
+
+Install `bitnami/nginx` as `www`, open it in a browser through the NodePort, look at the manifest Helm used, and finally uninstall it. After each step check the state with both `helm list` and `kubectl get all`.
+
+<p class="practises">Practises: `helm install`, `status`, `list`, `get manifest`, `uninstall`, `kubectl get all`.</p>
+
+<Solution>
+
+```bash
+helm install www bitnami/nginx
+helm status www
+helm list
+kubectl get all                         # NodePort in the PORT(S) column, e.g. 80:30497/TCP
+curl http://localhost:30497             # or in a browser http://<IP>:30497
+helm get manifest www | grep '^kind:'
+helm uninstall www
+helm list
+kubectl get all                         # only service/kubernetes is left
+```
+
+</Solution>
+
+### 4.2 · Two releases from one chart
+
+<Duration min={10} />
+
+Install the same chart twice — as `web1` and `web2`. What will the deployments be called? What does `helm install web1 bitnami/nginx` do a third time?
+
+<p class="practises">Practises: release vs. chart, object names.</p>
+
+<Solution>
+
+```bash
+helm install web1 bitnami/nginx
+helm install web2 bitnami/nginx
+kubectl get deployments
+# web1-nginx   1/1 …
+# web2-nginx   1/1 …
+helm install web1 bitnami/nginx
+# Error: INSTALLATION FAILED: release name check failed: cannot reuse a name that is still in use
+helm uninstall web1 web2
+```
+
+One chart can have any number of releases, but a release name must be unique in its namespace — like a container name in Docker or a file in a folder. To change an existing release, use `helm upgrade` ([chapter 5](/devops-notes/en/helm/upgrade-a-rollback/)).
+
+</Solution>
+
+## 5 · Upgrade and Rollback
+
+<p class="exercise-source">From the chapter [Upgrade and Rollback](/devops-notes/en/helm/upgrade-a-rollback/) · 2 exercises · about 23 min</p>
+
+### 5.1 · The whole scenario
+
+<Duration min={20} />
+
+Repeat the lecturer's scenario: install `bitnami/nginx` 22.0.7 as `nginx`, upgrade to 22.0.10 and 22.0.11, roll back to revision 1, and then upgrade to 22.2.3. Watch the pods in a second pane. Before each step, guess the revision.
+
+<p class="practises">Practises: `--version`, `upgrade`, `history`, `rollback`, `watch`, tmux.</p>
+
+<Solution variant="hint">
+tmux: `tmux`, then `Ctrl+b "` splits the window horizontally and `Ctrl+b arrow` switches between panes.
+</Solution>
+
+<Solution>
+
+```bash
+# pane 1
+watch -n1 kubectl get pods
+
+# pane 2
+helm install nginx bitnami/nginx --version 22.0.7     # revision 1
+helm upgrade nginx bitnami/nginx --version 22.0.10    # 2
+helm upgrade nginx bitnami/nginx --version 22.0.11    # 3
+helm history nginx
+helm rollback nginx 1                                 # 4 (Rollback to 1)
+helm upgrade nginx bitnami/nginx --version 22.2.3     # 5
+helm history nginx
+helm list
+```
+
+</Solution>
+
+### 5.2 · Rollback without a number
+
+<Duration min={3} />
+
+Release `nginx` is at revision 5 (22.2.3). What does `helm rollback nginx` without a revision number do? Check in `helm history`.
+
+<Solution>
+
+```bash
+helm rollback nginx
+helm history nginx
+# 6  …  deployed  nginx-22.0.7  1.29.1  Rollback to 4
+```
+
+Without a number it goes back to the **previous** revision — here revision 4 (which was itself a rollback to 1, i.e. chart 22.0.7). Revision 6 is created.
+
+</Solution>
+
+## 6 · Custom Values
+
+<p class="exercise-source">From the chapter [Custom Values](/devops-notes/en/helm/hodnoty/) · 2 exercises · about 45 min</p>
+
+### 6.1 · Lab #1: Nginx Mods
+
+<Duration min={20} />
+
+The course assignment (translated):
+
+> Install the nginx package from the bitnami repository with these properties:
+>
+> - set the HTTP port to 8000
+> - set the HTTPS port to 8443
+> - run it in 2 replicas
+>
+> Verify your solution.
+
+<p class="practises">Practises: `helm show values`, `--set`, `-f`, `kubectl get`.</p>
+
+<Solution variant="hint">
+Search the default values for `port`. Ports are in two places: `containerPorts` (where Nginx listens inside the container) and `service.ports` (which ports the service exposes).
+</Solution>
+
+<Solution>
+
+The lecturer's solution:
+
+```bash
+helm install nginx bitnami/nginx \
+  --set replicaCount=2 \
+  --set containerPorts.http=8000 \
+  --set containerPorts.https=8443 \
+  --set service.ports.http=8000 \
+  --set service.ports.https=8443
+```
+
+The same with a file:
+
+```yaml title="nginx-mods.yaml"
+replicaCount: 2
+containerPorts:
+  http: 8000
+  https: 8443
+service:
+  ports:
+    http: 8000
+    https: 8443
+```
+
+```bash
+helm install nginx bitnami/nginx -f nginx-mods.yaml
+```
+
+Verification:
+
+```bash
+kubectl get pods                    # 2 nginx-… pods
+kubectl get svc nginx               # PORT(S): 8000:3xxxx/TCP,8443:3xxxx/TCP
+helm get values nginx               # the values you supplied
+helm get manifest nginx | grep -E 'replicas:|containerPort:|port:'
+```
+
+In the course, changing only `service.ports` was also accepted — the service is then on 8000/8443 and forwards to the container's named port `http`/`https`, which stayed at 8080/8443. The assignment can be read either way; the lecturer's solution changes both.
+
+</Solution>
+
+### 6.2 · Lab #2: WordPress
+
+<Duration min={25} />
+
+The course assignment (translated):
+
+> Install the *Wordpress* package from *Bitnami*. Make sure that:
+>
+> - the database root password is `secret` (optional)
+> - you can log in to WordPress as user `jano` with password `kolobezka`
+> - both WordPress and the database are persistent
+>   - the WordPress volume is 100MB
+>   - the database volume is 200MB
+> - the package is installed into the `wordpress` namespace
+> - an Ingress with a host rule makes the application available at `www.wordpress-training.sk`
+>
+> Find out everything the package installed.
+
+An Ingress with a host rule needs an entry in your local `hosts` file (Windows: `C:\Windows\System32\drivers\etc\hosts`, Linux/macOS: `/etc/hosts`). If you can't edit it, make a rule without a host so WordPress is available directly at the machine's address. With a correctly set up StorageClass (K3s has one), you don't need to create PVs or PVCs — they appear automatically.
+
+<p class="practises">Practises: a values file, dependency values (MariaDB), `-n`, `--create-namespace`, Ingress, persistence.</p>
+
+<Solution variant="hint">
+WordPress is a chart with **several applications**: MariaDB is its dependency. Its values go under the `mariadb:` key (`mariadb.auth…`, `mariadb.primary.persistence…`). Search `helm show values bitnami/wordpress` for `wordpressUsername`, `persistence`, `ingress`, and `mariadb`.
+</Solution>
+
+<Solution>
+
+```yaml title="wordpress-values.yaml"
+wordpressUsername: jano
+wordpressPassword: kolobezka
+
+persistence:            # WordPress volume
+  size: 100Mi
+
+ingress:
+  enabled: true
+  hostname: www.wordpress-training.sk
+
+mariadb:                # values of the MariaDB dependency
+  auth:
+    rootPassword: secret
+  primary:
+    persistence:
+      size: 200Mi
+```
+
+```bash
+helm install wp bitnami/wordpress -n wordpress --create-namespace -f wordpress-values.yaml
+```
+
+Add the line `<IP> www.wordpress-training.sk` to `hosts` on your computer and open `http://www.wordpress-training.sk/wp-admin` (jano / kolobezka).
+
+What was installed:
+
+```bash
+helm list -n wordpress
+kubectl get all -n wordpress          # the WordPress deployment, the MariaDB StatefulSet, services
+kubectl get pvc,ingress,secrets -n wordpress
+```
+
+The rendered chart (checked with `helm template` and chart 34.2.6) contains a Deployment (WordPress), a StatefulSet (MariaDB), three services, an Ingress, a PVC for WordPress (100Mi; the MariaDB PVC comes from the StatefulSet with 200Mi), two Secrets with passwords, a ConfigMap, ServiceAccounts, NetworkPolicies, and PodDisruptionBudgets. `--create-namespace` is required because the `wordpress` namespace doesn't exist yet.
+
+:::caution[The lab didn't work in the course]
+In the course MariaDB didn't start for anyone: the database hung while initializing, and the *liveness* probe eventually killed the pod. At first it looked like a broken image. On the morning of day 2 the lecturer gave the real cause: the lab machines ran the new **Ubuntu 26.04**, whose **AppArmor** didn't allow a container to send a signal to itself — and MariaDB's initialization waited for such a signal. Neither the chart nor the values were at fault. Going back to an older chart wouldn't have helped even with a broken image: Bitnami charts pull images with the *rolling* tag `latest` (`registry-1.docker.io/bitnami/mariadb:latest`), so every chart version gets the same image; a different one can be set with `mariadb.image.tag` (checked with `helm template`). The lecturer's lesson: if you get stuck, speak up. Everyone struggled with the same problem for an hour and nobody said anything.
+:::
+
+</Solution>
+
+## 7 · Headlamp with Helm
+
+<p class="exercise-source">From the chapter [Headlamp with Helm](/devops-notes/en/helm/headlamp/) · 2 exercises · about 35 min</p>
+
+### 7.1 · Headlamp with the catalog
+
+<Duration min={20} />
+
+Complete the lab: Headlamp from the `headlamp` repository, namespace and release both `headlamp`, the lab's values, reachable on port 8080 through a LoadBalancer. Check with `helm` and `kubectl`, and find the app catalog in the UI.
+
+<p class="practises">Practises: `helm repo add`, `install -n --create-namespace -f`, `upgrade --reuse-values`, `kubectl create token`.</p>
+
+<Solution>
+
+```bash
+helm repo add headlamp https://kubernetes-sigs.github.io/headlamp/
+helm repo update
+
+# add to headlamp-values.yaml:
+# service:
+#   type: LoadBalancer
+#   port: 8080
+helm install headlamp headlamp/headlamp -n headlamp --create-namespace -f headlamp-values.yaml
+
+helm list -n headlamp
+kubectl get all -n headlamp           # service/headlamp LoadBalancer … 8080:…/TCP
+kubectl create token headlamp --namespace headlamp
+```
+
+In the browser `http://<IP>:8080`, paste the token, then **Apps → Artifact Hub** on the left.
+
+</Solution>
+
+### 7.2 · Three roads to a LoadBalancer
+
+<Duration min={15} />
+
+Headlamp is installed with just the lab's values (ClusterIP). Expose it first with `kubectl expose`, then delete that service and do it with `helm upgrade`. Compare `helm get values headlamp -n headlamp` before and after the upgrade.
+
+<Solution>
+
+```bash
+kubectl expose deploy headlamp -n headlamp --type LoadBalancer \
+  --port 8080 --target-port 4466 --name headlamp-lb
+kubectl get svc -n headlamp
+kubectl delete svc headlamp-lb -n headlamp
+
+helm get values headlamp -n headlamp            # only the lab's values
+helm upgrade headlamp headlamp/headlamp -n headlamp \
+  --reuse-values --set service.type=LoadBalancer --set service.port=8080
+helm get values headlamp -n headlamp            # plus service: type, port
+helm history headlamp -n headlamp               # revision 2
+```
+
+</Solution>
+
+## 8 · Your Own Chart
+
+<p class="exercise-source">From the chapter [Your Own Chart](/devops-notes/en/helm/vlastny-chart/) · 3 exercises · about 25 min</p>
+
+### 8.1 · Hello World from skeleton to package
+
+<Duration min={15} />
+
+Create the `hello-world` chart, check it with the linter, render the service with release name `demo` and port 8000, install it as `hello`, package it, and upgrade from the archive.
+
+<p class="practises">Practises: `helm create`, `lint`, `template --show-only --set`, `install` from a folder, `package`, `upgrade` from an archive.</p>
+
+<Solution>
+
+```bash
+helm create hello-world
+helm lint hello-world
+helm template demo hello-world --show-only templates/service.yaml --set service.port=8000
+helm install hello ./hello-world
+helm package hello-world
+helm upgrade hello hello-world-0.1.0.tgz
+helm list                     # hello, REVISION 2
+helm test hello               # runs test-connection
+```
+
+</Solution>
+
+### 8.2 · Turn on the Ingress
+
+<Duration min={5} />
+
+In the `hello-world` chart, turn on an Ingress for the host `hello.local` and check it without installing. Look at what the `ingress` section of `values.yaml` looks like.
+
+<Solution variant="hint">
+In `values.yaml`, `ingress.hosts` is a list with `host` and `paths` keys. With `--set` you address a list item by index: `ingress.hosts[0].host=…`.
+</Solution>
+
+<Solution>
+
+```bash
+grep -n -A12 '^ingress:' hello-world/values.yaml
+helm template demo hello-world --show-only templates/ingress.yaml \
+  --set ingress.enabled=true --set 'ingress.hosts[0].host=hello.local'
+```
+
+The output has `kind: Ingress`, the name `demo-hello-world`, and a rule for `hello.local`. Quote indexes in `--set` so the shell doesn't treat `[0]` as a pattern.
+
+</Solution>
+
+### 8.3 · Break the chart
+
+<Duration min={5} />
+
+In a copy of the chart make two errors: delete `{{` in one template, and write `.values` instead of `.Values` in another. What do `helm lint`, `helm template`, and `helm install --dry-run=client` say?
+
+<Solution>
+
+All three reject the chart. `helm lint` prints `[ERROR]` with the file name and line (`parse error … unexpected {{end}}`, `nil pointer evaluating interface {}.ingress`). `helm template` and `install` both fail while rendering — nothing is sent to the cluster. That's why it pays to run `helm lint` and `helm template` before every install.
+
+</Solution>
+
+## 9 · Templates
+
+<p class="exercise-source">From the chapter [Templates](/devops-notes/en/helm/sablony/) · 3 exercises · about 45 min</p>
+
+### 9.1 · Rambo from scratch
+
+<Duration min={25} />
+
+Repeat the lecturer's steps: a `rambo` chart with only `Chart.yaml`, deployment and service templates, then a `values.yaml` with `part` and `service.port`, and names `{{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}`. Install `rambo` (part 1), `rambo-2` (part 2), and `rambo-2b` (part 2, port 9000) into one namespace.
+
+<p class="practises">Practises: templates, `.Values`, `.Release.Name`, `.Chart.Name`, `helm template --show-only`.</p>
+
+<Solution>
+
+The templates are in [The chart name](/devops-notes/en/helm/sablony/#the-chart-name); the values:
+
+```yaml
+part: 2
+service:
+  port: 8000
+```
+
+```bash
+helm lint rambo
+helm template xxx rambo --show-only templates/service.yaml
+helm install rambo ./rambo --set part=1
+helm install rambo-2 ./rambo
+helm install rambo-2b ./rambo --set service.port=9000
+kubectl get svc
+# rambo-rambo-1      NodePort … 8000:…
+# rambo-2-rambo-2    NodePort … 8000:…
+# rambo-2b-rambo-2   NodePort … 9000:…
+```
+
+</Solution>
+
+### 9.2 · A default replica count
+
+<Duration min={10} />
+
+Add a configurable replica count to the `rambo` chart with a standard key name and a default of 1, even when the key is missing from the values. Check for "not given" and 3.
+
+<Solution>
+
+```yaml title="templates/deployment.yaml (part)"
+spec:
+  replicas: {{ .Values.replicaCount | default 1 }}
+```
+
+```bash
+helm template x rambo --show-only templates/deployment.yaml | grep replicas
+#   replicas: 1
+helm template x rambo --show-only templates/deployment.yaml --set replicaCount=3 | grep replicas
+#   replicas: 3
+```
+
+`replicaCount` is the standard key (the `helm create` skeleton, Bitnami). No `quote` — it's a number.
+
+</Solution>
+
+### 9.3 · Rambo on the skeleton
+
+<Duration min={10} />
+
+Make a `rambo-de` chart with `helm create` and, without editing the templates, deploy it so it runs `bletvaska/rambo:1` on port 8000.
+
+<Solution>
+
+```bash
+helm create rambo-de
+cat > rambo-values.yaml <<'EOF'
+image:
+  repository: bletvaska/rambo
+  tag: "1"
+service:
+  port: 8000
+EOF
+helm template rambo-de ./rambo-de -f rambo-values.yaml | grep -E 'image:|port:|containerPort'
+helm install rambo-de ./rambo-de -f rambo-values.yaml
+```
+
+Quote the tag — `1` without quotes is a number in YAML.
+
+</Solution>
+
+## 10 · Starters and Dependencies
+
+<p class="exercise-source">From the chapter [Starters and Dependencies](/devops-notes/en/helm/zavislosti/) · 3 exercises · about 50 min</p>
+
+### 10.1 · A company starter
+
+<Duration min={15} />
+
+Make a `company` starter so that every new chart has a README and 2 replicas by default in `values.yaml`. Create a `shop` chart from it and check both.
+
+<p class="practises">Practises: `helm create --starter`, `<CHARTNAME>`, absolute path.</p>
+
+<Solution variant="hint">
+`<CHARTNAME>` is replaced in templates and values, not in the README. The README can stay generic — or generate it some other way.
+</Solution>
+
+<Solution>
+
+```bash
+helm create company
+sed -i 's/^replicaCount: 1/replicaCount: 2/' company/values.yaml
+printf '# Chart\n\nMaintained by the platform team.\n' > company/README.md
+helm create shop --starter "$(pwd)/company"
+grep '^replicaCount' shop/values.yaml      # replicaCount: 2
+head -n 3 shop/README.md
+grep '^name:' shop/Chart.yaml              # name: shop
+```
+
+</Solution>
+
+### 10.2 · An umbrella with values
+
+<Duration min={20} />
+
+Make an umbrella chart `shop-stack` with subcharts `web` and `api`. Install it so that `web` has 2 replicas and `api` 3, and check that a value without the subchart's name changes nothing.
+
+<Solution>
+
+```bash
+helm create shop-stack
+rm -rf shop-stack/templates/* shop-stack/values.yaml
+helm create shop-stack/charts/web
+helm create shop-stack/charts/api
+cat > stack-values.yaml <<'EOF'
+web:
+  replicaCount: 2
+api:
+  replicaCount: 3
+EOF
+helm template s ./shop-stack --set replicaCount=5 | grep replicas    # 1 everywhere
+helm template s ./shop-stack -f stack-values.yaml | grep -E '^  name: s-|replicas'
+helm install s ./shop-stack -f stack-values.yaml
+```
+
+</Solution>
+
+### 10.3 · WordPress + Adminer
+
+<Duration min={15} />
+
+Repeat the `wordpress-deps` chart with dependencies WordPress 34.2.6 (Bitnami) and Adminer 1.1.1 (startechnica). Package it without a manual `helm dependency update` and look at what's in the archive.
+
+<Solution>
+
+```bash
+helm create wordpress-deps
+rm -rf wordpress-deps/templates/* wordpress-deps/values.yaml wordpress-deps/charts
+# add the dependencies to wordpress-deps/Chart.yaml (see above)
+helm dependency list wordpress-deps                 # missing
+helm package wordpress-deps --dependency-update
+tar tzf wordpress-deps-0.1.0.tgz | cut -d/ -f1-3 | sort -u
+# wordpress-deps/Chart.lock
+# wordpress-deps/Chart.yaml
+# wordpress-deps/charts/adminer
+# wordpress-deps/charts/wordpress
+```
+
+</Solution>
+
+## 11 · Repository and Plugins
+
+<p class="exercise-source">From the chapter [Your Own Repository and Plugins](/devops-notes/en/helm/repozitar-a-pluginy/) · 3 exercises · about 35 min</p>
+
+### 11.1 · Your own repository
+
+<Duration min={15} />
+
+Package two of your charts, make a repository from them, serve it on port 9000, and add it as `mine`. Install a chart from it.
+
+<p class="practises">Practises: `helm package`, `helm repo index`, `python3 -m http.server`, `helm repo add`.</p>
+
+<Solution>
+
+```bash
+helm package hello-world
+helm package umbrella
+mkdir -p charts && mv *.tgz charts/
+helm repo index charts/
+cd charts && python3 -m http.server 9000 &      # or in a second terminal
+cd ..
+helm repo add mine http://localhost:9000
+helm repo update
+helm search repo mine/
+helm install u mine/umbrella
+```
+
+On the lab machine the port must be open if the repository should be addable from another computer.
+
+</Solution>
+
+### 11.2 · A new version in the repository
+
+<Duration min={10} />
+
+Bump the `hello-world` chart to 0.2.0, package it, add it to the repository, and upgrade the release from the repository. What must the repository maintainer do, and what the user?
+
+<Solution>
+
+```bash
+sed -i 's/^version: 0.1.0/version: 0.2.0/' hello-world/Chart.yaml
+helm package hello-world -d charts/       # -d = destination folder
+helm repo index charts/                   # maintainer: updates index.yaml
+helm repo update                          # user: downloads the new catalogue
+helm search repo mine/hello-world --versions
+# mine/hello-world  0.2.0 …
+# mine/hello-world  0.1.0 …
+helm upgrade hello mine/hello-world
+```
+
+Without `helm repo index` the index doesn't know about the new package; without `helm repo update` the user's local catalogue doesn't.
+
+</Solution>
+
+### 11.3 · The difference before an upgrade
+
+<Duration min={10} />
+
+With the `diff` plugin, find out what upgrading release `www` from `bitnami/nginx` 13.0.0 to 14.0.0 would change, then do the upgrade and compare the revisions. Finally uninstall the plugin.
+
+<Solution>
+
+```bash
+helm plugin install https://github.com/databus23/helm-diff --verify=false
+helm install www bitnami/nginx --version 13.0.0
+helm diff upgrade www bitnami/nginx --version 14.0.0
+helm upgrade www bitnami/nginx --version 14.0.0
+helm diff revision www 1 2
+helm plugin uninstall diff
+```
+
+</Solution>

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Ansible** je open-source nástroj na **provisioning**, **správu konfigurácie** a **nasadzovanie aplikácií**. Je napísaný v **Pythone**, existuje od roku 2012.
@@ -163,42 +162,4 @@ Riadiacim uzlom nie — Ansible beží iba na unixových systémoch (Linux, macO
 
 ## Cvičenia
 
-### 1.1 · Tri servery, jedna verzia
-
-Servery A, B a C majú aplikáciu vo verziách 3.0, 3.2 a 3.1. Playbook hovorí „verzia 3.1“. Čo Ansible urobí na každom serveri a čo nahlási? Čo nahlási pri druhom spustení hneď potom?
-
-<p class="practises">Precvičíš: cieľový stav, idempotencia.</p>
-
-<Solution>
-
-| Server | Pred | 1. beh | 2. beh |
-| --- | --- | --- | --- |
-| A | 3.0 | upgrade na 3.1 — **zmena** | nič — **ok** |
-| B | 3.2 | downgrade na 3.1 — **zmena** | nič — **ok** |
-| C | 3.1 | nič — **ok** | nič — **ok** |
-
-Druhý beh už nič nemení, lebo všetky stroje sú v cieľovom stave. Tejto vlastnosti sa hovorí **idempotencia** — rovnaký skript môžeš spúšťať opakovane.
-
-</Solution>
-
-### 1.2 · Postup vs. stav
-
-Prepíš tento postup zo shell skriptu na zoznam cieľových stavov:
-
-```bash
-apt-get install -y htop
-mkdir /opt/app
-cp app.conf /opt/app/
-```
-
-<p class="practises">Precvičíš: deklaratívny zápis.</p>
-
-<Solution>
-
-- balík `htop` je **nainštalovaný**,
-- priečinok `/opt/app` **existuje**,
-- súbor `/opt/app/app.conf` **má rovnaký obsah** ako lokálny `app.conf`.
-
-Rozdiel: shell skript pri druhom behu znova volá `mkdir` (a zlyhá, lebo priečinok existuje) a znova kopíruje. Ansible najprv zistí stav a koná, iba keď nesedí. V Ansibli to budú tri úlohy s modulmi `apt`, `file` a `copy` ([kapitola 4](/devops-notes/ansible/ad-hoc-prikazy/)).
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Ansible](/devops-notes/cvicenia/ansible/#1--čo-je-ansible): 2 cvičenia, spolu ~6 min.

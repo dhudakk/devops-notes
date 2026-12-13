@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Zmazať deployment a vytvoriť nový = výpadok. **Rolling update** vymieňa pody postupne, takže služba stále odpovedá (*zero downtime*).
@@ -189,55 +188,4 @@ Chybná aktualizácia postihne iba časť služby, nie všetkých používateľo
 
 ## Cvičenia
 
-### 6.1 · Rambo 1 → 2 → 3 → 2
-
-Deployment `rambo` (5 replík, `bletvaska/rambo:1`) povýš na verziu 2, potom na 3 a vráť sa na 2. Pri každom kroku sleduj pody a ReplicaSety.
-
-<p class="practises">Precvičíš: `set image`, `get --watch`, ReplicaSety ako história.</p>
-
-<Solution>
-```bash
-kubectl get pods --watch                                      # v druhom okne
-kubectl set image deployment/rambo rambo=bletvaska/rambo:2
-kubectl get rs -l app=rambo                                   # 2 ReplicaSety
-kubectl set image deployment/rambo rambo=bletvaska/rambo:3    # pody padajú, RESTARTS rastie
-kubectl set image deployment/rambo rambo=bletvaska/rambo:2
-kubectl get rs -l app=rambo                                   # 3 ReplicaSety, aktívny je ten z rambo:2
-```
-</Solution>
-
-### 6.2 · Selektívne aktualizácie
-
-Vytvor infraštruktúru z diagramu (štyri deploymenty, jedna služba `rambo` typu LoadBalancer na porte 8000). Potom na východe Slovenska spusti Ramba 2, na západe Ramba 3 a v Nemecku Ramba 4 — **príkazmi**, nie úpravou manifestu.
-
-<p class="practises">Precvičíš: štítky, `set image` so selektorom.</p>
-
-<Solution>
-Manifest so štyrmi deploymentmi podľa ukážky (`rambo-mu` s `country: de`, `env: test`, `city: mu`, 2 repliky; `rambo-ke` a `rambo-po` s `region: east`; `rambo-ba` s `region: west`, 4 repliky) a službou:
-
-```yaml
-apiVersion: v1
-kind: Service
-metadata:
-  name: rambo
-  labels:
-    app: rambo
-spec:
-  type: LoadBalancer
-  selector:
-    app: rambo
-  ports:
-  - name: www
-    port: 8000
-    targetPort: 8000
-```
-
-```bash
-kubectl apply -f rambo.yaml
-kubectl get pods --show-labels
-kubectl set image deployments rambo=bletvaska/rambo:2 --selector country=sk,region=east
-kubectl set image deployments rambo=bletvaska/rambo:3 --selector country=sk,region=west
-kubectl set image deployments rambo=bletvaska/rambo:4 --selector country=de
-kubectl get deployments -o wide          # stĺpec IMAGES
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Kubernetes](/devops-notes/cvicenia/kubernetes/#6--aktualizácie): 2 cvičenia, spolu ~30 min.

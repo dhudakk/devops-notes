@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Update in-place** neznamená „bez výpadku“ — zmena `flavor_name` VM **reštartovala** (súbor v `/tmp` zmizol). Čo argument spôsobí, hovorí dokumentácia (*Changing this resizes / rebuilds / creates a new server*).
@@ -242,72 +241,4 @@ Terraform zapisuje state priebežne. Pri prerušení uprostred vytvárania nemus
 
 ## Cvičenia
 
-### 5.1 · Disk 50 GB
-
-Do priečinka s VM pridaj druhý disk `data1` s veľkosťou 50 GB a pripoj ho. Čo ukáže plán? Ako sa bude disk volať vo VM?
-
-<p class="practises">Precvičíš: `openstack_blockstorage_volume_v3`, `openstack_compute_volume_attach_v2`, čítanie plánu.</p>
-
-<Solution>
-
-```hcl
-resource "openstack_blockstorage_volume_v3" "data1" {
-  name                 = "data1"
-  size                 = 50
-  enable_online_resize = true
-  volume_type          = "SSD"
-  availability_zone    = openstack_compute_instance_v2.student-vm.availability_zone
-}
-
-resource "openstack_compute_volume_attach_v2" "data1" {
-  instance_id = openstack_compute_instance_v2.student-vm.id
-  volume_id   = openstack_blockstorage_volume_v3.data1.id
-}
-```
-
-`Plan: 2 to add, 0 to change, 0 to destroy.` — VM sa nemení. Vo VM bude disk ďalší v poradí, zvyčajne `/dev/vdc` (over cez `lsblk`). Skript `mount_VM.sh` ho nepripojí, ten pozná len `vdb`.
-
-</Solution>
-
-### 5.2 · Čo spraví zmena?
-
-Pri každej zmene odhadni, čo ukáže plán (`~` alebo `-/+`), a over v dokumentácii `openstack_compute_instance_v2` a `openstack_blockstorage_volume_v3`:
-
-1. `size = 20` → `size = 30` pri disku s `enable_online_resize = true`
-2. zmena textu v `mount_VM.sh`
-3. `image_name` na iný obraz
-4. `name` VM
-
-<p class="practises">Precvičíš: čítanie dokumentácie, update in-place vs. replace.</p>
-
-<Solution>
-
-1. `~` update in-place — disk sa zväčší online (filesystem vo VM treba zväčšiť zvlášť, napr. `resize2fs`).
-2. `-/+` — zmení sa obsah `user_data` → nová VM (a nové pripojenie disku).
-3. `~` update in-place, ale VM sa **preinštaluje** (rebuild) — na systémovom disku prídeš o všetko.
-4. `~` update in-place — premenovanie.
-
-Presné správanie sa môže líšiť podľa verzie providera — vždy rozhoduje plán a dokumentácia tvojej verzie.
-
-</Solution>
-
-### 5.3 · Skript pre user_data
-
-Uprav `mount_VM.sh` tak, aby disk pripojil do `/data` a nastavil vlastníka na `ubuntu`, aby sa dalo zapisovať bez `sudo`.
-
-<p class="practises">Precvičíš: `user_data`, cloud-init skript.</p>
-
-<Solution>
-
-```bash title="mount_VM.sh"
-#!/bin/bash
-mkfs -t ext4 /dev/vdb
-mkdir -p /data
-mount /dev/vdb /data
-chown ubuntu:ubuntu /data
-echo /dev/vdb /data ext4 defaults,nofail 0 2 >> /etc/fstab
-```
-
-Skript beží ako root, takže `sudo` netreba. Zmena obsahu znamená novú VM — v pláne `user_data … # forces replacement`.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Terraform](/devops-notes/cvicenia/terraform/#5--disk-a-user_data): 3 cvičenia, spolu ~25 min.

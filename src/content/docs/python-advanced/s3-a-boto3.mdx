@@ -213,7 +213,6 @@ from botocore.exceptions import ClientError
 from constants import BUCKET_NAME, CSV_HEADER, DATASET_FILE
 from helpers import get_storage
 
-
 @task(task_display_name="Publish Data")
 def publish_data(line: str) -> None:
     """Download the dataset from S3, append the line, upload it back."""
@@ -259,7 +258,6 @@ Lektor napokon zvolil `mkstemp` + `finally`. Funkčná verzia s `NamedTemporaryF
 
 ```python
 from tempfile import NamedTemporaryFile
-
 
 @task(task_display_name="Publish Data")
 def publish_data(line: str) -> None:
@@ -311,15 +309,4 @@ Dvojicu (file descriptor, cesta). `_` je konvenčný názov pre hodnotu, ktorú 
 
 ## Cvičenia
 
-### 17.1 · Zoznam datasetov v buckete
-
-Napíš funkciu `list_datasets(bucket) -> list[str]`, ktorá vráti zoradené kľúče všetkých `.csv` objektov v buckete.
-
-<Solution>
-```python
-def list_datasets(bucket) -> list[str]:
-    return sorted(obj.key for obj in bucket.objects.all() if obj.key.endswith(".csv"))
-```
-
-Ak objektov môže byť veľa, filtruj už na serveri podľa predpony: `bucket.objects.filter(Prefix="kosice")`.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – pokročilé](/devops-notes/cvicenia/python-advanced/#17--s3-a-boto3): 1 cvičenie, spolu ~5 min.

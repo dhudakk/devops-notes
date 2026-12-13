@@ -9,7 +9,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Program navrhuj ako **vstup → spracovanie → výstup** (IPO).
@@ -205,78 +204,4 @@ Nie. Veľké písmená sú iba konvencia, ktorá hovorí, že ide o konštantu. 
 
 ## Cvičenia
 
-### 1.1 · Vizitka
-
-Načítaj meno, mesto a obľúbenú technológiu. Vypíš ich ako textovú vizitku v rámčeku.
-
-<p class="practises">Precvičíš: `input`, premenné, f-string, `print`.</p>
-
-```text title="Príklad výstupu"
-┌──────────────────────────┐
-│ Meno: Lucia              │
-│ Mesto: Bratislava        │
-│ Technológia: Python      │
-└──────────────────────────┘
-```
-
-<Solution variant="hint">
-Rámček nemusí meniť šírku podľa textu. Začni s pevnou šírkou a až potom ho vylepši. Vo f-stringu zarovnáš text doľava na šírku 20 znakov zápisom `f"{text:<20}"`.
-</Solution>
-
-<Solution>
-```python title="vizitka.py"
-name = input("Meno: ").strip()
-city = input("Mesto: ").strip()
-technology = input("Obľúbená technológia: ").strip()
-
-rows = [
-    f"Meno: {name}",
-    f"Mesto: {city}",
-    f"Technológia: {technology}",
-]
-width = max(len(row) for row in rows) + 2
-
-print("┌" + "─" * width + "┐")
-for row in rows:
-    print(f"│ {row:<{width - 1}}│")
-print("└" + "─" * width + "┘")
-```
-
-Toto riešenie prispôsobí šírku najdlhšiemu riadku. Používa zoznam a cyklus, ku ktorým sa dostaneš neskôr — jednoduchšia verzia s tromi `print()` a pevnou šírkou je úplne v poriadku.
-</Solution>
-
-### 1.2 · Objednávka s DPH
-
-Načítaj produkt, cenu za kus a počet kusov. Vypočítaj medzisúčet, 20 % DPH a celkovú cenu. Výsledky zobraz na dve desatinné miesta.
-
-**Bonus** (potrebuje `if` z [kapitoly 2](/devops-notes/python-basics/podmienky/)): pri aspoň piatich kusoch odpočítaj 10 % zľavu ešte pred výpočtom DPH.
-
-<p class="practises">Precvičíš: konverziu vstupu, konštanty, aritmetiku, formát `:.2f`.</p>
-
-<Solution>
-```python title="objednavka_dph.py"
-VAT_RATE = 0.20
-DISCOUNT_RATE = 0.10
-DISCOUNT_FROM_QUANTITY = 5
-
-product = input("Produkt: ").strip()
-unit_price = float(input("Cena za kus (€): "))
-quantity = int(input("Počet kusov: "))
-
-subtotal = unit_price * quantity
-
-discount = 0.0
-if quantity >= DISCOUNT_FROM_QUANTITY:  # bonus
-    discount = subtotal * DISCOUNT_RATE
-
-price_after_discount = subtotal - discount
-vat = price_after_discount * VAT_RATE
-total = price_after_discount + vat
-
-print(f"\n{quantity}× {product}")
-print(f"Medzisúčet: {subtotal:.2f} €")
-print(f"Zľava: {discount:.2f} €")
-print(f"DPH: {vat:.2f} €")
-print(f"Spolu: {total:.2f} €")
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – základy](/devops-notes/cvicenia/python-basics/#1--premenné-a-typy): 2 cvičenia, spolu ~20 min.

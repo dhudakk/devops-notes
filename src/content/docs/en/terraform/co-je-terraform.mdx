@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 import Pipeline from '../../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -175,40 +174,4 @@ Yes, it's safe — it never deletes configuration or state. Providers it already
 
 ## Exercises
 
-### 1.1 · Install Terraform
-
-Install Terraform on your computer and check the version. (In the course it was already installed on the bastion server.)
-
-<p class="practises">Practises: `terraform version`.</p>
-
-<Solution>
-
-Follow [HashiCorp's guide ↗](https://developer.hashicorp.com/terraform/install) — e.g. on macOS `brew tap hashicorp/tap && brew install hashicorp/tap/terraform`, on Ubuntu from HashiCorp's repository (`apt install terraform`), or download the zip with the binary from [releases.hashicorp.com ↗](https://releases.hashicorp.com/terraform/) and put it on your `PATH`.
-
-```bash
-terraform version
-# Terraform v1.17.3
-# on darwin_arm64
-```
-
-Terraform is a single binary — without providers it can't work with anything yet.
-
-</Solution>
-
-### 1.2 · Declarative or imperative?
-
-Decide for each example whether it's a declarative or an imperative approach:
-
-1. `for i in 1 2 3; do openstack server create vm-$i …; done`
-2. `count = 3` in a Terraform manifest
-3. an Ansible task `user: name=jano state=present` that you delete from the file
-
-<p class="practises">Practises: declarative vs. imperative.</p>
-
-<Solution>
-
-1. **Imperative** — the script says *what to do*. Run twice, it creates 6 VMs (or fails on duplicate names).
-2. **Declarative** — it says *how many there should be*. Running `apply` again changes nothing.
-3. **Imperative** in the lecture's sense — deleting the task doesn't delete the user. You must write `state=absent`. (The `user` module itself is idempotent, but the playbook doesn't know about state that *isn't* written in it.)
-
-</Solution>
+This chapter's exercises are on the [Exercises → Terraform](/devops-notes/en/cvicenia/terraform/#1--what-is-terraform) page with the rest of the course: 2 exercises, about 8 min in total.

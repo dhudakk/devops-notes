@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Three machines in AWS: **Debian 13** (control node), **Ubuntu 26.04**, and **RHEL 10** (managed). Type **t3.small** (2 GB RAM), a **30 GB** disk, **one key pair**, and **one security group** (SSH 22, HTTP 80, HTTPS 443) for all three.
@@ -202,79 +201,4 @@ Simpler management: one rule for SSH/HTTP/HTTPS and one key the control node use
 
 ## Exercises
 
-### 2.1 · From Debian to Ubuntu and RHEL
-
-Copy the private key to Debian and check that you can log in from there to both other machines.
-
-<p class="practises">Practises: `scp`, `chmod`, `ssh-agent`, `ssh-add`, `ssh`.</p>
-
-<Solution>
-
-On your computer:
-
-```bash
-scp -i ~/.ssh/key.pem ~/.ssh/key.pem admin@<IP_DEBIAN>:~/.ssh/
-```
-
-On Debian:
-
-```bash
-chmod 600 ~/.ssh/key.pem
-eval $(ssh-agent -s)
-ssh-add ~/.ssh/key.pem
-ssh ubuntu@<IP_UBUNTU>       # on first connect confirm the fingerprint: yes
-exit
-ssh ec2-user@<IP_REDHAT>
-exit
-```
-
-Confirming the fingerprint writes the server into `~/.ssh/known_hosts` — Ansible then connects without asking.
-
-</Solution>
-
-### 2.2 · SSH config
-
-Write entries for all three machines into `~/.ssh/config` on your computer so that `ssh ansible-ubuntu` is enough.
-
-<p class="practises">Practises: `~/.ssh/config`.</p>
-
-<Solution>
-
-```text title="~/.ssh/config"
-Host ansible-debian
-    HostName <IP_DEBIAN>
-    User admin
-    IdentityFile ~/.ssh/key.pem
-
-Host ansible-ubuntu
-    HostName <IP_UBUNTU>
-    User ubuntu
-    IdentityFile ~/.ssh/key.pem
-
-Host ansible-redhat
-    HostName <IP_REDHAT>
-    User ec2-user
-    IdentityFile ~/.ssh/key.pem
-```
-
-After an instance restart the public IP may change — then update it here and in the inventory.
-
-</Solution>
-
-### 2.3 · Installing Ansible
-
-Install Ansible on Debian and find out which `ansible-core` version you have and which configuration file it uses.
-
-<p class="practises">Practises: `apt-get`, `ansible --version`.</p>
-
-<Solution>
-
-```bash
-sudo apt-get update
-sudo apt-get install ansible
-ansible --version
-```
-
-The first line has the version (`ansible [core 2.x.y]`), the second the `config file`. On a fresh install it is usually `None` or `/etc/ansible/ansible.cfg` — we create our own configuration file in [chapter 3](/devops-notes/en/ansible/inventar/).
-
-</Solution>
+This chapter's exercises are on the [Exercises → Ansible](/devops-notes/en/cvicenia/ansible/#2--preparing-the-machines) page with the rest of the course: 3 exercises, about 15 min in total.

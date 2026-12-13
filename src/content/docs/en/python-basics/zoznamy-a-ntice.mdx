@@ -9,7 +9,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A `list` is ordered and **mutable** — `[1, 2, 3]`. A `tuple` is ordered and **immutable** — `(1, 2, 3)`.
@@ -164,70 +163,4 @@ With a comma: `(42,)`. `(42)` on its own is just a number in parentheses.
 
 ## Exercises
 
-### 5.1 · Score statistics
-
-Read student scores (integers) until the user enters an empty line. Then print the count, minimum, maximum, average, the sorted list, and how many students scored **above average**. Handle the case where nothing is entered.
-
-<p class="practises">You practise: `append`, `len`, `sum`, `min`/`max`, `sorted`, looping over a list.</p>
-
-<Solution>
-```python title="statistics.py"
-scores = []
-
-while True:
-    raw = input("Score (empty line = stop): ").strip()
-    if not raw:
-        break
-    scores.append(int(raw))
-
-if scores:
-    average = sum(scores) / len(scores)
-
-    above_average = 0
-    for score in scores:
-        if score > average:
-            above_average += 1
-
-    print(f"Count: {len(scores)}")
-    print(f"Minimum / maximum: {min(scores)} / {max(scores)}")
-    print(f"Average: {average:.1f}")
-    print(f"Sorted: {sorted(scores)}")
-    print(f"Above average: {above_average}")
-else:
-    print("No scores were entered.")
-```
-</Solution>
-
-### 5.2 · Rotating a list
-
-Write a function `rotate(items, k)` that returns a **new** list shifted `k` places to the right. The original list must not change.
-
-```python title="Expected behaviour"
-rotate([1, 2, 3, 4, 5], 2)   # [4, 5, 1, 2, 3]
-rotate([1, 2, 3, 4, 5], 7)   # [4, 5, 1, 2, 3]  — 7 steps equal 2
-rotate([], 3)                # []
-```
-
-<p class="practises">You practise: slices, negative indexes, `%`, joining lists with `+`.</p>
-
-<Solution variant="hint">
-The last `k` items are `items[-k:]`, the rest is `items[:-k]`. Join them with `+`. Reduce the number of steps with `k % len(items)` — and watch out for an empty list.
-</Solution>
-
-<Solution>
-```python title="rotation.py"
-def rotate(items, k):
-    if not items:
-        return []
-    k = k % len(items)
-    return items[-k:] + items[:-k]
-
-
-numbers = [1, 2, 3, 4, 5]
-print(rotate(numbers, 2))  # [4, 5, 1, 2, 3]
-print(rotate(numbers, 7))  # [4, 5, 1, 2, 3]
-print(numbers)             # [1, 2, 3, 4, 5] — the original is unchanged
-```
-
-A slice always creates a new list, so the original stays as it was. For `k == 0` the formula still works: `-0` is `0`, so `items[0:] + items[:0]` is the whole list plus an empty one.
-</Solution>
+This chapter's exercises are on the [Exercises → Python Basics](/devops-notes/en/cvicenia/python-basics/#5--lists-and-tuples) page with the rest of the course: 2 exercises, about 25 min in total.

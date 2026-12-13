@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **`when`** — kedy sa job spustí: `on_success` (predvolené), `on_failure`, `always`, `manual`, `delayed`.
@@ -286,99 +285,4 @@ Pripojí konfiguráciu z iného súboru (šablóny), napr. spoločný `before_sc
 
 ## Cvičenia
 
-### 5.1 · Pipelines (labák na konci dňa)
-
-Zadanie z dokumentu lektora:
-
-1. Vytvor nový projekt.
-2. Vytvor stage `build`, `test`, `deploy`.
-3. Pred všetkým spusti `apt update`.
-4. Použi Docker obraz `ubuntu`.
-5. V stage `build` vytvor job `compiling`, ktorý skompiluje `gcc -o ./binary/demo demo.c`.
-   - Do repozitára daj „vtipný“ program `demo.c`:
-
-     ```c title="demo.c"
-     #include <stdio.h>
-
-     int main(void) {
-         printf("Hello World\n");
-         return 0;
-     }
-     ```
-
-   - Nainštaluj balík `gcc` (`apt update; apt install -y gcc`).
-6. V stage `test` vytvor job `testing_file`, ktorý otestuje, či existuje súbor `./binary/demo`:
-
-   ```bash
-   if test -f ./binary/demo
-   then
-       exit 0
-   else
-       exit 1
-   fi
-   ```
-
-7. V stage `deploy` vytvor job `uploading`, ktorý uloží výsledky buildu do artefaktov.
-8. Vytvor job, ktorý pri akejkoľvek chybe zmaže adresár s binárkou, stage `deploy`.
-
-<p class="practises">Precvičíš: `stages`, `before_script`, `artifacts`, `when: on_failure`.</p>
-
-<Solution variant="hint">
-`gcc -o ./binary/demo` adresár `binary/` nevytvorí — treba `mkdir -p binary`. Binárku do `testing_file` dostaneš artefaktom z `compiling`. Upratovací job má `when: on_failure`.
-</Solution>
-
-<Solution>
-```yaml title=".gitlab-ci.yml"
-image: ubuntu
-
-stages:
-  - build
-  - test
-  - deploy
-
-before_script:
-  - apt update
-
-compiling:
-  stage: build
-  script:
-    - apt install -y gcc
-    - mkdir -p binary
-    - gcc -o ./binary/demo demo.c
-  artifacts:
-    paths:
-      - binary/
-
-testing_file:
-  stage: test
-  script:
-    - |
-      if test -f ./binary/demo
-      then
-          exit 0
-      else
-          exit 1
-      fi
-
-uploading:
-  stage: deploy
-  script:
-    - echo "uploading ./binary/demo"
-  artifacts:
-    paths:
-      - binary/
-
-cleanup:
-  stage: deploy
-  script:
-    - rm -rf ./binary
-  when: on_failure
-```
-
-- `mkdir -p binary` — bez neho `gcc` skončí chybou, lebo výstupný adresár neexistuje (overené lokálne).
-- `testing_file` a `uploading` dostanú `binary/` automaticky ako artefakt z `compiling`. `uploading` ho znova uloží ako svoj artefakt na stiahnutie.
-- `- |` je viacriadkový príkaz v YAML. Kratšia verzia testu je `- test -f ./binary/demo` — `test` sám vráti 0 alebo 1.
-- `cleanup` beží iba pri chybe. Keď je všetko v poriadku, je *skipped*.
-
-Skript buildu a testu je odskúšaný lokálne, YAML je overený parserom. Na GitLabe pipeline spustená nebola.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#5--riadenie-jobov): 1 cvičenie, spolu ~30 min.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - `helm install nginx bitnami/nginx --version 22.0.7` installs a **specific version** of the chart. Find the versions with `helm search repo bitnami/nginx --versions`.
@@ -176,47 +175,4 @@ If the release exists, it upgrades it. If it doesn't, it installs it. Handy in p
 
 ## Exercises
 
-### 5.1 · The whole scenario
-
-Repeat the lecturer's scenario: install `bitnami/nginx` 22.0.7 as `nginx`, upgrade to 22.0.10 and 22.0.11, roll back to revision 1, and then upgrade to 22.2.3. Watch the pods in a second pane. Before each step, guess the revision.
-
-<p class="practises">Practises: `--version`, `upgrade`, `history`, `rollback`, `watch`, tmux.</p>
-
-<Solution variant="hint">
-tmux: `tmux`, then `Ctrl+b "` splits the window horizontally and `Ctrl+b arrow` switches between panes.
-</Solution>
-
-<Solution>
-
-```bash
-# pane 1
-watch -n1 kubectl get pods
-
-# pane 2
-helm install nginx bitnami/nginx --version 22.0.7     # revision 1
-helm upgrade nginx bitnami/nginx --version 22.0.10    # 2
-helm upgrade nginx bitnami/nginx --version 22.0.11    # 3
-helm history nginx
-helm rollback nginx 1                                 # 4 (Rollback to 1)
-helm upgrade nginx bitnami/nginx --version 22.2.3     # 5
-helm history nginx
-helm list
-```
-
-</Solution>
-
-### 5.2 · Rollback without a number
-
-Release `nginx` is at revision 5 (22.2.3). What does `helm rollback nginx` without a revision number do? Check in `helm history`.
-
-<Solution>
-
-```bash
-helm rollback nginx
-helm history nginx
-# 6  …  deployed  nginx-22.0.7  1.29.1  Rollback to 4
-```
-
-Without a number it goes back to the **previous** revision — here revision 4 (which was itself a rollback to 1, i.e. chart 22.0.7). Revision 6 is created.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Helm](/devops-notes/en/cvicenia/helm/#5--upgrade-and-rollback) page with the rest of the course: 2 exercises, about 23 min in total.

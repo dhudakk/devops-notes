@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Nový stroj = nový priečinok (`manifest/02-simple_instance`) skopírovaný z `01`: **nové UUID** v `backend.tf`, iná IP v `locals.tf`, iné meno VM, a dva nové joby v `.gitlab-ci.yml`. Joby pre `01` a `02` bežia **paralelne**.
@@ -193,62 +192,4 @@ Nevieš, ktorá verzia obrazu to je ani kedy vznikla, a mení sa pod rukami. Tag
 
 ## Cvičenia
 
-### 13.1 · Fake commit
-
-Napíš, ako spustíš plán a apply pre `manifest/01-simple_instance` bez zmeny infraštruktúry, keď si upravil len `.gitlab-ci.yml`.
-
-<p class="practises">Precvičíš: `only: changes`, fake commit.</p>
-
-<Solution>
-
-```bash
-echo "# trigger $(date +%F)" >> manifest/01-simple_instance/instance.tf
-git add -A && git commit -m "chore: trigger pipeline for 01"
-git push
-```
-
-V merge requeste pobeží `plan:01-simple`. Plán: žiadne zmeny okrem nahradenia `null_resource` (kvôli `timestamp()`, Ansible prebehne znova). Alternatíva bez commitu: *Build → Pipelines → Run pipeline*.
-
-</Solution>
-
-### 13.2 · Rozídená vetva
-
-`git push` hlási *Updates were rejected because the tip of your current branch is behind*. Na vetve nemáš nič, čo by si chcel zachovať. Ako ju zosúladíš s `main`?
-
-<p class="practises">Precvičíš: `fetch`, `reset --hard`, `push -f`.</p>
-
-<Solution>
-
-```bash
-git fetch origin main
-git reset --hard origin/main
-git status                    # na čistom main
-# urob zmeny znova, commit
-git push -f origin <vetva>    # vzdialenú vetvu prepíš (je len tvoja)
-```
-
-Ak na vetve niečo máš, najprv si to ulož (`git stash` alebo kópia súborov), potom reset a `git stash pop`.
-
-</Solution>
-
-### 13.3 · Retry v pipeline
-
-Doplň do `.gitlab-ci.yml` automatický retry pri chybe runnera, ale nie pri chybe Terraformu.
-
-<p class="practises">Precvičíš: `default`, `retry: when`.</p>
-
-<Solution>
-
-```yaml
-default:
-  retry:
-    max: 2
-    when:
-      - runner_system_failure
-      - scheduler_failure
-      - stuck_or_timeout_failure
-```
-
-Chyba skriptu (`script_failure`, napr. zlyhaný `terraform apply`) sa neopakuje. Opakovať `apply` naslepo nechceš.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Terraform](/devops-notes/cvicenia/terraform/#13--viac-projektov-v-pipeline): 3 cvičenia, spolu ~15 min.

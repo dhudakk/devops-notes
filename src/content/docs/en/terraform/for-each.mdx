@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - `count` tracks resources by **position** (`[0]`, `[1]`…). **`for_each`** by **key** — for VMs the key is the IP: `openstack_compute_instance_v2.student-vm["<IP_VM1>"]`.
@@ -225,96 +224,4 @@ The name is computed from the position in the list (`index(ip_address_list, each
 
 ## Exercises
 
-### 9.1 · for_each, locally
-
-Rewrite exercise 8.1 (files `env-01.txt` … for `dev`, `test`, `prod`) with `for_each`. Name the files after the environment (`dev.txt`…). Then delete `dev` and look at the plan.
-
-<p class="practises">Practises: `for_each`, `toset`, `each.key`.</p>
-
-<Solution>
-
-```hcl
-locals {
-  prostredia = toset(["dev", "test", "prod"])
-}
-
-resource "local_file" "env" {
-  for_each = local.prostredia
-  filename = "${path.module}/${each.key}.txt"
-  content  = "${each.value}\n"
-}
-```
-
-```bash
-terraform apply
-terraform state list
-# local_file.env["dev"]
-# local_file.env["prod"]
-# local_file.env["test"]
-```
-
-After deleting `"dev"`:
-
-```text
-  # local_file.env["dev"] will be destroyed
-  # (because key ["dev"] is not in for_each map)
-Plan: 0 to add, 0 to change, 1 to destroy.
-```
-
-The other two files don't change — compare with exercise 8.2.
-
-</Solution>
-
-### 9.2 · A map instead of a set
-
-Change the chapter's VMs so the name is the key and the IP the value: `{ "vm-a" = "<IP_VM1>", "vm-b" = "<IP_VM2>" }`. Make the VM name the key (no `index`).
-
-<p class="practises">Practises: `for_each` over a map, `each.key` vs. `each.value`.</p>
-
-<Solution>
-
-```hcl
-locals {
-  vms = {
-    "vm-a" = "<IP_VM1>"
-    "vm-b" = "<IP_VM2>"
-  }
-}
-
-resource "openstack_networking_port_v2" "primary_port" {
-  for_each   = local.vms
-  name       = "port-${each.key}"
-  network_id = local.network_id
-  fixed_ip {
-    subnet_id  = local.subnet_id
-    ip_address = each.value
-  }
-}
-
-resource "openstack_compute_instance_v2" "student-vm" {
-  for_each = local.vms
-  name     = "student-${each.key}"
-  # …
-  network {
-    port = openstack_networking_port_v2.primary_port[each.key].id
-  }
-}
-```
-
-A map needs no `toset` (it's already a map). After deleting `vm-a`, `vm-b` doesn't change at all — the name doesn't depend on the position. The load balancer in [chapter 10](/devops-notes/en/terraform/elb/) is built the same way (`node1`, `node2`).
-
-</Solution>
-
-### 9.3 · count or for_each?
-
-Decide and justify: (1) three rules for ports 80, 443, 8080, (2) a VM for every team member, (3) five identical worker VMs that are always added and removed at the end.
-
-<p class="practises">Practises: choosing `count` vs. `for_each`.</p>
-
-<Solution>
-
-1. `count` will do (as in the course) — but if you ever remove 443 from the middle, 8080 shifts. Safer is `for_each = toset(["80", "443", "8080"])`.
-2. **`for_each`** with the name as the key — people leave in any order.
-3. `count` works — adding and removing at the end doesn't shift indexes. But `for_each` costs nothing and protects you from mistakes.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Terraform](/devops-notes/en/cvicenia/terraform/#9--for_each) page with the rest of the course: 3 exercises, about 28 min in total.

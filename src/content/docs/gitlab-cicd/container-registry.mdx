@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Každý projekt má **vlastný register obrazov** — *Deploy → **Container registry***. Netreba Docker Hub.
@@ -162,32 +161,4 @@ Register projektu je súkromný — obraz stiahneš iba po prihlásení.
 
 ## Cvičenia
 
-### 15.1 · Dockerfile, ktorý počíta
-
-Zo slajdov (Lab):
-
-- vytvor Dockerfile, ktorý vypočíta **2 + 3** a vypíše výsledok,
-- pipeline ho zbuildí, nahrá do registra a spustí,
-- vyskúšaj obraz na zdieľanom runneri.
-
-Lektor odporučil najprv odladiť Dockerfile lokálne (napr. na laboratórnom stroji) — v pipeline ladenie trvá dlho.
-
-<p class="practises">Precvičíš: `Dockerfile`, `docker build`/`push`/`run` v pipeline, Container Registry.</p>
-
-<Solution variant="hint">
-Stačí `FROM busybox` a `CMD` so shellovou aritmetikou `$((2+3))`. Pipeline môže byť rovnaká ako v ukážke.
-</Solution>
-
-<Solution>
-```dockerfile title="Dockerfile"
-FROM busybox
-CMD ["sh", "-c", "echo $((2+3))"]
-```
-
-- `sh -c` spustí reťazec v shelli, `$((2+3))` je aritmetika shellu,
-- v tvare `CMD ["echo", "$((2+3))"]` by sa výraz nevyhodnotil — bez shellu sa premenné ani aritmetika nerozvinú.
-
-Pipeline je rovnaká ako v ukážke vyššie. Job `run` vypíše `5`.
-
-Výraz `sh -c 'echo $((2+3))'` je odskúšaný lokálne (vypíše `5`); obraz ani pipeline neboli spustené (nebol k dispozícii Docker).
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#15--container-registry): 1 cvičenie, spolu ~20 min.

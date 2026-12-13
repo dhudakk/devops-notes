@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Workflow** = postupnosť **úloh (tasks)**. Na poradí úloh záleží a workflow **nesmie obsahovať slučku**.
@@ -191,23 +190,4 @@ Bez neho jq vypíše CSV riadok ako JSON reťazec — v úvodzovkách a s escapo
 
 ## Cvičenia
 
-### 1.1 · Rozšírený CSV riadok
-
-Uprav Bash workflow tak, aby do `dataset.csv` ukladal aj vlhkosť (`main.humidity`) a krajinu (`sys.country`). Čas merania ulož namiesto Unix timestampu v čitateľnom tvare.
-
-<p class="practises">Precvičíš: `jq` cesty, `@csv`, pipe, `tee -a`.</p>
-
-<Solution variant="hint">
-jq má zabudovaný filter `todate`, ktorý prevedie Unix timestamp na dátum vo formáte ISO 8601: `.dt | todate`. Vo vnútri poľa ho daj do zátvoriek.
-</Solution>
-
-<Solution>
-```bash
-http https://api.openweathermap.org/data/2.5/weather \
-    q==kosice,sk appid==$APPID units==metric \
-  | jq -r '[(.dt | todate), .name, .sys.country, .main.temp, .main.humidity] | @csv' \
-  | tee -a dataset.csv
-```
-
-Výsledok: `"2026-05-19T13:07:18Z","Košice","SK",15.8,67`.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – pokročilé](/devops-notes/cvicenia/python-advanced/#1--workflowy-a-etl): 1 cvičenie, spolu ~10 min.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Every container gets its own **IP address**. By default they all sit on the **default `bridge` network** (172.17.0.0/16) and can see each other only by IP.
@@ -159,25 +158,4 @@ Each container would see passwords and keys it doesn't need (e.g. the database r
 
 ## Exercises
 
-### 8.1 · Adminer by IP and by name
-
-Run `db` and `ui` from the lab on the default network and log in by IP address. Then remove them, create a network `lab`, run them on it, and log in using the name `db`.
-
-<p class="practises">Practises: `inspect --format`, `docker network create`, `--network`.</p>
-
-<Solution>
-```bash
-docker container run -d --name db -e MYSQL_RANDOM_ROOT_PASSWORD=yes \
-  -e MYSQL_DATABASE=batcave -e MYSQL_USER=batman -e MYSQL_PASSWORD=catwoman mysql
-docker container run -d --name ui -p 80:8080 adminer
-docker container inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' db
-# Adminer: server 172.17.0.x, batman / catwoman
-
-docker container rm -f db ui
-docker network create lab
-docker container run -d --name db --network lab -e MYSQL_RANDOM_ROOT_PASSWORD=yes \
-  -e MYSQL_DATABASE=batcave -e MYSQL_USER=batman -e MYSQL_PASSWORD=catwoman mysql
-docker container run -d --name ui --network lab -p 80:8080 adminer
-# Adminer: server db
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Docker](/devops-notes/en/cvicenia/docker/#8--connecting-containers) page with the rest of the course: 1 exercise, about 15 min in total.

@@ -1,0 +1,684 @@
+---
+title: "Python Basics"
+description: "16 exercises from the Python Basics course, about 3 h 55 min in total."
+kind: exercises
+sidebar:
+  order: 9
+  label: "Python Basics"
+---
+
+import Solution from '../../../../components/Solution.astro';
+import Duration from '../../../../components/Duration.astro';
+
+All exercises from the chapters of the [Python Basics](/devops-notes/en/python-basics/) course in one place. Each has an estimate of how long it should take when you do it yourself and already know the material.
+
+| Chapter | Exercises | Time |
+| --- | --- | --- |
+| [1 · Variables and types](#1--variables-and-types) | 2 | ~20 min |
+| [2 · Conditions](#2--conditions) | 2 | ~15 min |
+| [3 · Loops](#3--loops) | 2 | ~20 min |
+| [4 · Functions and modules](#4--functions-and-modules) | 2 | ~25 min |
+| [5 · Lists and tuples](#5--lists-and-tuples) | 2 | ~25 min |
+| [6 · Strings](#6--strings) | 2 | ~25 min |
+| [7 · Dictionaries and sets](#7--dictionaries-and-sets) | 2 | ~30 min |
+| [8 · Files and errors](#8--files-and-errors) | 2 | ~1 h 15 min |
+
+## 1 · Variables and types
+
+<p class="exercise-source">From the chapter [Variables, Types, and Operators](/devops-notes/en/python-basics/zaklady/) · 2 exercises · about 20 min</p>
+
+### 1.1 · Business card
+
+<Duration min={10} />
+
+Read a name, a city, and a favourite technology. Print them as a text business card inside a box.
+
+<p class="practises">You practise: `input`, variables, f-strings, `print`.</p>
+
+```text title="Sample output"
+┌──────────────────────────┐
+│ Name: Lucia              │
+│ City: Bratislava         │
+│ Technology: Python       │
+└──────────────────────────┘
+```
+
+<Solution variant="hint">
+The box does not have to adapt to the text width. Start with a fixed width and improve it later. In an f-string, `f"{text:<20}"` left-aligns text to a width of 20 characters.
+</Solution>
+
+<Solution>
+```python title="business_card.py"
+name = input("Name: ").strip()
+city = input("City: ").strip()
+technology = input("Favourite technology: ").strip()
+
+rows = [
+    f"Name: {name}",
+    f"City: {city}",
+    f"Technology: {technology}",
+]
+width = max(len(row) for row in rows) + 2
+
+print("┌" + "─" * width + "┐")
+for row in rows:
+    print(f"│ {row:<{width - 1}}│")
+print("└" + "─" * width + "┘")
+```
+
+This solution fits the width to the longest row. It uses a list and a loop, which come later — a simpler version with three `print()` calls and a fixed width is completely fine.
+</Solution>
+
+### 1.2 · Order with VAT
+
+<Duration min={10} />
+
+Read a product, a unit price, and a quantity. Calculate the subtotal, 20% VAT, and the total. Show results with two decimal places.
+
+**Bonus** (needs `if` from [chapter 2](/devops-notes/en/python-basics/podmienky/)): for at least five items, subtract a 10% discount before calculating VAT.
+
+<p class="practises">You practise: converting input, constants, arithmetic, the `:.2f` format.</p>
+
+<Solution>
+```python title="order_vat.py"
+VAT_RATE = 0.20
+DISCOUNT_RATE = 0.10
+DISCOUNT_FROM_QUANTITY = 5
+
+product = input("Product: ").strip()
+unit_price = float(input("Unit price (€): "))
+quantity = int(input("Quantity: "))
+
+subtotal = unit_price * quantity
+
+discount = 0.0
+if quantity >= DISCOUNT_FROM_QUANTITY:  # bonus
+    discount = subtotal * DISCOUNT_RATE
+
+price_after_discount = subtotal - discount
+vat = price_after_discount * VAT_RATE
+total = price_after_discount + vat
+
+print(f"\n{quantity}× {product}")
+print(f"Subtotal: {subtotal:.2f} €")
+print(f"Discount: {discount:.2f} €")
+print(f"VAT: {vat:.2f} €")
+print(f"Total: {total:.2f} €")
+```
+</Solution>
+
+## 2 · Conditions
+
+<p class="exercise-source">From the chapter [Conditions and Logic](/devops-notes/en/python-basics/podmienky/) · 2 exercises · about 15 min</p>
+
+### 2.1 · Temperature advisor
+
+<Duration min={5} />
+
+Read a temperature and print one of:
+
+- below `0`: freezing,
+- from `0` to `14`: cold,
+- from `15` to `24`: pleasant,
+- from `25`: warm.
+
+<p class="practises">You practise: `if` / `elif` / `else`, order of bounds.</p>
+
+<Solution>
+```python title="temperature.py"
+temperature = float(input("Temperature (°C): "))
+
+if temperature < 0:
+    message = "Freezing."
+elif temperature < 15:
+    message = "It's cold."
+elif temperature < 25:
+    message = "It's pleasant."
+else:
+    message = "It's warm."
+
+print(message)
+```
+
+Because branches are tested in order, the second condition no longer needs `temperature >= 0` — the first branch already caught negative values.
+</Solution>
+
+### 2.2 · Workshop registration
+
+<Duration min={10} />
+
+The user enters an age and whether they have a guardian's consent. Entry is allowed from 18, or from 15 with consent. The program must explain **why** a registration is rejected.
+
+**Bonus:** add capacity and an open/closed registration state.
+
+<p class="practises">You practise: logical operators, an `elif` chain, text normalisation.</p>
+
+<Solution>
+```python title="registration_check.py"
+age = int(input("Age: "))
+answer = input("Guardian consent? (yes/no): ")
+has_guardian_consent = answer.strip().lower() == "yes"
+
+registration_open = True
+free_places = 3
+
+if not registration_open:
+    print("Registration is closed.")
+elif free_places <= 0:
+    print("The workshop is full.")
+elif age >= 18:
+    print("Registration successful.")
+elif age >= 15 and has_guardian_consent:
+    print("Registration successful with guardian consent.")
+elif age >= 15:
+    print("A minor needs guardian consent.")
+else:
+    print("The minimum age is 15.")
+```
+</Solution>
+
+## 3 · Loops
+
+<p class="exercise-source">From the chapter [Loops](/devops-notes/en/python-basics/cykly/) · 2 exercises · about 20 min</p>
+
+### 3.1 · Sum until a sentinel
+
+<Duration min={10} />
+
+Keep reading numbers. The value `-1` ends input and is **not** added to the sum. At the end print how many values there were, the sum, and the average. Handle the case where the user enters no values.
+
+<p class="practises">You practise: `while`, sentinel, accumulator, `break`, division by zero.</p>
+
+<Solution>
+```python title="sum_sentinel.py"
+total = 0.0
+count = 0
+
+while True:
+    value = float(input("Number (-1 = stop): "))
+    if value == -1:
+        break
+
+    total += value
+    count += 1
+
+print(f"Count: {count}")
+print(f"Sum: {total:g}")
+
+if count > 0:
+    print(f"Average: {total / count:g}")
+else:
+    print("Cannot compute an average — no values were entered.")
+```
+
+The `:g` format prints a number without needless zeros (`7.0` → `7`).
+</Solution>
+
+### 3.2 · Multiplication table
+
+<Duration min={10} />
+
+Use nested loops to print a multiplication table from 1 to 10. Align the columns.
+
+```text title="Short preview"
+  1   2   3   4   5
+  2   4   6   8  10
+  3   6   9  12  15
+```
+
+<p class="practises">You practise: nested `for`, `range`, `print(..., end="")`.</p>
+
+<Solution variant="hint">
+In an f-string you set a minimum right-aligned width with `f"{value:>4}"`. To stop `print()` from starting a new line, pass `end=""`.
+</Solution>
+
+<Solution>
+```python title="times_table.py"
+SIZE = 10
+
+print("    ", end="")
+for column in range(1, SIZE + 1):
+    print(f"{column:>4}", end="")
+print()
+print("    " + "────" * SIZE)
+
+for row in range(1, SIZE + 1):
+    print(f"{row:>2} │", end="")
+    for column in range(1, SIZE + 1):
+        print(f"{row * column:>4}", end="")
+    print()
+```
+</Solution>
+
+## 4 · Functions and modules
+
+<p class="exercise-source">From the chapter [Functions and Modules](/devops-notes/en/python-basics/funkcie-a-moduly/) · 2 exercises · about 25 min</p>
+
+### 4.1 · Calculator from functions
+
+<Duration min={15} />
+
+Create the functions `add`, `subtract`, `multiply`, and `divide`. The main part reads two numbers and an operation (`+ - * /`) and prints the result. Division by zero must print an understandable message, not an error.
+
+**Bonus:** move the functions into `calculator.py` and import them in `main.py`.
+
+<p class="practises">You practise: `def`, `return`, `if`/`elif`, your own module.</p>
+
+<Solution>
+```python title="calculator.py"
+def add(a, b):
+    return a + b
+
+def subtract(a, b):
+    return a - b
+
+def multiply(a, b):
+    return a * b
+
+def divide(a, b):
+    return a / b
+```
+
+```python title="main.py"
+from calculator import add, divide, multiply, subtract
+
+first = float(input("First number: "))
+operator = input("Operation (+, -, *, /): ").strip()
+second = float(input("Second number: "))
+
+result = None
+
+if operator == "+":
+    result = add(first, second)
+elif operator == "-":
+    result = subtract(first, second)
+elif operator == "*":
+    result = multiply(first, second)
+elif operator == "/" and second == 0:
+    print("Cannot divide by zero.")
+elif operator == "/":
+    result = divide(first, second)
+else:
+    print("Unknown operation.")
+
+if result is not None:
+    print(f"Result: {result:g}")
+```
+
+`result is not None` checks whether a result was computed. After chapters 7 and 8 you can replace the `if` chain with a dictionary `{"+": add, ...}` and handle division by zero with an exception.
+</Solution>
+
+### 4.2 · Formatting a duration
+
+<Duration min={10} />
+
+Write a function `format_duration(seconds)` that returns a string such as `1 h 02 min 05 s`. The function prints nothing — it only **returns** text. Check it with `3725`, `59`, and `0`.
+
+<p class="practises">You practise: parameters, `return`, `//` and `%`, the `:02` format.</p>
+
+<Solution variant="hint">
+Hours = `seconds // 3600`. What is left after the hours is `seconds % 3600`; take minutes from it with `// 60` and seconds with `% 60`. `f"{5:02}"` prints `05`.
+</Solution>
+
+<Solution>
+```python title="duration.py"
+def format_duration(seconds):
+    hours = seconds // 3600
+    minutes = seconds % 3600 // 60
+    rest = seconds % 60
+    return f"{hours} h {minutes:02} min {rest:02} s"
+
+print(format_duration(3725))  # 1 h 02 min 05 s
+print(format_duration(59))    # 0 h 00 min 59 s
+print(format_duration(0))     # 0 h 00 min 00 s
+```
+</Solution>
+
+## 5 · Lists and tuples
+
+<p class="exercise-source">From the chapter [Lists and Tuples](/devops-notes/en/python-basics/zoznamy-a-ntice/) · 2 exercises · about 25 min</p>
+
+### 5.1 · Score statistics
+
+<Duration min={15} />
+
+Read student scores (integers) until the user enters an empty line. Then print the count, minimum, maximum, average, the sorted list, and how many students scored **above average**. Handle the case where nothing is entered.
+
+<p class="practises">You practise: `append`, `len`, `sum`, `min`/`max`, `sorted`, looping over a list.</p>
+
+<Solution>
+```python title="statistics.py"
+scores = []
+
+while True:
+    raw = input("Score (empty line = stop): ").strip()
+    if not raw:
+        break
+    scores.append(int(raw))
+
+if scores:
+    average = sum(scores) / len(scores)
+
+    above_average = 0
+    for score in scores:
+        if score > average:
+            above_average += 1
+
+    print(f"Count: {len(scores)}")
+    print(f"Minimum / maximum: {min(scores)} / {max(scores)}")
+    print(f"Average: {average:.1f}")
+    print(f"Sorted: {sorted(scores)}")
+    print(f"Above average: {above_average}")
+else:
+    print("No scores were entered.")
+```
+</Solution>
+
+### 5.2 · Rotating a list
+
+<Duration min={10} />
+
+Write a function `rotate(items, k)` that returns a **new** list shifted `k` places to the right. The original list must not change.
+
+```python title="Expected behaviour"
+rotate([1, 2, 3, 4, 5], 2)   # [4, 5, 1, 2, 3]
+rotate([1, 2, 3, 4, 5], 7)   # [4, 5, 1, 2, 3]  — 7 steps equal 2
+rotate([], 3)                # []
+```
+
+<p class="practises">You practise: slices, negative indexes, `%`, joining lists with `+`.</p>
+
+<Solution variant="hint">
+The last `k` items are `items[-k:]`, the rest is `items[:-k]`. Join them with `+`. Reduce the number of steps with `k % len(items)` — and watch out for an empty list.
+</Solution>
+
+<Solution>
+```python title="rotation.py"
+def rotate(items, k):
+    if not items:
+        return []
+    k = k % len(items)
+    return items[-k:] + items[:-k]
+
+numbers = [1, 2, 3, 4, 5]
+print(rotate(numbers, 2))  # [4, 5, 1, 2, 3]
+print(rotate(numbers, 7))  # [4, 5, 1, 2, 3]
+print(numbers)             # [1, 2, 3, 4, 5] — the original is unchanged
+```
+
+A slice always creates a new list, so the original stays as it was. For `k == 0` the formula still works: `-0` is `0`, so `items[0:] + items[:0]` is the whole list plus an empty one.
+</Solution>
+
+## 6 · Strings
+
+<p class="exercise-source">From the chapter [Strings](/devops-notes/en/python-basics/retazce/) · 2 exercises · about 25 min</p>
+
+### 6.1 · Initials and username
+
+<Duration min={15} />
+
+Read a full name (it may have extra spaces and wrong capitalisation, e.g. `"  jana  MÁRIA   nováková "`). Print:
+
+- the cleaned name: `Jana Mária Nováková`,
+- the initials: `J. M. N.`,
+- a username from the first letter of the first name and the whole surname in lower case: `jnováková`.
+
+<p class="practises">You practise: `split()`, `join()`, indexing, `.title()`, `.lower()`, comprehensions.</p>
+
+<Solution>
+```python title="initials.py"
+raw_name = input("Full name: ")
+parts = raw_name.split()
+
+if parts:
+    full_name = " ".join(parts).title()
+    initials = " ".join(part[0].upper() + "." for part in parts)
+    username = (parts[0][0] + parts[-1]).lower()
+
+    print(f"Name: {full_name}")
+    print(f"Initials: {initials}")
+    print(f"User: {username}")
+else:
+    print("The name is empty.")
+```
+</Solution>
+
+### 6.2 · Palindrome
+
+<Duration min={10} />
+
+Write a function `is_palindrome(text)` that returns `True` if the text reads the same forwards and backwards. Ignore case, spaces, and punctuation.
+
+```python title="Expected behaviour"
+is_palindrome("Never odd or even.")    # True
+is_palindrome("Python")                # False
+```
+
+<p class="practises">You practise: `.casefold()`, `.isalnum()`, `join`, the `[::-1]` slice.</p>
+
+<Solution variant="hint">
+First build a “clean” text from letters and digits only. Then compare it with its reversed version `clean[::-1]`.
+</Solution>
+
+<Solution>
+```python title="palindrome.py"
+def is_palindrome(text):
+    clean = "".join(char for char in text.casefold() if char.isalnum())
+    return clean == clean[::-1]
+
+print(is_palindrome("Never odd or even."))  # True
+print(is_palindrome("Python"))              # False
+```
+
+`char for char in ... if ...` without square brackets is a **generator expression** — it works like a list comprehension but feeds values straight into `join` without building a list.
+</Solution>
+
+## 7 · Dictionaries and sets
+
+<p class="exercise-source">From the chapter [Dictionaries and Sets](/devops-notes/en/python-basics/slovniky-a-mnoziny/) · 2 exercises · about 30 min</p>
+
+### 7.1 · Managing participants
+
+<Duration min={15} />
+
+You have a list of dictionaries. Each participant has a name, an email, and a score. Print the average, the best result, and the names of people scoring at least 75%. Handle an empty list.
+
+```python title="Starting data"
+participants = [
+    {"name": "Eva", "email": "eva@example.com", "score": 92},
+    {"name": "Marek", "email": "marek@example.com", "score": 64},
+    {"name": "Zuzana", "email": "zuzana@example.com", "score": 81},
+]
+```
+
+<p class="practises">You practise: a list of dictionaries, `max` with `key`, `sum`, list comprehensions.</p>
+
+<Solution>
+```python title="participants.py"
+participants = [
+    {"name": "Eva", "email": "eva@example.com", "score": 92},
+    {"name": "Marek", "email": "marek@example.com", "score": 64},
+    {"name": "Zuzana", "email": "zuzana@example.com", "score": 81},
+]
+
+if participants:
+    average = sum(person["score"] for person in participants) / len(participants)
+    best = max(participants, key=lambda person: person["score"])
+    successful = [person for person in participants if person["score"] >= 75]
+
+    print(f"Average: {average:.1f}%")
+    print(f"Best result: {best['name']} ({best['score']}%)")
+    print("Successful participants:")
+    for person in successful:
+        print(f"- {person['name']} ({person['email']})")
+else:
+    print("The participant list is empty.")
+```
+</Solution>
+
+### 7.2 · Most common words
+
+<Duration min={15} />
+
+Read a sentence and print the three most common words with their counts. Ignore case and strip the punctuation `.,!?` from word edges.
+
+```text title="Example"
+Sentence: Git is fast. Git is distributed, and Git is everywhere!
+git: 3
+is: 3
+fast: 1
+```
+
+<p class="practises">You practise: a dictionary as a counter, `.get()`, `sorted` with `key` and `reverse`, slices.</p>
+
+<Solution>
+```python title="words.py"
+sentence = input("Sentence: ")
+counts = {}
+
+for raw_word in sentence.casefold().split():
+    word = raw_word.strip(".,!?")
+    if word:
+        counts[word] = counts.get(word, 0) + 1
+
+ranking = sorted(counts.items(), key=lambda pair: pair[1], reverse=True)
+
+for word, count in ranking[:3]:
+    print(f"{word}: {count}")
+```
+
+`strip(".,!?")` removes the listed characters from both edges. `sorted` is stable — words with the same count stay in the order they first appeared.
+</Solution>
+
+## 8 · Files and errors
+
+<p class="exercise-source">From the chapter [Files and Errors](/devops-notes/en/python-basics/subory-a-chyby/) · 2 exercises · about 1 h 15 min</p>
+
+### 8.1 · Text file analysis
+
+<Duration min={15} />
+
+Read the path to a `.txt` file and print:
+
+- the number of lines,
+- the number of words,
+- the number of non-whitespace characters,
+- the longest line.
+
+Open the file with UTF-8 and handle `FileNotFoundError`.
+
+<p class="practises">You practise: `with open`, `readlines`, `split`, `max` with `key`, `try`/`except`.</p>
+
+<Solution>
+```python title="file_analysis.py"
+filename = input("Path to a text file: ").strip()
+
+try:
+    with open(filename, "r", encoding="utf-8") as file:
+        lines = file.readlines()
+except FileNotFoundError:
+    print(f"File {filename!r} does not exist.")
+except PermissionError:
+    print("Cannot read the file — permission denied.")
+else:
+    word_count = sum(len(line.split()) for line in lines)
+    character_count = sum(len("".join(line.split())) for line in lines)
+    longest_line = max((line.rstrip("\n") for line in lines), key=len, default="")
+
+    print(f"Lines: {len(lines)}")
+    print(f"Words: {word_count}")
+    print(f"Non-whitespace characters: {character_count}")
+    print(f"Longest line: {longest_line}")
+```
+
+`"".join(line.split())` joins the words without spaces, so `len(...)` counts only non-whitespace characters. `default=""` prevents an error for an empty file.
+</Solution>
+
+### 8.2 · Final project: daily tracker
+
+<Duration min={60} />
+
+This brings the whole course together. Build a console program that lets you:
+
+1. add a completed task,
+2. show all tasks,
+3. filter them by category,
+4. save them to a file and load them on the next run.
+
+Represent a record as a dictionary, keep records in a list, and store them on disk as JSON.
+
+```python title="Suggested record shape"
+task = {
+    "title": "Finish the Python exercise",
+    "category": "study",
+    "completed": True,
+}
+```
+
+<p class="practises">You practise: functions, a menu in a loop, a list of dictionaries, JSON, exceptions.</p>
+
+<Solution variant="hint">
+Split the program into `load_tasks()`, `save_tasks(tasks)`, `add_task(tasks)`, and `show_tasks(tasks, category=None)`. The main part is a `while True` menu with `break` on “quit”. If the file does not exist yet, `load_tasks()` returns an empty list.
+</Solution>
+
+<Solution>
+```python title="tracker.py"
+import json
+from pathlib import Path
+
+DATA_FILE = Path("tasks.json")
+
+def load_tasks():
+    try:
+        with DATA_FILE.open("r", encoding="utf-8") as file:
+            return json.load(file)
+    except FileNotFoundError:
+        return []
+    except json.JSONDecodeError:
+        print("The data file is corrupted. Starting with an empty list.")
+        return []
+
+def save_tasks(tasks):
+    with DATA_FILE.open("w", encoding="utf-8") as file:
+        json.dump(tasks, file, ensure_ascii=False, indent=2)
+
+def add_task(tasks):
+    title = input("Task title: ").strip()
+    category = input("Category: ").strip().casefold()
+    if title:
+        tasks.append({"title": title, "category": category, "completed": True})
+        save_tasks(tasks)
+        print("The task was saved.")
+
+def show_tasks(tasks, category=None):
+    selected = [
+        task for task in tasks
+        if category is None or task["category"] == category
+    ]
+    if not selected:
+        print("No tasks found.")
+        return
+    for position, task in enumerate(selected, start=1):
+        print(f"{position}. {task['title']} [{task['category']}]")
+
+tasks = load_tasks()
+
+while True:
+    print("\n1 — add | 2 — show | 3 — filter | 0 — quit")
+    choice = input("Choice: ").strip()
+
+    if choice == "1":
+        add_task(tasks)
+    elif choice == "2":
+        show_tasks(tasks)
+    elif choice == "3":
+        category = input("Category: ").strip().casefold()
+        show_tasks(tasks, category)
+    elif choice == "0":
+        break
+    else:
+        print("Unknown choice.")
+```
+
+`Path` from `pathlib` is the modern way to work with paths; `DATA_FILE.open(...)` works the same as `open(DATA_FILE, ...)`. The solution saves after every addition. A larger application would separate the user interface, the data model, and storage.
+</Solution>

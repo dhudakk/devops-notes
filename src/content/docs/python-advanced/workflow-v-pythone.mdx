@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Skript spustíš cez IDE (`F5`), `python3 workflow.py`, alebo ako program: shebang `#!/usr/bin/env python3` + `chmod +x` + `./workflow.py`.
@@ -79,11 +78,9 @@ def scrape_data():
     """Scrapes the data from openweathermap.org."""
     print(">> Scraping Data")
 
-
 def process_data():
     """Processes the downloaded data."""
     print(">> Processing Data")
-
 
 def publish_data():
     """Data persistence."""
@@ -117,7 +114,6 @@ def main():
     process_data()
     publish_data()
 
-
 if __name__ == "__main__":
     main()
 ```
@@ -140,22 +136,18 @@ def scrape_data() -> dict:
     print(">> Scraping Data")
     return {"name": "Košice", "main": {"temp": 15.8}}  # zatiaľ falošné dáta
 
-
 def process_data(data: dict) -> str:
     print(">> Processing Data")
     return f"{data['name']};{data['main']['temp']}"
-
 
 def publish_data(entry: str) -> None:
     print(">> Publishing Data")
     print(entry)
 
-
 def main() -> None:
     measurement = scrape_data()
     csv_entry = process_data(measurement)
     publish_data(csv_entry)
-
 
 if __name__ == "__main__":
     main()
@@ -203,7 +195,6 @@ Type hinty tento rozdiel čiastočne preklenú — **nemajú vplyv na beh ani v�
 def process_data(json_data: dict) -> str:   # json_data je slovník, funkcia vráti reťazec
     ...
 
-
 def scrape_data() -> dict:                   # výsledok bude slovník
     ...
 ```
@@ -244,24 +235,4 @@ Nie. Type hinty sú dokumentácia pre ľudí a nástroje (VS Code, linter, mypy)
 
 ## Cvičenia
 
-### 3.1 · Štvrtá úloha
-
-Pridaj do workflowu úlohu `report_data(entry: str) -> None`, ktorá vypíše `>> Reporting Data` a dĺžku CSV riadku. Zaraď ju za `publish_data` a over, že sa pri importe modulu (`python3 -c "import workflow"`) nič nespustí.
-
-<Solution>
-```python
-def report_data(entry: str) -> None:
-    """Prints a short report about the stored entry."""
-    print(">> Reporting Data")
-    print(f"Stored {len(entry)} characters")
-
-
-def main() -> None:
-    measurement = scrape_data()
-    csv_entry = process_data(measurement)
-    publish_data(csv_entry)
-    report_data(csv_entry)
-```
-
-`python3 -c "import workflow"` nevypíše nič, lebo pri importe `__name__` nie je `"__main__"`.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – pokročilé](/devops-notes/cvicenia/python-advanced/#3--workflow-v-pythone): 1 cvičenie, spolu ~10 min.

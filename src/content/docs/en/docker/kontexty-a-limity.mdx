@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - An **alias** for `docker container run --rm -it -v .:/work --user $(id -u):$(id -g) image tool` = a tool you don't have on the system (or may not install) that works on your files, and the files are yours.
@@ -179,42 +178,4 @@ On the remote machine. Local files aren't transferred.
 
 ## Exercises
 
-### 14.1 · A context to a colleague's machine
-
-Create an SSH key, copy it to another machine with Docker, add an entry to `~/.ssh/config`, and create a context. Run `alpine date` through it and list the images on the remote machine.
-
-<p class="practises">Practises: `ssh-copy-id`, `~/.ssh/config`, `docker context`.</p>
-
-<Solution>
-```bash
-ssh-keygen
-ssh-copy-id -i ~/.ssh/id_ed25519 ubuntu@<IP>
-cat >> ~/.ssh/config <<'EOF'
-Host colleague
-    HostName <IP>
-    User ubuntu
-    IdentityFile ~/.ssh/id_ed25519
-EOF
-ssh colleague exit                  # check the connection
-docker context create colleague --docker "host=ssh://colleague"
-docker context use colleague
-docker container run --rm alpine date
-docker image ls
-docker context use default
-```
-</Solution>
-
-### 14.2 · Limits in practice
-
-In two terminals: `docker container stats` in one, and in the other a container with `--memory 100m --cpus 1` running `stress-ng --cpu 4 --vm 1 --vm-bytes 200M -t 20`. What does `stats` show?
-
-<p class="practises">Practises: `--memory`, `--cpus`, `stats`.</p>
-
-<Solution>
-```bash
-docker container run --rm -it --memory 100m --cpus 1 bletvaska/toolbox \
-  stress-ng --cpu 4 --vm 1 --vm-bytes 200M -t 20
-```
-
-`stats`: `LIMIT 100MiB`, memory usage under the limit, `CPU %` around 100 % despite four workers.
-</Solution>
+This chapter's exercises are on the [Exercises → Docker](/devops-notes/en/cvicenia/docker/#14--aliases-contexts-and-limits) page with the rest of the course: 2 exercises, about 20 min in total.

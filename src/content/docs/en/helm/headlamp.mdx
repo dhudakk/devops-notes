@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **Headlamp** is a web (and desktop) UI for Kubernetes, the successor to Kubernetes Dashboard. It's installed into the cluster with the `headlamp/headlamp` chart.
@@ -210,50 +209,4 @@ With a service account token: `kubectl create token headlamp --namespace headlam
 
 ## Exercises
 
-### 7.1 · Headlamp with the catalog
-
-Complete the lab: Headlamp from the `headlamp` repository, namespace and release both `headlamp`, the lab's values, reachable on port 8080 through a LoadBalancer. Check with `helm` and `kubectl`, and find the app catalog in the UI.
-
-<p class="practises">Practises: `helm repo add`, `install -n --create-namespace -f`, `upgrade --reuse-values`, `kubectl create token`.</p>
-
-<Solution>
-
-```bash
-helm repo add headlamp https://kubernetes-sigs.github.io/headlamp/
-helm repo update
-
-# add to headlamp-values.yaml:
-# service:
-#   type: LoadBalancer
-#   port: 8080
-helm install headlamp headlamp/headlamp -n headlamp --create-namespace -f headlamp-values.yaml
-
-helm list -n headlamp
-kubectl get all -n headlamp           # service/headlamp LoadBalancer … 8080:…/TCP
-kubectl create token headlamp --namespace headlamp
-```
-
-In the browser `http://<IP>:8080`, paste the token, then **Apps → Artifact Hub** on the left.
-
-</Solution>
-
-### 7.2 · Three roads to a LoadBalancer
-
-Headlamp is installed with just the lab's values (ClusterIP). Expose it first with `kubectl expose`, then delete that service and do it with `helm upgrade`. Compare `helm get values headlamp -n headlamp` before and after the upgrade.
-
-<Solution>
-
-```bash
-kubectl expose deploy headlamp -n headlamp --type LoadBalancer \
-  --port 8080 --target-port 4466 --name headlamp-lb
-kubectl get svc -n headlamp
-kubectl delete svc headlamp-lb -n headlamp
-
-helm get values headlamp -n headlamp            # only the lab's values
-helm upgrade headlamp headlamp/headlamp -n headlamp \
-  --reuse-values --set service.type=LoadBalancer --set service.port=8080
-helm get values headlamp -n headlamp            # plus service: type, port
-helm history headlamp -n headlamp               # revision 2
-```
-
-</Solution>
+This chapter's exercises are on the [Exercises → Helm](/devops-notes/en/cvicenia/helm/#7--headlamp-with-helm) page with the rest of the course: 2 exercises, about 35 min in total.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Package Registry** je súkromný register balíkov v projekte — pre Maven, npm, PyPI, Composer… Prehľad v *Deploy → **Package registry***.
@@ -135,28 +134,4 @@ Obsahuje `: ` — bez úvodzoviek by ho YAML vyhodnotil ako kľúč a hodnotu, n
 
 ## Cvičenia
 
-### 18.1 · HelloWorld v registri
-
-Zo slajdov (Lab):
-
-- pipeline s obrazom s JDK (na slajde `openjdk` — ten už neexistuje, pozri [kapitolu 7](/devops-notes/gitlab-cicd/typy-pipeline/#obraz-s-javou)),
-- vytvor súbor `HelloWorld.java`:
-
-  ```java
-  public class HelloWorld {
-      public static void main(String[] args) {
-          return;
-      }
-  }
-  ```
-
-- skompiluj ho (`javac HelloWorld.java`) a `HelloWorld.class` ulož do Package Registry,
-- ďalší job ho stiahne (`curl`) a spustí (`java HelloWorld`).
-
-<p class="practises">Precvičíš: generic packages, `CI_JOB_TOKEN`, `CI_API_V4_URL`.</p>
-
-<Solution>
-Pipeline z ukážky vyššie, s `HelloWorld.java` zo zadania. (Na slajde bolo `return 0;` — v `void` metóde by to neprešlo kompiláciou, preto `return;`.) Program nič nevypíše, ale `java HelloWorld` skončí s návratovou hodnotou 0 a job prejde.
-
-Lektor na kurze toto cvičenie nezadával — postup bol rovnaký ako v ukážke.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#18--package-registry): 1 cvičenie, spolu ~20 min.

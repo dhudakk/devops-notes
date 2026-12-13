@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 import Pipeline from '../../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -108,7 +107,6 @@ from pprint import pprint
 
 from airflow.sdk import get_current_context, task
 
-
 @task(task_display_name="Get Locations")
 def get_locations() -> list[str]:
     context = get_current_context()
@@ -166,7 +164,6 @@ def tg_weather_ingestion(query: str):
     line = process_data(valid_data)
     publish_data(line)
 
-
 @dag(...)
 def main():
     locations = tg_healthcheck() >> get_locations()
@@ -214,7 +211,6 @@ def get_locations() -> list[str]:
     context = get_current_context()
     return context["params"]["query"]
 
-
 @task_group(
     group_display_name="Weather Ingestion",
     tooltip="Retrieve, process and upload weather info.",
@@ -225,7 +221,6 @@ def tg_weather_ingestion(query: str):
     notify(valid_data)
     line = process_data(valid_data)
     publish_data(line)
-
 
 @dag(
     "weather_scraper",
@@ -280,42 +275,4 @@ With `AirflowFailException` the other cities are processed, but the run ends `fa
 
 ## Exercises
 
-### 19.1 · Cities without duplicates
-
-Change `get_locations()` to strip spaces around names, lower-case them, and drop empty items and duplicates (keeping the order).
-
-<Solution>
-```python
-@task(task_display_name="Get Locations")
-def get_locations() -> list[str]:
-    locations = get_current_context()["params"]["query"]
-    cleaned = (location.strip().lower() for location in locations)
-    return list(dict.fromkeys(location for location in cleaned if location))
-```
-
-`dict.fromkeys()` keeps the order of first occurrence and drops duplicates (dictionary keys are unique).
-</Solution>
-
-### 19.2 · Skip an unknown city
-
-Change `scrape_data` so that on 404 it logs a WARNING and **skips** that city's branch (the run should end successfully); on other errors it should fail.
-
-<Solution>
-```python
-from airflow.sdk.exceptions import AirflowFailException, AirflowSkipException
-
-
-@task(task_display_name="Scrape Data")
-def scrape_data(query: str) -> dict:
-    ...
-    response = httpx.get(url, params=params, timeout=10)
-    if response.status_code == HTTPStatus.NOT_FOUND:
-        logger.warning("Unknown city %s, skipping", query)
-        raise AirflowSkipException(f"City {query} not found.")
-    if response.status_code != HTTPStatus.OK:
-        raise AirflowFailException(f"Cannot get weather for {query}: {response.text}")
-    return response.json()
-```
-
-It works thanks to the mapped group: only the unknown city's branch is skipped.
-</Solution>
+This chapter's exercises are on the [Exercises → Python Advanced](/devops-notes/en/cvicenia/python-advanced/#19--dynamic-mapping) page with the rest of the course: 2 exercises, about 20 min in total.

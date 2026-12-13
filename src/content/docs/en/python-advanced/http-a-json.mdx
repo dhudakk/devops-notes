@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - URL = **scheme** (`https`) + **domain** (`api.openweathermap.org`) + **path** (`/data/2.5/weather`) + **parameters** (`?q=kosice&units=metric`).
@@ -151,7 +150,6 @@ The version from the slides — the URL is built with an f-string:
 ```python title="workflow.py"
 import httpx
 
-
 def scrape_data() -> dict:
     print(">> Scraping Data")
     appid = "<API_KEY>"
@@ -206,26 +204,4 @@ httpx encodes the parameters correctly (diacritics, commas, spaces, `&` inside v
 
 ## Exercises
 
-### 4.1 · Weather for several cities
-
-Write a function `current_temp(city: str, appid: str) -> float` that returns the current temperature in °C. Call it in a loop for Košice, Bratislava, and Prague and print `City: temperature °C`.
-
-<Solution>
-```python
-import os
-
-import httpx
-
-URL = "https://api.openweathermap.org/data/2.5/weather"
-
-
-def current_temp(city: str, appid: str) -> float:
-    response = httpx.get(URL, params={"q": city, "appid": appid, "units": "metric"})
-    return response.json()["main"]["temp"]
-
-
-appid = os.environ["APPID"]
-for city in ["Kosice,sk", "Bratislava,sk", "Praha,cz"]:
-    print(f"{city}: {current_temp(city, appid)} °C")
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Python Advanced](/devops-notes/en/cvicenia/python-advanced/#4--http-json-and-dicts) page with the rest of the course: 1 exercise, about 10 min in total.

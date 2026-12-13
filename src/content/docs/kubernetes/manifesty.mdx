@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Imperatívne** = príkazy, *ako* to urobiť (recept). **Deklaratívne** = opis, *čo* chcem dostať (objednávka v reštaurácii). Kubernetes nevnucuje ani jeden; deklaratívny je lepší na automatizáciu a *Infrastructure as Code*.
@@ -363,46 +362,4 @@ Súbory sa spracúvajú abecedne a `namespace.yaml` prišiel na rad až po ostat
 
 ## Cvičenia
 
-### 8.1 · Kompozícia v jednom manifeste
-
-Zo súborov `step.00.yaml` až `step.07.yaml` sprav jeden `manifest.yaml`. Zmaž kompozíciu a vytvor ju jedným príkazom. Potom v manifeste nastav službe `adminer-np` NodePort `32222` a aplikuj zmenu.
-
-<p class="practises">Precvičíš: viac dokumentov v YAML, `apply`, `delete -f`, `nodePort`.</p>
-
-<Solution>
-```bash
-sed --separate '$a---' step.0*.yaml > manifest.yaml
-for file in $(ls -r step.0*); do kubectl delete -f "$file"; done
-kubectl apply -f manifest.yaml
-```
-
-```yaml title="manifest.yaml (služba adminer-np)"
-spec:
-  type: NodePort
-  ports:
-  - port: 8080
-    protocol: TCP
-    targetPort: 8080
-    nodePort: 32222
-```
-
-```bash
-kubectl apply -f manifest.yaml       # service/adminer-np configured, ostatné unchanged
-kubectl get svc adminer-np           # 8080:32222/TCP
-```
-</Solution>
-
-### 8.2 · Session affinity
-
-Uprav službu `adminer-lb` tak, aby každý klient ostal na jednom pode, a over prihlásenie s tromi replikami Admineru.
-
-<p class="practises">Precvičíš: `sessionAffinity`, `get -o yaml`.</p>
-
-<Solution>
-```bash
-kubectl expose deployment adminer --name adminer-lb --port 8080 \
-  --type LoadBalancer --session-affinity ClientIP --dry-run=client -o yaml
-```
-
-Do `spec` služby pribudne `sessionAffinity: ClientIP`. Doplň ho do manifestu a aplikuj (`kubectl apply -f manifest.yaml`). Prvé prihlásenie môže ešte zlyhať; potom už ostávaš na jednom pode.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Kubernetes](/devops-notes/cvicenia/kubernetes/#8--manifesty): 2 cvičenia, spolu ~20 min.

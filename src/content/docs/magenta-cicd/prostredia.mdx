@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 import Pipeline from '../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -209,70 +208,4 @@ Stop job nevyrenderoval manifesty (alebo má iné premenné) — `kubectl delete
 
 ## Cvičenia
 
-### 11.1 · Review app pre každý MR
-
-Navrhni job `deploy-review`, ktorý v merge requeste nasadí aplikáciu do dynamického prostredia `review/<vetva>` s URL `https://<vetva>.<caas-domain>`, a job `stop-review`, ktorý ho zruší (ručne, alebo automaticky po týždni).
-
-<p class="practises">Precvičíš: dynamické prostredia, `on_stop`, `auto_stop_in`, `action: stop`.</p>
-
-<Solution>
-```yaml
-deploy-review:
-  stage: deploy
-  script:
-    - export INGRESS_HOST="${CI_COMMIT_REF_SLUG}.<caas-domain>"
-    - mkdir -p rendered
-    - for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
-    - kubectl apply -f rendered/ -n "$NAMESPACE"
-  environment:
-    name: review/$CI_COMMIT_REF_SLUG
-    url: https://$CI_COMMIT_REF_SLUG.<caas-domain>
-    on_stop: stop-review
-    auto_stop_in: 1 week
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-
-stop-review:
-  stage: deploy
-  variables:
-    GIT_STRATEGY: fetch
-  script:
-    - export INGRESS_HOST="${CI_COMMIT_REF_SLUG}.<caas-domain>"
-    - mkdir -p rendered
-    - for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
-    - kubectl delete -f rendered/ -n "$NAMESPACE" --ignore-not-found=true
-  environment:
-    name: review/$CI_COMMIT_REF_SLUG
-    action: stop
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: manual
-      allow_failure: true
-```
-
-Pozor: všetky review aplikácie by v jednom namespace mali rovnaké mená objektov (`telecoffee`) a prepisovali by sa — v manifestoch by bolo treba aj meno s `${CI_COMMIT_REF_SLUG}`, alebo namespace na vetvu. Na free tier by sa navyše nezmestili. Roadmapa workshopu uvádza review prostredia na MR ako ďalší krok ([13](/devops-notes/magenta-cicd/kompletna-pipeline/#roadmapa-a-dora)).
-</Solution>
-
-### 11.2 · Tag automaticky, main ručne
-
-Uprav `deploy-production` tak, aby sa pri tagu `v1.2.3` (a každom tagu začínajúcom `v`) nasadil **automaticky**, na `main` čakal na **klik** a pipeline na `main` pritom skončila úspešne aj bez kliknutia. Inde nech sa job nevytvorí.
-
-<p class="practises">Precvičíš: `rules` s rôznym `when`, `$CI_COMMIT_TAG`, `allow_failure`.</p>
-
-<Solution>
-```yaml
-deploy-production:
-  stage: deploy-prod
-  script:
-    - kubectl apply -f rendered/
-  environment:
-    name: production
-  rules:
-    - if: $CI_COMMIT_TAG =~ /^v/
-    - if: $CI_COMMIT_BRANCH == "main"
-      when: manual
-      allow_failure: true
-```
-
-Platí prvé pravidlo, ktoré sedí: tag → `on_success` (automaticky), `main` → ručne. Pri tagu je `$CI_COMMIT_BRANCH` prázdna, takže druhé pravidlo by ani nesedelo. Toto sa s jedným `when: manual` na úrovni jobu nedá — platilo by pre obe pravidlá. `allow_failure: true` treba v pravidle uviesť: ručný job z `rules` je predvolene `allow_failure: false` a pipeline by zostala *blocked*.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Magenta CI/CD workshop](/devops-notes/cvicenia/magenta-cicd/#11--prostredia-a-stop): 2 cvičenia, spolu ~35 min.

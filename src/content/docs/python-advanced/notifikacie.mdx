@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 import Pipeline from '../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -100,7 +99,6 @@ from apprise import Apprise
 
 from constants import RECEIVERS_VAR      # "weather_notification_receivers"
 
-
 def send_notification(title: str, body: str) -> None:
     """Send a push notification to every receiver from the Variable (one per line)."""
     apprise = Apprise()
@@ -127,7 +125,6 @@ def notify(data: dict) -> None:
             f"tlak {data['main']['pressure']} hPa."
         ),
     )
-
 
 @task_group(group_display_name="Weather Ingestion")
 def tg_weather_ingestion(query: str):
@@ -168,29 +165,4 @@ Dáta sú už overené a ako slovník; notifikácia nečaká na spracovanie a pu
 
 ## Cvičenia
 
-### 20.1 · Notifikácia pri chybe
-
-Užitočnejšia ako notifikácia pri každom behu je notifikácia **pri chybe**. Pridaj na koniec skupiny task `alert`, ktorý sa spustí iba vtedy, keď niektorý predchádzajúci task v skupine zlyhá, a pošle správu *Spracovanie mesta … zlyhalo*.
-
-<Solution variant="hint">
-Parameter tasku `trigger_rule="one_failed"` — task sa spustí, keď zlyhá aspoň jeden priamy predchodca. Zapoj ho za `publish_data` (ak zlyhá skoršie, `publish_data` je `upstream_failed`, čo sa tiež počíta).
-</Solution>
-
-<Solution>
-```python
-@task(task_display_name="Alert", trigger_rule="one_failed")
-def alert(query: str) -> None:
-    send_notification(title="Chyba", body=f"Spracovanie mesta {query} zlyhalo.")
-
-
-@task_group(group_display_name="Weather Ingestion")
-def tg_weather_ingestion(query: str):
-    data = scrape_data(query)
-    valid_data = validate_data(data)
-    notify(valid_data)
-    published = publish_data(process_data(valid_data))
-    published >> alert(query)
-```
-
-Keď všetko prejde, `alert` sa preskočí (`skipped`).
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – pokročilé](/devops-notes/cvicenia/python-advanced/#20--notifikácie): 1 cvičenie, spolu ~15 min.

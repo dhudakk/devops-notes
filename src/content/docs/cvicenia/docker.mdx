@@ -1,0 +1,698 @@
+---
+title: "Docker"
+description: "28 cvičení z kurzu Docker, spolu približne 3 h 55 min."
+kind: exercises
+sidebar:
+  order: 2
+  label: "Docker"
+  badge:
+    text: TAC
+    variant: tip
+---
+
+import Solution from '../../../components/Solution.astro';
+import Duration from '../../../components/Duration.astro';
+
+Všetky cvičenia z kapitol kurzu [Docker](/devops-notes/docker/) na jednom mieste. Pri každom je odhad, koľko by malo trvať, keď ho robíš sám a látku už poznáš. Na TAC má Docker **45 minút**.
+
+| Kapitola | Cvičenia | Čas |
+| --- | --- | --- |
+| [1 · Od serverov ku kontajnerom](#1--od-serverov-ku-kontajnerom) | 2 | ~5 min |
+| [2 · Prvé kontajnery](#2--prvé-kontajnery) | 2 | ~7 min |
+| [3 · Správa kontajnerov](#3--správa-kontajnerov) | 2 | ~8 min |
+| [4 · Konfigurácia a porty](#4--konfigurácia-a-porty) | 2 | ~15 min |
+| [5 · Životný cyklus](#5--životný-cyklus) | 2 | ~15 min |
+| [6 · Zväzky](#6--zväzky) | 2 | ~20 min |
+| [7 · Bind mounty](#7--bind-mounty) | 2 | ~10 min |
+| [8 · Prepojenie kontajnerov](#8--prepojenie-kontajnerov) | 1 | ~15 min |
+| [9 · Docker Compose](#9--docker-compose) | 2 | ~30 min |
+| [10 · Dockerfile](#10--dockerfile) | 2 | ~20 min |
+| [11 · Zdieľanie obrazov](#11--zdieľanie-obrazov) | 1 | ~5 min |
+| [12 · Balenie aplikácie](#12--balenie-aplikácie) | 2 | ~15 min |
+| [13 · Multi-stage a bezpečnosť](#13--multi-stage-a-bezpečnosť) | 2 | ~30 min |
+| [14 · Aliasy, kontexty a limity](#14--aliasy-kontexty-a-limity) | 2 | ~20 min |
+| [15 · Nástroje na správu](#15--nástroje-na-správu) | 1 | ~10 min |
+| [16 · Register a automatizácia](#16--register-a-automatizácia) | 1 | ~10 min |
+
+## 1 · Od serverov ku kontajnerom
+
+<p class="exercise-source">Z kapitoly [Od serverov ku kontajnerom](/devops-notes/docker/kontajnery/) · 2 cvičenia · ~5 min</p>
+
+### 1.1 · Obraz alebo kontajner?
+
+<Duration min={2} />
+
+Ku každému tvrdeniu priraď, či platí o obraze, alebo o kontajneri: *má stav*, *je nemenný*, *dá sa ho spustiť viackrát*, *má PID na hostiteľovi*, *sťahuje sa z registra*.
+
+<p class="practises">Precvičíš: obraz vs. kontajner.</p>
+
+<Solution>
+Obraz: je nemenný, dá sa z neho spustiť viac kontajnerov, sťahuje sa z registra. Kontajner: má vlastný stav, má PID na hostiteľovi (je to proces).
+</Solution>
+
+### 1.2 · Výpočet miesta
+
+<Duration min={3} />
+
+Máš tri aplikácie na rovnakom základe Debianu (500 MB). Každá aplikácia s knižnicami má 150 MB. Koľko miesta zaberú ako tri virtuálne stroje (každý guest OS 1 GB) a koľko ako tri kontajnery?
+
+<p class="practises">Precvičíš: zdieľanie vrstiev.</p>
+
+<Solution>
+Virtuálne stroje: 3 × (1000 + 150) = 3450 MB. Kontajnery: základná vrstva sa stiahne iba raz — 500 + 3 × 150 = 950 MB.
+</Solution>
+
+## 2 · Prvé kontajnery
+
+<p class="exercise-source">Z kapitoly [Prvé kontajnery](/devops-notes/docker/prve-kontajnery/) · 2 cvičenia · ~7 min</p>
+
+### 2.1 · Prvé spustenie
+
+<Duration min={2} />
+
+Over verziu Dockera, spusti `hello-world` dvakrát a všimni si rozdiel vo výpise. Potom vypíš lokálne obrazy.
+
+<p class="practises">Precvičíš: `docker version`, `docker container run`, `docker image ls`.</p>
+
+<Solution>
+```bash
+docker version
+docker container run hello-world     # Unable to find image … Pulling …
+docker container run hello-world     # rovno Hello from Docker!
+docker image ls                      # hello-world:latest
+```
+</Solution>
+
+### 2.2 · Proces na hostiteľovi
+
+<Duration min={5} />
+
+Spusti `bletvaska/weather` v jednom termináli. V druhom nájdi jeho proces na hostiteľovi, potom sa dostaň do kontajnera a zisti, aký PID tam má aplikácia.
+
+<p class="practises">Precvičíš: `ps aux`, `docker container exec`, PID 1.</p>
+
+<Solution>
+```bash
+# terminál 1
+docker container run bletvaska/weather
+
+# terminál 2
+ps aux | grep weather                      # proces s PID na hostiteľovi
+docker container ls                        # meno kontajnera, napr. charming_ganguli
+docker container exec -it charming_ganguli /bin/bash
+cat /proc/1/cmdline                        # python -m weather → PID 1
+```
+</Solution>
+
+## 3 · Správa kontajnerov
+
+<p class="exercise-source">Z kapitoly [Správa kontajnerov](/devops-notes/docker/sprava-kontajnerov/) · 2 cvičenia · ~8 min</p>
+
+### 3.1 · Životopis jedného kontajnera
+
+<Duration min={5} />
+
+Spusti `bletvaska/weather` na pozadí pod menom `weather`. Pozri logy posledných 5 riadkov, zastav ho, nájdi ho medzi zastavenými, znova ho spusti, pripoj sa naň a ukonči ho cez `Ctrl+C`. Nakoniec ho zmaž.
+
+<p class="practises">Precvičíš: `-d`, `logs --tail`, `stop`, `ls --all`, `start`, `attach`, `rm`.</p>
+
+<Solution>
+```bash
+docker container run --detach --name weather bletvaska/weather
+docker container logs --tail 5 weather
+docker container stop weather
+docker container ls --all            # weather  Exited (0)
+docker container start weather
+docker container attach weather      # Ctrl+C → Shutting down
+docker container rm weather
+```
+</Solution>
+
+### 3.2 · Upratanie
+
+<Duration min={3} />
+
+Spusti trikrát `hello-world` bez `--rm` a štvrtýkrát s `--rm`. Koľko kontajnerov je v `ls --all`? Uprac všetky zastavené jedným príkazom.
+
+<p class="practises">Precvičíš: `--rm`, `prune`.</p>
+
+<Solution>
+```bash
+for i in 1 2 3; do docker container run hello-world; done
+docker container run --rm hello-world
+docker container ls --all        # tri Exited kontajnery, ten s --rm tam nie je
+docker container prune           # y
+```
+
+Slajdy ukazujú aj ručný spôsob cez cyklus: `for id in $(docker container ls --quiet --all); do docker container rm "${id}"; done`.
+</Solution>
+
+## 4 · Konfigurácia a porty
+
+<p class="exercise-source">Z kapitoly [Konfigurácia a porty](/devops-notes/docker/konfiguracia-a-porty/) · 2 cvičenia · ~15 min</p>
+
+### 4.1 · Počasie v Bratislave
+
+<Duration min={5} />
+
+Spusti kontajner z obrazu `bletvaska/weather` s menom `weather`, ktorý bude každých 30 sekúnd sťahovať počasie pre Bratislavu. Potrebný API kľúč dodaj cez premennú prostredia. Over premenné vo vnútri kontajnera.
+
+<p class="practises">Precvičíš: `--env`, `printenv`, dokumentácia obrazu.</p>
+
+<Solution>
+```bash
+docker container run --rm -it \
+  --name weather \
+  --env WEATHER_QUERY=Bratislava \
+  --env WEATHER_UPDATE_INTERVAL=30 \
+  --env WEATHER_TOKEN=<API_KEY> \
+  bletvaska/weather
+
+# v druhom termináli
+docker container exec weather printenv | grep WEATHER
+```
+
+Mená premenných sú v dokumentácii obrazu na Docker Hube. Kľúč si vytvoríš na openweathermap.org.
+</Solution>
+
+### 4.2 · Dve mestá, dva porty
+
+<Duration min={10} />
+
+Premenné pre Bratislavu presuň do `local.env`. Spusti dva kontajnery: Bratislavu na porte 9000 a Košice na porte 8000 (Košice cez `--env`, kľúč zo súboru). Over v prehliadači a zisti obom stav cez `inspect`.
+
+<p class="practises">Precvičíš: `--env-file`, priorita premenných, `--publish`, `inspect --format`.</p>
+
+<Solution>
+```bash
+docker container run -d --rm --name weather-ba \
+  --env-file local.env --publish 9000:8000 bletvaska/weather:2023.12
+
+docker container run -d --rm --name weather-ke \
+  --env-file local.env --env WEATHER_QUERY=Košice \
+  --publish 8000:8000 bletvaska/weather:2023.12
+
+docker container inspect --format '{{.Name}} {{.State.Status}}' weather-ba weather-ke
+```
+
+`http://localhost:9000` ukáže Bratislavu, `http://localhost:8000` Košice. `--env` prepíše hodnotu zo súboru.
+</Solution>
+
+## 5 · Životný cyklus
+
+<p class="exercise-source">Z kapitoly [Životný cyklus kontajnera](/devops-notes/docker/zivotny-cyklus/) · 2 cvičenia · ~15 min</p>
+
+### 5.1 · Prejdi všetkými stavmi
+
+<Duration min={10} />
+
+V jednom termináli sleduj stav kontajnera `clock` cez `watch`. V druhom ho postupne prever stavmi *created*, *running*, *paused*, *running*, *exited*, *running* a nakoniec ho zmaž jedným príkazom bez zastavenia.
+
+<p class="practises">Precvičíš: `create`, `start`, `pause`, `unpause`, `stop`, `rm --force`.</p>
+
+<Solution>
+```bash
+# terminál 1
+watch -d -n 1 "docker container inspect --format '{{.State.Status}}' clock"
+
+# terminál 2
+docker container create --name clock bletvaska/clock    # created
+docker container start clock                            # running
+docker container pause clock                            # paused
+docker container unpause clock                          # running
+docker container stop clock                             # exited
+docker container start clock                            # running
+docker container rm --force clock                       # zmazaný
+```
+</Solution>
+
+### 5.2 · Prežije reštart?
+
+<Duration min={5} />
+
+Spusti dva kontajnery `nginx` na portoch 8080 a 8081, jeden s `--restart always`, druhý bez politiky. Reštartuj Docker (`sudo systemctl restart docker`) a porovnaj ich stav.
+
+<p class="practises">Precvičíš: `--restart`, správanie po reštarte démona.</p>
+
+<Solution>
+```bash
+docker container run -d --name web-always --restart always -p 8080:80 nginx
+docker container run -d --name web-none -p 8081:80 nginx
+sudo systemctl restart docker
+docker container ls --all
+# web-always  Up …
+# web-none    Exited …
+```
+</Solution>
+
+## 6 · Zväzky
+
+<p class="exercise-source">Z kapitoly [Zväzky a perzistencia dát](/devops-notes/docker/zvazky/) · 2 cvičenia · ~20 min</p>
+
+### 6.1 · RustFS s vlastnými prihlasovacími údajmi
+
+<Duration min={10} />
+
+Spusti RustFS z obrazu `rustfs/rustfs` s menom `storage`, publikuj porty 9000 a 9001, prihlasovacie údaje `admin`/`secret123` (premenné `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY`), zapni konzolu (`RUSTFS_CONSOLE_ENABLE=true`) a časovú zónu `Europe/Bratislava` (`TZ`). Premenné daj do súboru. Over čas vo vnútri kontajnera.
+
+<p class="practises">Precvičíš: `--env-file`, `--publish`, overenie v kontajneri.</p>
+
+<Solution>
+```bash title="rustfs.env"
+RUSTFS_ACCESS_KEY=admin
+RUSTFS_SECRET_KEY=secret123
+RUSTFS_CONSOLE_ENABLE=true
+TZ=Europe/Bratislava
+```
+
+```bash
+docker container run --rm -it --name storage \
+  --env-file rustfs.env \
+  --publish 9000:9000 --publish 9001:9001 \
+  rustfs/rustfs
+
+docker container exec storage date      # čas v časovej zóne Europe/Bratislava
+```
+
+Admin rozhranie: `http://localhost:9001`.
+</Solution>
+
+### 6.2 · Trvalé úložisko
+
+<Duration min={10} />
+
+Spusti RustFS s pomenovaným zväzkom `storage` na `/data`. Vytvor bucket `images` a nahraj doň súbor. Kontajner zmaž, spusti nový s rovnakým zväzkom a over, že bucket je tam. Potom do zväzku pozri z kontajnera `alpine`.
+
+<p class="practises">Precvičíš: pomenovaný zväzok, zdieľanie zväzku.</p>
+
+<Solution>
+```bash
+docker container run --rm -d --name storage --env-file rustfs.env \
+  -p 9000:9000 -p 9001:9001 --volume storage:/data rustfs/rustfs
+# v prehliadači: bucket images, upload súboru
+docker container stop storage                 # --rm → kontajner zmazaný
+docker container run --rm -d --name storage --env-file rustfs.env \
+  -p 9000:9000 -p 9001:9001 --volume storage:/data rustfs/rustfs
+# bucket images aj súbor sú späť
+
+docker container run --rm -it --volume storage:/work alpine ls /work/images
+docker volume ls              # storage, žiadny nový anonymný zväzok
+```
+</Solution>
+
+## 7 · Bind mounty
+
+<p class="exercise-source">Z kapitoly [Bind mounty a používatelia](/devops-notes/docker/bind-mounty/) · 2 cvičenia · ~10 min</p>
+
+### 7.1 · Živá domovská stránka
+
+<Duration min={5} />
+
+Spusti `nginx` s menom `homepage` na porte 80 a s bind mountom priečinka `www` (šablóna freelancer) na `/usr/share/nginx/html`. Zmeň nadpis v `index.html` a over, že zmena je hneď viditeľná.
+
+<p class="practises">Precvičíš: bind mount, relatívna cesta.</p>
+
+<Solution>
+```bash
+docker container run --rm --detach --name homepage \
+  --publish 80:80 \
+  --volume ./www:/usr/share/nginx/html \
+  nginx:alpine
+sed -i 's/Start Bootstrap/Mirekova homepage/' www/index.html
+curl -s http://localhost | grep Mirekova
+```
+</Solution>
+
+### 7.2 · Súbory s mojím vlastníkom
+
+<Duration min={5} />
+
+V aktuálnom priečinku vytvor súbor z kontajnera `alpine` raz bez `--user` a raz s `--user`. Porovnaj vlastníkov cez `ls -l`.
+
+<p class="practises">Precvičíš: `--user`, `id`.</p>
+
+<Solution>
+```bash
+docker container run --rm --volume .:/mnt alpine touch /mnt/as_root
+docker container run --rm --volume .:/mnt --user $(id -u):$(id -g) alpine touch /mnt/as_me
+ls -l as_root as_me
+# as_root  root  root
+# as_me    mirek mirek
+echo x >> as_root    # Permission denied — upraviť ho nevieš
+```
+
+Zmazať `as_root` vo vlastnom priečinku vieš (o mazaní rozhodujú práva priečinka), ale do súboru nezapíšeš.
+</Solution>
+
+## 8 · Prepojenie kontajnerov
+
+<p class="exercise-source">Z kapitoly [Prepojenie kontajnerov](/devops-notes/docker/siete/) · 1 cvičenie · ~15 min</p>
+
+### 8.1 · Adminer cez IP aj cez meno
+
+<Duration min={15} />
+
+Spusti `db` a `ui` z labu v predvolenej sieti a prihlás sa cez IP adresu. Potom ich zmaž, vytvor sieť `lab` a spusti ich v nej — prihlás sa cez meno `db`.
+
+<p class="practises">Precvičíš: `inspect --format`, `docker network create`, `--network`.</p>
+
+<Solution>
+```bash
+docker container run -d --name db -e MYSQL_RANDOM_ROOT_PASSWORD=yes \
+  -e MYSQL_DATABASE=batcave -e MYSQL_USER=batman -e MYSQL_PASSWORD=catwoman mysql
+docker container run -d --name ui -p 80:8080 adminer
+docker container inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' db
+# Adminer: server 172.17.0.x, batman / catwoman
+
+docker container rm -f db ui
+docker network create lab
+docker container run -d --name db --network lab -e MYSQL_RANDOM_ROOT_PASSWORD=yes \
+  -e MYSQL_DATABASE=batcave -e MYSQL_USER=batman -e MYSQL_PASSWORD=catwoman mysql
+docker container run -d --name ui --network lab -p 80:8080 adminer
+# Adminer: server db
+```
+</Solution>
+
+## 9 · Docker Compose
+
+<p class="exercise-source">Z kapitoly [Docker Compose](/devops-notes/docker/docker-compose/) · 2 cvičenia · ~30 min</p>
+
+### 9.1 · RustFS ako kompozícia
+
+<Duration min={15} />
+
+Prepíš RustFS (zväzok `storage`, porty 9000 a 9001, premenné zo súboru `rustfs.env`) do `compose.yaml`. Spusti ho na pozadí, pozri logy služby, vstúp do nej a nakoniec kompozíciu zastav. Over, že zväzok ostal.
+
+<p class="practises">Precvičíš: `services`, `volumes`, `env_file`, `ports`, `up -d`, `logs`, `exec`, `down`.</p>
+
+<Solution>
+```yaml title="rustfs/compose.yaml"
+services:
+  rustfs:
+    image: rustfs/rustfs
+    volumes:
+      - storage:/data
+    env_file:
+      - rustfs.env
+    ports:
+      - 9000:9000
+      - 9001:9001
+
+volumes:
+  storage: {}
+```
+
+```bash
+cd rustfs
+docker compose up --detach
+docker compose ps
+docker compose logs -f rustfs
+docker compose exec rustfs sh
+docker compose down
+docker volume ls          # rustfs_storage ostal
+```
+</Solution>
+
+### 9.2 · WordPress s poradím
+
+<Duration min={15} />
+
+Vytvor kompozíciu WordPress z labu a doplň `depends_on`, aby `wp` aj `ui` štartovali až po `db`. Over perzistenciu cez `down` a `up`.
+
+<p class="practises">Precvičíš: kompozícia troch služieb, `depends_on`, perzistencia.</p>
+
+<Solution>
+Kompozícia z labu vyššie, pri službách `ui` a `wp` pridaj:
+
+```yaml
+    depends_on:
+      - db
+```
+
+```bash
+docker compose up -d
+# inštalácia na http://localhost, napíš článok
+docker compose down
+docker compose up -d
+# článok je tam — dáta sú v zväzkoch wordpress_wp_db a wordpress_wp_wordpress
+```
+</Solution>
+
+## 10 · Dockerfile
+
+<p class="exercise-source">Z kapitoly [Dockerfile a vlastný obraz](/devops-notes/docker/dockerfile/) · 2 cvičenia · ~20 min</p>
+
+### 10.1 · Mini a nyancat
+
+<Duration min={15} />
+
+Stiahni Alpine miniroot filesystem, zostav obraz `mini` od `FROM scratch` a over, že v ňom funguje `sh`. Potom zostav `nyancat` od `alpine:3.24` a spusti ho.
+
+<p class="practises">Precvičíš: `FROM`, `ADD`, `RUN`, `CMD`, `LABEL`, `docker image build`.</p>
+
+<Solution>
+```bash
+mkdir mini && cd mini
+wget https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/x86_64/alpine-minirootfs-3.24.2-x86_64.tar.gz
+printf 'FROM scratch\nADD alpine-minirootfs-3.24.2-x86_64.tar.gz /\nCMD ["/bin/sh"]\n' > Dockerfile
+docker image build --tag mini .
+docker container run --rm -it mini        # / #
+cd ..
+
+mkdir nyancat && cd nyancat
+cat > Dockerfile <<'EOF'
+FROM alpine:3.24
+LABEL description="Nyancat in console."
+RUN apk add nyancat
+CMD ["/usr/bin/nyancat"]
+EOF
+docker image build --tag nyancat .
+docker container run --rm -it nyancat
+```
+</Solution>
+
+### 10.2 · Pozoruj cache
+
+<Duration min={5} />
+
+Do Dockerfile `mini` pridaj na koniec `RUN sleep 5` a zbuilduj dvakrát. Potom pridaj ďalší `RUN date` pred `sleep` a zbuilduj znova. Ako dlho trval každý build?
+
+<p class="practises">Precvičíš: vrstvy, `CACHED`, poradie inštrukcií.</p>
+
+<Solution>
+1. build: ~5 s (`ADD` je CACHED, `sleep` nový).
+2. build: ~0 s — všetko CACHED.
+3. build po pridaní `RUN date` pred `sleep`: `date` je nový krok, takže aj `sleep` pod ním sa vykoná znova — ~5 s.
+</Solution>
+
+## 11 · Zdieľanie obrazov
+
+<p class="exercise-source">Z kapitoly [Zdieľanie obrazov](/devops-notes/docker/zdielanie-obrazov/) · 1 cvičenie · ~5 min</p>
+
+### 11.1 · Push a pull cez ttl.sh
+
+<Duration min={5} />
+
+Obraz `nyancat` otaguj dvoma tagmi pre ttl.sh (`30m` a `1h`) so svojím menným priestorom a pošli oba. Lokálne ho zmaž, stiahni a spusti.
+
+<p class="practises">Precvičíš: `image tag`, `image push`, `image rm`, `image pull`.</p>
+
+<Solution>
+```bash
+docker image tag nyancat ttl.sh/jano/nyancat:30m
+docker image tag nyancat ttl.sh/jano/nyancat:1h
+docker image ls | grep nyancat           # rovnaké IMAGE ID
+docker image push ttl.sh/jano/nyancat:30m
+docker image push ttl.sh/jano/nyancat:1h
+docker image rm nyancat ttl.sh/jano/nyancat:30m ttl.sh/jano/nyancat:1h
+docker image pull ttl.sh/jano/nyancat:30m
+docker container run --rm -it ttl.sh/jano/nyancat:30m
+```
+</Solution>
+
+## 12 · Balenie aplikácie
+
+<p class="exercise-source">Z kapitoly [Balenie vlastnej aplikácie](/devops-notes/docker/balenie-aplikacie/) · 2 cvičenia · ~15 min</p>
+
+### 12.1 · Lint
+
+<Duration min={5} />
+
+Spusti hadolint nad Dockerfile pre nyancat (`FROM alpine:latest`, `RUN apk add nyancat`). Oprav všetky upozornenia.
+
+<p class="practises">Precvičíš: hadolint, pripnutie verzií, `--no-cache`.</p>
+
+<Solution>
+```bash
+hadolint Dockerfile
+# DL3007 latest, DL3018 pin versions, DL3019 --no-cache
+apk search nyancat        # v kontajneri alpine:3.24 zistíš verziu
+```
+
+```dockerfile
+FROM alpine:3.24
+RUN apk add --no-cache nyancat=1.5.2-r1
+CMD ["/usr/bin/nyancat"]
+```
+
+Presnú verziu balíka over v kontajneri cez `apk search nyancat` — tu je iba príklad.
+</Solution>
+
+### 12.2 · Weather na Debiane
+
+<Duration min={10} />
+
+Z wheelu `weather-2024.4-py3-none-any.whl` zostav obraz `weather:debian` na `python:3.13-slim`. Over, že web beží na porte 8000, a pozri veľkosť obrazu.
+
+<p class="practises">Precvičíš: `COPY`, `apt-get`, venv cez `ENV PATH`, `EXPOSE`, `CMD`.</p>
+
+<Solution>
+Dockerfile z časti *Debian slim* vyššie, potom:
+
+```bash
+docker image build --tag weather:debian .
+docker container run --rm -it --publish 8000:8000 weather:debian
+docker image ls weather       # ~1,9 GB — zmenšíme v ďalšej kapitole
+```
+</Solution>
+
+## 13 · Multi-stage a bezpečnosť
+
+<p class="exercise-source">Z kapitoly [Multi-stage build, bezpečnosť a healthcheck](/devops-notes/docker/multi-stage-a-bezpecnost/) · 2 cvičenia · ~30 min</p>
+
+### 13.1 · Z 1,9 GB na 280 MB
+
+<Duration min={15} />
+
+Prepíš Dockerfile pre weather z predchádzajúcej kapitoly na multi-stage build a porovnaj veľkosti obrazov.
+
+<p class="practises">Precvičíš: `AS builder`, `COPY --from`, `WORKDIR`.</p>
+
+<Solution>
+Dockerfile z časti *Multi-stage build*, potom:
+
+```bash
+docker image build --tag weather:multistage .
+docker image ls weather
+# weather:debian      1.9GB
+# weather:multistage  278MB
+docker container run --rm -it -p 8000:8000 weather:multistage
+```
+</Solution>
+
+### 13.2 · Bezpečný a zdravý
+
+<Duration min={15} />
+
+Doplň do obrazu používateľa `pythonista`, healthcheck a over: `whoami` v kontajneri, stav v `docker container ls` po minúte a výsledok `grype --fail-on critical`.
+
+<p class="practises">Precvičíš: `USER`, `HEALTHCHECK`, grype.</p>
+
+<Solution>
+Výsledný Dockerfile vyššie, potom:
+
+```bash
+docker image build --tag weather:secure .
+docker container run -d --name weather -p 8000:8000 weather:secure
+docker container exec weather whoami          # pythonista
+docker container ls                           # (health: starting) → (healthy)
+grype weather:secure --fail-on critical; echo $?
+```
+</Solution>
+
+## 14 · Aliasy, kontexty a limity
+
+<p class="exercise-source">Z kapitoly [Aliasy, kontexty a limity](/devops-notes/docker/kontexty-a-limity/) · 2 cvičenia · ~20 min</p>
+
+### 14.1 · Kontext na kolegov stroj
+
+<Duration min={15} />
+
+Vytvor SSH kľúč, nahraj ho na iný stroj s Dockerom, pridaj záznam do `~/.ssh/config` a vytvor kontext. Spusti cez neho `alpine date` a vypíš obrazy na vzdialenom stroji.
+
+<p class="practises">Precvičíš: `ssh-copy-id`, `~/.ssh/config`, `docker context`.</p>
+
+<Solution>
+```bash
+ssh-keygen
+ssh-copy-id -i ~/.ssh/id_ed25519 ubuntu@<IP>
+cat >> ~/.ssh/config <<'EOF'
+Host kolega
+    HostName <IP>
+    User ubuntu
+    IdentityFile ~/.ssh/id_ed25519
+EOF
+ssh kolega exit                     # over spojenie
+docker context create kolega --docker "host=ssh://kolega"
+docker context use kolega
+docker container run --rm alpine date
+docker image ls
+docker context use default
+```
+</Solution>
+
+### 14.2 · Limit v praxi
+
+<Duration min={5} />
+
+V dvoch termináloch: v jednom `docker container stats`, v druhom kontajner s `--memory 100m --cpus 1`, v ktorom spustíš `stress-ng --cpu 4 --vm 1 --vm-bytes 200M -t 20`. Čo ukáže `stats`?
+
+<p class="practises">Precvičíš: `--memory`, `--cpus`, `stats`.</p>
+
+<Solution>
+```bash
+docker container run --rm -it --memory 100m --cpus 1 bletvaska/toolbox \
+  stress-ng --cpu 4 --vm 1 --vm-bytes 200M -t 20
+```
+
+`stats`: `LIMIT 100MiB`, spotreba pamäte pod limitom, `CPU %` okolo 100 % aj napriek štyrom vláknam.
+</Solution>
+
+## 15 · Nástroje na správu
+
+<p class="exercise-source">Z kapitoly [Nástroje na správu](/devops-notes/docker/nastroje-na-spravu/) · 1 cvičenie · ~10 min</p>
+
+### 15.1 · Portainer a šablóna
+
+<Duration min={10} />
+
+Spusti Portainer, dokonči registráciu a nasaď WordPress z App Templates. Zisti, ktoré kontajnery a aký Compose súbor vznikli.
+
+<p class="practises">Precvičíš: `docker.sock`, setup token, templates, stacks.</p>
+
+<Solution>
+```bash
+docker container run -d -p 9443:9443 --name portainer --restart always \
+  -v /var/run/docker.sock:/var/run/docker.sock -v portainer_data:/data \
+  portainer/portainer-ce
+docker container logs portainer        # setup token
+```
+
+`https://localhost:9443` → token, admin heslo (12+ znakov) → *Get Started* → *local* → *App Templates* → WordPress → root heslo → *Deploy the stack*. V *Stacks* → wordpress je editor s Compose súborom (`wordpress` + `mysql`), v *Containers* dva nové kontajnery.
+</Solution>
+
+## 16 · Register a automatizácia
+
+<p class="exercise-source">Z kapitoly [Register, Traefik a Watchtower](/devops-notes/docker/register-a-automatizacia/) · 1 cvičenie · ~10 min</p>
+
+### 16.1 · Vlastný register
+
+<Duration min={10} />
+
+Spusti `registry:2`, pošli doň obraz nyancat s tagmi `latest`, `2026`, `2026.10` a `2026.10.1` naraz, vypíš katalóg a tagy cez API, lokálne obrazy zmaž a stiahni ich z registra.
+
+<p class="practises">Precvičíš: `registry:2`, `image tag`, `push --all-tags`, `/v2/_catalog`.</p>
+
+<Solution>
+```bash
+docker container run -d --name registry -p 5000:5000 registry:2
+for t in latest 2026 2026.10 2026.10.1; do
+  docker image tag nyancat localhost:5000/bletvaska/nyancat:$t
+done
+docker image push --all-tags localhost:5000/bletvaska/nyancat
+curl http://localhost:5000/v2/_catalog
+curl http://localhost:5000/v2/bletvaska/nyancat/tags/list
+docker image rm $(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep localhost:5000)
+docker image pull localhost:5000/bletvaska/nyancat:2026.10
+```
+</Solution>

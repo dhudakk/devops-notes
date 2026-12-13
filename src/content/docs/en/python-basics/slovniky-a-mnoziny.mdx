@@ -9,7 +9,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A dictionary (`dict`) maps a **unique key** to a value: `{"name": "Eva", "score": 92}`.
@@ -160,71 +159,4 @@ A list cannot — it is mutable (`TypeError: unhashable type: 'list'`). A tuple 
 
 ## Exercises
 
-### 7.1 · Managing participants
-
-You have a list of dictionaries. Each participant has a name, an email, and a score. Print the average, the best result, and the names of people scoring at least 75%. Handle an empty list.
-
-```python title="Starting data"
-participants = [
-    {"name": "Eva", "email": "eva@example.com", "score": 92},
-    {"name": "Marek", "email": "marek@example.com", "score": 64},
-    {"name": "Zuzana", "email": "zuzana@example.com", "score": 81},
-]
-```
-
-<p class="practises">You practise: a list of dictionaries, `max` with `key`, `sum`, list comprehensions.</p>
-
-<Solution>
-```python title="participants.py"
-participants = [
-    {"name": "Eva", "email": "eva@example.com", "score": 92},
-    {"name": "Marek", "email": "marek@example.com", "score": 64},
-    {"name": "Zuzana", "email": "zuzana@example.com", "score": 81},
-]
-
-if participants:
-    average = sum(person["score"] for person in participants) / len(participants)
-    best = max(participants, key=lambda person: person["score"])
-    successful = [person for person in participants if person["score"] >= 75]
-
-    print(f"Average: {average:.1f}%")
-    print(f"Best result: {best['name']} ({best['score']}%)")
-    print("Successful participants:")
-    for person in successful:
-        print(f"- {person['name']} ({person['email']})")
-else:
-    print("The participant list is empty.")
-```
-</Solution>
-
-### 7.2 · Most common words
-
-Read a sentence and print the three most common words with their counts. Ignore case and strip the punctuation `.,!?` from word edges.
-
-```text title="Example"
-Sentence: Git is fast. Git is distributed, and Git is everywhere!
-git: 3
-is: 3
-fast: 1
-```
-
-<p class="practises">You practise: a dictionary as a counter, `.get()`, `sorted` with `key` and `reverse`, slices.</p>
-
-<Solution>
-```python title="words.py"
-sentence = input("Sentence: ")
-counts = {}
-
-for raw_word in sentence.casefold().split():
-    word = raw_word.strip(".,!?")
-    if word:
-        counts[word] = counts.get(word, 0) + 1
-
-ranking = sorted(counts.items(), key=lambda pair: pair[1], reverse=True)
-
-for word, count in ranking[:3]:
-    print(f"{word}: {count}")
-```
-
-`strip(".,!?")` removes the listed characters from both edges. `sorted` is stable — words with the same count stay in the order they first appeared.
-</Solution>
+This chapter's exercises are on the [Exercises → Python Basics](/devops-notes/en/cvicenia/python-basics/#7--dictionaries-and-sets) page with the rest of the course: 2 exercises, about 30 min in total.

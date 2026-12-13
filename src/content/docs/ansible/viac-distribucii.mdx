@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Distribúciu zistíš z faktov: **`ansible_facts.distribution`** (`Ubuntu`, `Debian`, `RedHat`, `CentOS`…) a **`ansible_facts.os_family`** (`Debian` pre Ubuntu aj Debian, `RedHat` pre RHEL, CentOS, Rocky…). Reťazce rozlišujú **veľké a malé písmená**.
@@ -327,69 +326,4 @@ Modulom `apt` s parametrom `deb:` (cesta na hoste alebo URL).
 
 ## Cvičenia
 
-### 13.1 · Debian
-
-Rozšír rolu `lamp` o Debian: pridaj host `debian` s `ansible_connection: local`, repozitár Sury a podmienky tak, aby playbook prešiel na Ubuntu aj Debiane a `php --version` ukazovalo 8.5.
-
-<p class="practises">Precvičíš: `os_family` vs. `distribution`, `when` na bloku, `apt deb`, `deb822_repository`, `register`.</p>
-
-<Solution>
-
-Riešenie je v časti [PHP 8.5 na Debiane](#php-85-na-debiane--repozitár-sury) a v bloku *Sudo block* s `when: ansible_facts.os_family == 'Debian'`. Kontrola:
-
-```bash
-ansible-playbook lamp_install.yml --limit 'debian,ubuntu'
-ansible debian,ubuntu -a "php --version"
-curl http://<IP_DEBIAN>/index.php        # tabuľka phpinfo()
-ansible-playbook lamp_install.yml --limit debian   # druhý beh: Update apt cache = skipping
-```
-
-</Solution>
-
-### 13.2 · Podmienky
-
-Napíš úlohy (`debug`), ktoré vypíšu: (a) „rodina Debianu“ iba na Ubuntu a Debiane, (b) „iba Ubuntu alebo RHEL“, (c) „webový server“ iba na hostoch v skupine `webs`, (d) „iný systém“ na všetkom, čo nie je z rodiny Debianu.
-
-<p class="practises">Precvičíš: `when`, `or`, `in`, `groups`, `not`.</p>
-
-<Solution>
-
-```yaml
-- ansible.builtin.debug:
-    msg: "rodina Debianu"
-  when: ansible_facts.os_family == 'Debian'
-
-- ansible.builtin.debug:
-    msg: "iba Ubuntu alebo RHEL"
-  when: ansible_facts.distribution in ['Ubuntu', 'RedHat']
-
-- ansible.builtin.debug:
-    msg: "webový server"
-  when: inventory_hostname in groups['webs']
-
-- ansible.builtin.debug:
-    msg: "iný systém"
-  when: ansible_facts.os_family != 'Debian'
-```
-
-Skupina `webs` musí v inventári existovať, inak `groups['webs']` skončí chybou.
-
-</Solution>
-
-### 13.3 · RHEL
-
-Pridaj do roly blok pre `os_family == 'RedHat'`: CRB, EPEL a Remi, inštalácia `httpd`, PHP a MariaDB, handler `start httpd`. Over na RHEL stránku `index.php`.
-
-<p class="practises">Precvičíš: `dnf`, `community.general.dnf_config_manager`, `disable_gpg_check`, handlery.</p>
-
-<Solution>
-
-Riešenie je v časti [RHEL — EPEL, Remi a dnf](#rhel--epel-remi-a-dnf). Na riadiacom uzle s `ansible-core` najprv:
-
-```bash
-ansible-galaxy collection install community.general
-```
-
-Ak sa PHP 8.5 nenainštaluje (`dnf` vezme verziu z AppStreamu), skontroluj `php --version` a zapni prúd/repozitár Remi podľa aktuálneho návodu pre tvoju verziu RHEL.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Ansible](/devops-notes/cvicenia/ansible/#13--viac-distribúcií): 3 cvičenia, spolu ~55 min.

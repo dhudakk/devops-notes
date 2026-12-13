@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Every project has **its own image registry** — *Deploy → **Container registry***. No Docker Hub needed.
@@ -162,32 +161,4 @@ The project's registry is private — you can pull the image only after logging 
 
 ## Exercises
 
-### 15.1 · A Dockerfile that computes
-
-From the slides (Lab):
-
-- create a Dockerfile that computes **2 + 3** and prints the result,
-- the pipeline builds it, pushes it to the registry, and runs it,
-- try the image on a shared runner.
-
-The instructor recommended debugging the Dockerfile locally first (e.g. on the lab machine) — debugging in a pipeline takes long.
-
-<p class="practises">Practises: `Dockerfile`, `docker build`/`push`/`run` in a pipeline, the Container Registry.</p>
-
-<Solution variant="hint">
-`FROM busybox` and a `CMD` with shell arithmetic `$((2+3))` are enough. The pipeline can be the same as in the demo.
-</Solution>
-
-<Solution>
-```dockerfile title="Dockerfile"
-FROM busybox
-CMD ["sh", "-c", "echo $((2+3))"]
-```
-
-- `sh -c` runs the string in a shell; `$((2+3))` is shell arithmetic,
-- in the form `CMD ["echo", "$((2+3))"]` the expression wouldn't be evaluated — without a shell, variables and arithmetic aren't expanded.
-
-The pipeline is the same as in the demo above. The `run` job prints `5`.
-
-The expression `sh -c 'echo $((2+3))'` was tested locally (it prints `5`); the image and pipeline weren't run (no Docker available).
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#15--container-registry) page with the rest of the course: 1 exercise, about 20 min in total.

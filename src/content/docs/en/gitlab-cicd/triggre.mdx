@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - GitLab's web interface calls a **REST API** behind the scenes. The API can also run a pipeline — from the command line, a script, or another job.
@@ -105,53 +104,4 @@ It's a secret — whoever has it can run the pipeline. In a job, read it from a 
 
 ## Exercises
 
-### 14.1 · A trigger from your own computer
-
-From the slides (Lab):
-
-- pick a project with a working pipeline,
-- add a trigger token and run the pipeline with a variable `DEVOPS` with the value `vikend` ("weekend"),
-- run it from your own computer (curl for Windows is on [curl.se ↗](https://curl.se/windows/); Windows 10/11 already include it).
-
-<p class="practises">Practises: *Pipeline trigger tokens*, `curl`, `variables[…]`.</p>
-
-<Solution>
-```bash
-curl -X POST --fail \
-     -F token=<TOKEN> \
-     -F ref=main \
-     -F "variables[DEVOPS]=vikend" \
-     https://gitlab.com/api/v4/projects/<ID>/trigger/pipeline
-```
-
-To see that the variable arrived, add e.g. `- echo "DEVOPS=$DEVOPS"` to the pipeline. In Windows cmd, write the command on one line (or replace `\` with `^`).
-</Solution>
-
-### 14.2 · A pipeline from another project
-
-From the slides (Lab): run the pipeline of project B from a job in project A. Use the `alpine/curl` image.
-
-<p class="practises">Practises: trigger tokens, project variables, `$CI_API_V4_URL`.</p>
-
-<Solution variant="hint">
-Create a trigger token in project B. In project A, store it as a masked variable (e.g. `B_TRIGGER_TOKEN`), and a job in A calls `curl` on project B's `trigger/pipeline`.
-</Solution>
-
-<Solution>
-Project A, `.gitlab-ci.yml`:
-
-```yaml
-trigger_b:
-  image:
-    name: alpine/curl
-    entrypoint: [""]
-  script:
-    - curl -X POST --fail -F token="$B_TRIGGER_TOKEN" -F ref=main "$CI_API_V4_URL/projects/<ID_B>/trigger/pipeline"
-```
-
-- `$CI_API_V4_URL` is the predefined API address (`https://gitlab.com/api/v4`),
-- the `alpine/curl` image has `curl` as its ENTRYPOINT. `entrypoint: [""]` turns it off so the runner runs the job's script in a shell,
-- the token is in a masked variable of project A (*Settings → CI/CD → Variables*).
-
-The solution wasn't run; something similar worked for students on the course. Another way without a job — a webhook — is in the [Webhooks](/devops-notes/en/gitlab-cicd/webhooky/#another-projects-pipeline-through-a-webhook) chapter.
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#14--triggering-via-api) page with the rest of the course: 2 exercises, about 25 min in total.

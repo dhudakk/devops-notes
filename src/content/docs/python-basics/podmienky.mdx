@@ -9,7 +9,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - `=` hodnotu **priraďuje**, `==` hodnoty **porovnáva**.
@@ -195,64 +194,4 @@ Keď `has_ticket` je `True` **a zároveň** `is_banned` je `False`.
 
 ## Cvičenia
 
-### 2.1 · Teplotný poradca
-
-Načítaj teplotu a vypíš jednu z možností:
-
-- pod `0`: mráz,
-- od `0` do `14`: chladno,
-- od `15` do `24`: príjemne,
-- od `25`: teplo.
-
-<p class="practises">Precvičíš: `if` / `elif` / `else`, poradie hraníc.</p>
-
-<Solution>
-```python title="teplota.py"
-temperature = float(input("Teplota (°C): "))
-
-if temperature < 0:
-    message = "Mrzne."
-elif temperature < 15:
-    message = "Je chladno."
-elif temperature < 25:
-    message = "Je príjemne."
-else:
-    message = "Je teplo."
-
-print(message)
-```
-
-Keďže sa vetvy testujú postupne, druhá podmienka už nemusí kontrolovať `temperature >= 0` — záporné hodnoty zachytila prvá vetva.
-</Solution>
-
-### 2.2 · Registrácia na workshop
-
-Používateľ zadá vek a informáciu o súhlase zákonného zástupcu. Účasť je povolená od 18 rokov, alebo od 15 rokov so súhlasom. Program musí vysvetliť **dôvod** zamietnutia.
-
-**Bonus:** pridaj kapacitu a stav otvorenia registrácie.
-
-<p class="practises">Precvičíš: logické operátory, `elif` reťazec, normalizáciu textu.</p>
-
-<Solution>
-```python title="registracia.py"
-age = int(input("Vek: "))
-answer = input("Súhlas zákonného zástupcu? (áno/nie): ")
-has_guardian_consent = answer.strip().lower() == "áno"
-
-registration_open = True
-free_places = 3
-
-if not registration_open:
-    print("Registrácia je zatvorená.")
-elif free_places <= 0:
-    print("Workshop je plný.")
-elif age >= 18:
-    print("Registrácia bola úspešná.")
-elif age >= 15 and has_guardian_consent:
-    print("Registrácia bola úspešná so súhlasom zástupcu.")
-elif age >= 15:
-    print("Neplnoletý účastník potrebuje súhlas zástupcu.")
-else:
-    print("Minimálny vek je 15 rokov.")
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – základy](/devops-notes/cvicenia/python-basics/#2--podmienky): 2 cvičenia, spolu ~15 min.

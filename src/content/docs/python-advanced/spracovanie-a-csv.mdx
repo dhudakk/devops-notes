@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - `process_data()` vyberie zo slovníka iba potrebné hodnoty a vráti **jeden riadok CSV** (reťazec).
@@ -213,46 +212,4 @@ Znak nového riadka `\n` na konci. `write()` zapíše presne zadaný reťazec.
 
 ## Cvičenia
 
-### 5.1 · CSV s hlavičkou a časmi slnka
-
-Uprav `process_data()`, aby vracala čas merania, východ a západ slnka v ISO 8601 a k tomu mesto a teplotu. `publish_data()` nech pri prvom zápise (súbor ešte neexistuje) pridá hlavičku `time;sunrise;sunset;city;temp`.
-
-<Solution variant="hint">
-Na prevod si sprav malú pomocnú funkciu (DRY). Existenciu súboru overíš cez `os.path.exists("dataset.csv")` alebo `pathlib.Path("dataset.csv").exists()`.
-</Solution>
-
-<Solution>
-```python
-from pathlib import Path
-
-import pendulum
-
-DATASET = Path("dataset.csv")
-HEADER = "time;sunrise;sunset;city;temp"
-
-
-def iso(timestamp: int) -> str:
-    return pendulum.from_timestamp(timestamp).to_iso8601_string()
-
-
-def process_data(data: dict) -> str:
-    print(">> Processing Data")
-    values = [
-        iso(data["dt"]),
-        iso(data["sys"]["sunrise"]),
-        iso(data["sys"]["sunset"]),
-        data["name"],
-        data["main"]["temp"],
-    ]
-    return ";".join(str(value) for value in values)
-
-
-def publish_data(entry: str) -> None:
-    print(">> Publishing Data")
-    is_new = not DATASET.exists()
-    with DATASET.open(mode="a", encoding="utf-8") as dataset:
-        if is_new:
-            print(HEADER, file=dataset)
-        print(entry, file=dataset)
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – pokročilé](/devops-notes/cvicenia/python-advanced/#5--spracovanie-a-csv): 1 cvičenie, spolu ~20 min.

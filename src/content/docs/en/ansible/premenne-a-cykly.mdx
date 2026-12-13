@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Several packages at once: the `name` of the `apt` module accepts a **list** — one task, one `apt-get install`. `update_cache: yes` with **`cache_valid_time: 3600`** refreshes the cache only if it's older than an hour.
@@ -22,7 +21,7 @@ import Solution from '../../../../components/Solution.astro';
 
 ## Installing several packages
 
-The task from [chapter 5](/devops-notes/en/ansible/playbook/#exercises) — five packages on Ubuntu. First idea: five tasks, each with `update_cache: yes`:
+The task from [chapter 5](/devops-notes/en/cvicenia/ansible/#5--your-first-playbook) — five packages on Ubuntu. First idea: five tasks, each with `update_cache: yes`:
 
 ```yaml
 - name: Install htop
@@ -350,102 +349,4 @@ The one from `-e` — extra vars have the highest precedence. Without it the tas
 
 ## Exercises
 
-### 6.1 · A dynamic package list
-
-Rewrite the installation from 5.1 so the package list is in an `apt_packages` variable, and add `git` just by editing the variable.
-
-<p class="practises">Practises: `vars`, Jinja2, quotes, `cache_valid_time`.</p>
-
-<Solution>
-
-```yaml
-- name: Common playbook
-  hosts:
-    - ubuntu
-  vars:
-    apt_packages:
-      - htop
-      - vim
-      - kazam
-      - filezilla
-      - bluefish
-      - git
-  tasks:
-    - name: Install base packages
-      become: yes
-      ansible.builtin.apt:
-        name: "{{ apt_packages }}"
-        state: present
-        update_cache: yes
-        cache_valid_time: 3600
-      tags:
-        - install
-```
-
-</Solution>
-
-### 6.2 · Files from a list of objects
-
-Have three objects with `filename` and `dir` in a `zaluby` variable (two in `/tmp`, one in the home directory from the facts). Create empty files `<filename>.txt` in the matching directory.
-
-<p class="practises">Practises: `loop`, `item.attribute`, `file state=touch`, `ansible_facts`.</p>
-
-<Solution>
-
-```yaml
-  vars:
-    zaluby:
-      - filename: futbal
-        dir: /tmp
-      - filename: manikura
-        dir: "{{ ansible_facts.user_dir }}"
-      - filename: kriket
-        dir: /tmp
-  tasks:
-    - name: Create txt files with hobbies
-      ansible.builtin.file:
-        path: "{{ item.dir }}/{{ item.filename }}.txt"
-        state: touch
-      loop: "{{ zaluby }}"
-      tags: files
-```
-
-```bash
-ansible-playbook common.yml --tags files
-ansible ubuntu -a "ls ~/manikura.txt /tmp/futbal.txt"
-```
-
-`state: touch` always reports `changed` (it updates the file's timestamp).
-
-</Solution>
-
-### 6.3 · Variable precedence
-
-Add `special_pkg=git` to Ubuntu in the inventory, `special_pkg: cmatrix` to play `vars`, and a `debug` task that prints the variable. Run it without and with `-e special_pkg=htop`.
-
-<p class="practises">Practises: inventory vs. play vs. `-e`, the `debug` module.</p>
-
-<Solution>
-
-```ini title="hosts"
-ubuntu  ansible_host=<IP_UBUNTU>  ansible_user=ubuntu  special_pkg=git
-```
-
-```yaml
-  vars:
-    special_pkg: cmatrix
-  tasks:
-    - name: Show special package
-      ansible.builtin.debug:
-        msg: "{{ special_pkg }}"
-      tags: vars
-```
-
-```bash
-ansible-playbook common.yml --tags vars                     # "cmatrix"
-ansible-playbook common.yml --tags vars -e special_pkg=htop # "htop"
-```
-
-After removing `special_pkg` from play `vars` it prints `git` from the inventory.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Ansible](/devops-notes/en/cvicenia/ansible/#6--variables-and-loops) page with the rest of the course: 3 exercises, about 25 min in total.

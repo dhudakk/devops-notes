@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - The basics: the job log and the command's **exit code** (≠ 0 = error).
@@ -90,19 +89,4 @@ It also prints masked variables (passwords, tokens) into a log others can see.
 
 ## Exercises
 
-### 12.1 · Trace
-
-From the slides (Lab): pick your favourite project (not the current one) and run its pipeline with debug trace — for one job only.
-
-<p class="practises">Practises: `CI_DEBUG_TRACE`, `variables` in a job.</p>
-
-<Solution>
-Add to one job:
-
-```yaml
-  variables:
-    CI_DEBUG_TRACE: "true"
-```
-
-Commit and compare this job's log with the others — lines starting with `+`, variable exports, and the runner's commands appear. The other jobs have a normal log because the variable is only in one job. Remove the variable after trying it.
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#12--debugging) page with the rest of the course: 1 exercise, about 5 min in total.

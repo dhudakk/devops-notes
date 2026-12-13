@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **`environment`** v jobe označí, **kam** sa kód nasadil — `name` (povinné) a `url` (voliteľné).
@@ -198,71 +197,4 @@ Predvolený obraz runnera. Ak ho runner nemá nastavený, job zlyhá.
 
 ## Cvičenia
 
-### 11.1 · Prostredie pre každú vetvu
-
-Labák nadväzuje na GitLab Pages z 2. dňa. Do repozitára daj `index.html`. Pipeline ho skopíruje do `public/<vetva>` — každá vetva do vlastného podpriečinka — a nasadí do prostredia:
-
-- na hlavnej vetve prostredie `main`,
-- na ostatných vetvách prostredie `branch`,
-- `url` prostredia vedie na stránku danej vetvy v Pages.
-
-Vytvor druhú vetvu a over oba odkazy v *Operate → Environments*.
-
-<p class="practises">Precvičíš: `environment`, `only`/`except`, `$CI_COMMIT_REF_NAME`, `$CI_PAGES_URL`, globálna `cache`.</p>
-
-<Solution variant="hint">
-`mkdir -p public/$CI_COMMIT_REF_NAME` a `cp index.html public/$CI_COMMIT_REF_NAME`. `url: $CI_PAGES_URL/$CI_COMMIT_REF_NAME`. Aby `pages` videl `public` z deploy jobu, daj globálnu `cache` a `pages` do **poslednej** stage.
-</Solution>
-
-<Solution>
-Riešenie z kurzu (opravené o `stage: page` pri `pages`, ktorú si všimol študent):
-
-```yaml title=".gitlab-ci.yml"
-image: busybox
-
-stages:
-  - test
-  - build
-  - deploy
-  - page
-
-cache:
-  paths:
-    - public
-
-job1:
-  stage: deploy
-  environment:
-    name: branch
-    url: $CI_PAGES_URL/$CI_COMMIT_REF_NAME
-  except:
-    - main
-  script:
-    - mkdir -p public/$CI_COMMIT_REF_NAME
-    - cp index.html public/$CI_COMMIT_REF_NAME
-
-job2:
-  stage: deploy
-  environment:
-    name: main
-    url: $CI_PAGES_URL/$CI_COMMIT_REF_NAME
-  only:
-    - main
-  script:
-    - mkdir -p public/$CI_COMMIT_REF_NAME
-    - cp index.html public/$CI_COMMIT_REF_NAME
-
-pages:
-  stage: page
-  script: echo
-  artifacts:
-    paths:
-      - public
-```
-
-Bez `stage` by `pages` patril do stage `test` a bežal by **pred** deploy jobmi.
-
-Študent dostal pri otvorení adresy z *Deploy → Pages* chybu **404**. Stránka je v podpriečinku, takže na koreňovej adrese nič nie je — treba pridať `/main` (alebo meno vetvy). Odkaz z *Environments* funguje, lebo `url` podpriečinok obsahuje.
-
-Pipeline nebola pri písaní poznámok spustená; YAML je overený parserom.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#11--prostredia): 1 cvičenie, spolu ~25 min.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - `git diff` = working tree **vs. the index** (what is not staged yet). After `git add` it can be empty!
@@ -157,54 +156,4 @@ The committed file contents, the metadata (author, message, time), and the paren
 
 ## Exercises
 
-### 4.1 · diff vs. diff --staged
-
-Edit `README.md`. Look at the change with `git diff`, then stage it and compare `git diff` with `git diff --staged`. Finally commit.
-
-<p class="practises">Practises: `git diff`, `git diff --staged`.</p>
-
-<Solution>
-```bash
-echo "New line" >> README.md
-git diff                # shows + New line
-git add README.md
-git diff                # empty
-git diff --staged       # shows + New line
-git commit -m "docs: extend README"
-```
-</Solution>
-
-### 4.2 · Staged and unstaged at once
-
-Add a line to `README.md` and stage it. Then add a second line and do not stage it. Check what `git status`, `git diff`, `git diff --staged`, and `git diff HEAD` show.
-
-<p class="practises">Practises: the three diff variants, a file in two areas at once.</p>
-
-<Solution>
-```bash
-echo "Staged change" >> README.md
-git add README.md
-echo "Unstaged change" >> README.md
-git status          # README.md under "Changes to be committed" AND "Changes not staged"
-git diff            # only "Unstaged change"
-git diff --staged   # only "Staged change"
-git diff HEAD       # both
-```
-
-The same file can have part of its changes in the index and part only in the working tree.
-</Solution>
-
-### 4.3 · Searching history
-
-Print the history in short form, pick an older commit, and show its details and then only the list of changed files.
-
-<p class="practises">Practises: `git log --oneline`, `git show`, `--stat`.</p>
-
-<Solution>
-```bash
-git log --oneline
-git show 3f2a1c9            # hash from the output above
-git show --stat 3f2a1c9
-git show HEAD~2
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Git](/devops-notes/en/cvicenia/git/#4--diff-and-history) page with the rest of the course: 3 exercises, about 11 min in total.

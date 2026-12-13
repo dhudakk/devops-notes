@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Preddefinované** premenné dáva GitLab každému jobu: `$CI_JOB_NAME`, `$CI_JOB_STAGE`, `$CI_PIPELINE_ID`, `$CI_COMMIT_REF_SLUG`…
@@ -197,33 +196,4 @@ Premenná je dostupná iba pre pipeline na chránených vetvách a tagoch.
 
 ## Cvičenia
 
-### 8.1 · Premenné na troch miestach
-
-Vytvor projekt s jobom, ktorý vypíše `$CI_JOB_NAME`, globálnu premennú `APP`, jej prepísanú hodnotu v jobe a projektovú premennú `KEYAPI` (typ Variable, viditeľná) a `SUBOR` (typ File). Potom pipeline spusti ručne s inou hodnotou `KEYAPI`.
-
-<p class="practises">Precvičíš: `variables`, *Settings → CI/CD → Variables*, *New pipeline*.</p>
-
-<Solution>
-*Settings → CI/CD → Variables → Add variable*: `KEYAPI` (Variable, Visible, hodnota napr. `https://example.com`), `SUBOR` (File, Visible, hodnota napr. `skolenie devops`).
-
-```yaml title=".gitlab-ci.yml"
-image: busybox
-
-variables:
-  APP: "super app"
-
-vypis:
-  variables:
-    APP: "ina hodnota"
-  script:
-    - echo "$CI_JOB_NAME"
-    - echo "$APP"
-    - echo "$KEYAPI"
-    - echo "$SUBOR"      # cesta k súboru
-    - cat "$SUBOR"       # obsah
-```
-
-Log: `vypis`, `ina hodnota`, URL, cesta k dočasnému súboru, `skolenie devops`. Potom *Build → Pipelines → New pipeline*, premenná `KEYAPI` s inou hodnotou → log ukáže novú.
-
-Ak necháš *Protect variable* zapnuté, premenné budú iba na chránenej vetve (`main`).
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#8--premenné): 1 cvičenie, spolu ~15 min.

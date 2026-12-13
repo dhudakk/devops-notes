@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A **Service** exposes an application running in one or more pods under **one name and IP address** and acts as a **load balancer** for those pods. It's created with `kubectl expose deployment weather --port 8000`.
@@ -22,7 +21,7 @@ import Solution from '../../../../components/Solution.astro';
 
 ## Why a service
 
-After the [Deploy Rambo exercise](/devops-notes/en/kubernetes/deploymenty/#41--deploy-rambo) two problems remained:
+After the [Deploy Rambo exercise](/devops-notes/en/cvicenia/kubernetes/#41--deploy-rambo) two problems remained:
 
 1. how to expose the application **without `port-forward`**,
 2. how to spread requests **across all pods** — `port-forward` sends everything to one.
@@ -227,49 +226,4 @@ Another LoadBalancer service already uses the same port on the node (e.g. 8080),
 
 ## Exercises
 
-### 5.1 · Make Rambo Online
-
-Create three services from the `rambo` deployment. The app listens on port 8000 in the container.
-
-- `rambo-cl` of type ClusterIP, reachable in the cluster on port 8080,
-- `rambo-np` of type NodePort, also on port 8080 in the cluster,
-- `rambo-lb` of type LoadBalancer, reachable from outside on port 8080.
-
-Check them with a browser, `curl`/`http`, or `port-forward`. Afterwards delete everything.
-
-<p class="practises">Practises: `expose`, `--type`, `--target-port`, reaching each type.</p>
-
-<Solution>
-```bash
-kubectl expose deployment rambo --name rambo-cl --type ClusterIP \
-  --port 8080 --target-port 8000
-kubectl expose deployment rambo --name rambo-np --type NodePort \
-  --port 8080 --target-port 8000
-kubectl expose deployment rambo --name rambo-lb --type LoadBalancer \
-  --port 8080 --target-port 8000
-
-kubectl get svc
-kubectl port-forward --address 0.0.0.0 svc/rambo-cl 8081:8080   # ClusterIP
-http "$HOST_IP:<NodePort>"                                         # NodePort from get svc
-http "$HOST_IP:8080"                                               # LoadBalancer
-
-kubectl delete svc rambo-cl rambo-np rambo-lb
-```
-
-If `rambo-lb` hangs at `<pending>`, port 8080 is held by another LoadBalancer service (e.g. from the weather demo) — delete it.
-</Solution>
-
-### 5.2 · Morning: Rambo behind a load balancer
-
-From the `bletvaska/rambo:1` image, run a deployment with four replicas and a service `rambo-lb` of type LoadBalancer on port 8080 (Rambo listens on 8000). Refresh the page and watch whether the pod's hostname changes.
-
-<p class="practises">Practises: deployment + service in one go, load distribution.</p>
-
-<Solution>
-```bash
-kubectl create deployment rambo --image bletvaska/rambo:1 --replicas 4
-kubectl expose deployment rambo --port 8080 --target-port 8000 \
-  --type LoadBalancer --name rambo-lb
-# http://<IP>:8080 — the pod's IP address and hostname change as you refresh
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Kubernetes](/devops-notes/en/cvicenia/kubernetes/#5--services) page with the rest of the course: 2 exercises, about 15 min in total.

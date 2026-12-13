@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - `helm search hub nginx` searches **Artifact Hub**, `helm search repo nginx` the **repositories you've added**. Searching is easier on the web at [artifacthub.io ↗](https://artifacthub.io/).
@@ -210,66 +209,4 @@ The chart name is `repository/chart`, so `helm search repo bitnami/` (searching 
 
 ## Exercises
 
-### 2.1 · Find Nginx
-
-On Artifact Hub, find the Nginx chart from Bitnami. Find its latest chart version, app version, when it was updated, and its security report. Then get the chart version and app version from the command line.
-
-<p class="practises">Practises: Artifact Hub, `helm search hub`, `helm search repo`.</p>
-
-<Solution>
-
-On [artifacthub.io ↗](https://artifacthub.io/) search for `nginx`, filter *Kind: Helm charts*, publisher Bitnami. Versions and dates are on the right, the *Security report* below them.
-
-```bash
-helm search hub nginx | grep bitnami
-# or through an added repository:
-helm repo add bitnami https://charts.bitnami.com/bitnami
-helm repo update
-helm search repo bitnami/nginx
-```
-
-</Solution>
-
-### 2.2 · A second repository
-
-Add the `krakazyabra` repository (`https://krakazyabra.github.io/microservices`), check it in the list, search for `nginx` in all repositories and then only in `bitnami`. Finally remove the repository.
-
-<p class="practises">Practises: `helm repo add`, `list`, `remove`, `helm search repo`.</p>
-
-<Solution>
-
-```bash
-helm repo add krakazyabra https://krakazyabra.github.io/microservices
-helm repo list
-helm search repo nginx              # bitnami/… and krakazyabra/nginx
-helm search repo bitnami/nginx      # bitnami only
-helm repo remove krakazyabra
-helm repo list                      # only bitnami is left
-```
-
-</Solution>
-
-### 2.3 · How many versions?
-
-Find how many versions of `bitnami/nginx` the repository has and which of them contain Nginx 1.29.2.
-
-<p class="practises">Practises: `--versions`, `awk`, `wc`.</p>
-
-<Solution variant="hint">
-The output columns are separated by tabs and spaces — `awk` splits them itself: `$1` is the name, `$2` the chart version, `$3` the app version.
-</Solution>
-
-<Solution>
-
-```bash
-helm search repo bitnami/nginx --versions | awk '$1 == "bitnami/nginx"' | wc -l
-helm search repo bitnami/nginx --versions | awk '$1 == "bitnami/nginx" && $3 == "1.29.2" {print $2}'
-# 22.2.1
-# 22.1.1
-# 22.0.11
-# 22.0.10
-```
-
-The condition `$1 == "bitnami/nginx"` excludes `nginx-ingress-controller` and `nginx-intel`. When checked in December 2026 the repository had 287 versions of the chart; the number keeps growing.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Helm](/devops-notes/en/cvicenia/helm/#2--repositories) page with the rest of the course: 3 exercises, about 15 min in total.

@@ -1,0 +1,970 @@
+---
+title: "GitLab CI/CD"
+description: "24 exercises from the GitLab CI/CD course, about 5 h 52 min in total."
+kind: exercises
+sidebar:
+  order: 3
+  label: "GitLab CI/CD"
+  badge:
+    text: TAC
+    variant: tip
+---
+
+import Solution from '../../../../components/Solution.astro';
+import Duration from '../../../../components/Duration.astro';
+
+All exercises from the chapters of the [GitLab CI/CD](/devops-notes/en/gitlab-cicd/) course in one place. Each has an estimate of how long it should take when you do it yourself and already know the material. At the TAC, GitLab CI/CD gets **45 minutes**.
+
+| Chapter | Exercises | Time |
+| --- | --- | --- |
+| [1 · CI/CD and DevOps](#1--cicd-and-devops) | 1 | ~10 min |
+| [2 · A first pipeline](#2--a-first-pipeline) | 2 | ~7 min |
+| [3 · Runners](#3--runners) | 1 | ~20 min |
+| [4 · Cache and artifacts](#4--cache-and-artifacts) | 2 | ~30 min |
+| [5 · Controlling jobs](#5--controlling-jobs) | 1 | ~30 min |
+| [6 · Status and schedules](#6--status-and-schedules) | 2 | ~20 min |
+| [7 · Pipeline types and needs](#7--pipeline-types-and-needs) | 1 | ~25 min |
+| [8 · Variables](#8--variables) | 1 | ~15 min |
+| [9 · SSH from a pipeline](#9--ssh-from-a-pipeline) | 1 | ~20 min |
+| [10 · GitLab Pages](#10--gitlab-pages) | 2 | ~30 min |
+| [11 · Environments](#11--environments) | 1 | ~25 min |
+| [12 · Debugging](#12--debugging) | 1 | ~5 min |
+| [13 · Services](#13--services) | 1 | ~25 min |
+| [14 · Triggering via API](#14--triggering-via-api) | 2 | ~25 min |
+| [15 · Container Registry](#15--container-registry) | 1 | ~20 min |
+| [16 · Webhooks](#16--webhooks) | 1 | ~10 min |
+| [17 · Tags and releases](#17--tags-and-releases) | 1 | ~10 min |
+| [18 · Package Registry](#18--package-registry) | 1 | ~20 min |
+| [19 · REST API](#19--rest-api) | 1 | ~5 min |
+
+## 1 · CI/CD and DevOps
+
+<p class="exercise-source">From the chapter [CI/CD and DevOps](/devops-notes/en/gitlab-cicd/ci-cd-a-devops/) · 1 exercise · about 10 min</p>
+
+### 1.1 · Your project's pipeline
+
+<Duration min={10} />
+
+Pick a project you work on (or make up a simple web application). Write what each part of the pipeline would do: source, build, test, deploy. Which steps would be CI and which CD? Would it be delivery or deployment?
+
+<p class="practises">Practises: `SDLC`, `CI`, `CD`.</p>
+
+<Solution>
+An example for a Python web application:
+
+- **source** — a Git repository in GitLab, branch `main`,
+- **build** — `pip install`, packaging into a Docker image,
+- **test** — unit tests (`pytest`), a linter,
+- **deploy** — deploying the image to staging, then to production.
+
+Build and tests are **CI**, deployment is **CD**. If a person sends it to production with a button, it's continuous **delivery**; if everything happens by itself, continuous **deployment**.
+</Solution>
+
+## 2 · A first pipeline
+
+<p class="exercise-source">From the chapter [A first pipeline](/devops-notes/en/gitlab-cicd/prva-pipeline/) · 2 exercises · about 7 min</p>
+
+### 2.1 · Hello world
+
+<Duration min={5} />
+
+From the slides (Lab): create a new project with a `.gitlab-ci.yml`:
+
+- use the Docker image `busybox`,
+- the job is called `welcome`,
+- the script prints `echo "Ahoj svet"` ("hello world").
+
+Commit and look at the pipeline result and the job log.
+
+<p class="practises">Practises: `.gitlab-ci.yml`, `image`, `script`, the Pipeline editor.</p>
+
+<Solution variant="hint">
+You only need `image` and one job with a `script`. No `stages` needed.
+</Solution>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+welcome:
+  script:
+    - echo "Ahoj svet"
+```
+
+The job has no `stage`, so it's in the `test` stage. In *Build → Pipelines* click the pipeline and the `welcome` job — the log shows `$ echo "Ahoj svet"` and below it `Ahoj svet`.
+</Solution>
+
+### 2.2 · A commit without a pipeline
+
+<Duration min={2} />
+
+Edit `README.md` so that no pipeline runs. Check in *Build → Pipelines*.
+
+<p class="practises">Practises: `[skip ci]`.</p>
+
+<Solution>
+Write e.g. `Update README [skip ci]` in the commit message. A pipeline with the status *skipped* appears in the list.
+</Solution>
+
+## 3 · Runners
+
+<p class="exercise-source">From the chapter [Runners](/devops-notes/en/gitlab-cicd/runnery/) · 1 exercise · about 20 min</p>
+
+### 3.1 · Your own runner
+
+<Duration min={20} />
+
+On Linux with Docker (a VM, a server), install `gitlab-runner`, register it to the project from [exercise 2.1](/devops-notes/en/cvicenia/gitlab-cicd/#21--hello-world) with the Docker executor and a tag of your choice, and send the `welcome` job to it. Check in the job log that it ran on your runner.
+
+<p class="practises">Practises: `gitlab-runner register`, `verify`, `tags`.</p>
+
+<Solution variant="hint">
+The order: Docker → GitLab's repository and `apt install gitlab-runner` → *Create project runner* → `gitlab-runner register` as root → `verify` → `tags` in the job.
+</Solution>
+
+<Solution>
+```bash
+sudo -s
+docker run hello-world
+wget -qO - https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh | bash
+apt install -y gitlab-runner
+gitlab-runner register --url https://gitlab.com --token <RUNNER_TOKEN>
+#   URL: Enter, name: skolenie, executor: docker, image: busybox
+gitlab-runner verify
+```
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+welcome:
+  script:
+    - echo "Ahoj svet"
+  tags:
+    - skolenie
+```
+
+The job log shows `Running with gitlab-runner … on skolenie …`. If the job hangs in *pending*, check that the runner is online and has the tag `skolenie`.
+</Solution>
+
+## 4 · Cache and artifacts
+
+<p class="exercise-source">From the chapter [Cache and artifacts](/devops-notes/en/gitlab-cicd/cache-a-artefakty/) · 2 exercises · about 30 min</p>
+
+### 4.1 · The calculator
+
+<Duration min={20} />
+
+Create a project with `calc.c` and `test.sh` and a pipeline with the stages `syntax`, `build`, `test`, `deploy` so that `testing` passes and the `calc` binary can be downloaded from the `testing` job.
+
+<p class="practises">Practises: `stages`, `cache`, `artifacts`, `dos2unix`.</p>
+
+<Solution variant="hint">
+Both `compile` and `testing` need a `cache` with `./calc`, and `testing` also needs `artifacts`. If the test fails with exit code 2, look at the line endings.
+</Solution>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+image: ubuntu
+
+stages:
+  - syntax
+  - build
+  - test
+  - deploy
+
+check:
+  stage: syntax
+  script:
+    - apt update && apt install -y gcc
+    - gcc -fsyntax-only calc.c
+
+compile:
+  stage: build
+  script:
+    - apt update && apt install -y gcc
+    - gcc -o calc calc.c
+  cache:
+    paths:
+      - ./calc
+
+testing:
+  stage: test
+  script:
+    - apt update && apt install -y dos2unix
+    - dos2unix -O test.sh | bash
+  cache:
+    paths:
+      - ./calc
+  artifacts:
+    paths:
+      - ./calc
+
+upload:
+  stage: deploy
+  script:
+    - echo "upload to server...."
+```
+
+This is the state from the course. `calc.c` and `test.sh` were tested locally (gcc): the test returns 0, and the `\r\n` version ends with code 2 as on the course.
+</Solution>
+
+### 4.2 · Artifacts only
+
+<Duration min={10} />
+
+Change the pipeline from 4.1 so that the binary reaches `testing` through an artifact from `compile`, not the cache.
+
+<p class="practises">Practises: `artifacts`, passing results between stages.</p>
+
+<Solution>
+```yaml
+compile:
+  stage: build
+  script:
+    - apt update && apt install -y gcc
+    - gcc -o calc calc.c
+  artifacts:
+    paths:
+      - ./calc
+
+testing:
+  stage: test
+  script:
+    - apt update && apt install -y dos2unix
+    - dos2unix -O test.sh | bash
+```
+
+Jobs in later stages download the artifacts from earlier stages automatically, so `testing` has `./calc`. On top of that, the binary can be downloaded from the `compile` job.
+</Solution>
+
+## 5 · Controlling jobs
+
+<p class="exercise-source">From the chapter [Controlling jobs](/devops-notes/en/gitlab-cicd/riadenie-jobov/) · 1 exercise · about 30 min</p>
+
+### 5.1 · Pipelines (end-of-day lab)
+
+<Duration min={30} />
+
+The task from the instructor's document:
+
+1. Create a new project.
+2. Create the stages `build`, `test`, `deploy`.
+3. Before anything, run `apt update`.
+4. Use the Docker image `ubuntu`.
+5. In the `build` stage, create a job `compiling` that compiles `gcc -o ./binary/demo demo.c`.
+   - Put a "funny" `demo.c` program in the repository:
+
+     ```c title="demo.c"
+     #include <stdio.h>
+
+     int main(void) {
+         printf("Hello World\n");
+         return 0;
+     }
+     ```
+
+   - Install the `gcc` package (`apt update; apt install -y gcc`).
+6. In the `test` stage, create a job `testing_file` that tests whether the file `./binary/demo` exists:
+
+   ```bash
+   if test -f ./binary/demo
+   then
+       exit 0
+   else
+       exit 1
+   fi
+   ```
+
+7. In the `deploy` stage, create a job `uploading` that saves the build results into artifacts.
+8. Create a job that deletes the binary folder on any error, stage `deploy`.
+
+<p class="practises">Practises: `stages`, `before_script`, `artifacts`, `when: on_failure`.</p>
+
+<Solution variant="hint">
+`gcc -o ./binary/demo` doesn't create the `binary/` folder — you need `mkdir -p binary`. The binary reaches `testing_file` as an artifact from `compiling`. The clean-up job has `when: on_failure`.
+</Solution>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+image: ubuntu
+
+stages:
+  - build
+  - test
+  - deploy
+
+before_script:
+  - apt update
+
+compiling:
+  stage: build
+  script:
+    - apt install -y gcc
+    - mkdir -p binary
+    - gcc -o ./binary/demo demo.c
+  artifacts:
+    paths:
+      - binary/
+
+testing_file:
+  stage: test
+  script:
+    - |
+      if test -f ./binary/demo
+      then
+          exit 0
+      else
+          exit 1
+      fi
+
+uploading:
+  stage: deploy
+  script:
+    - echo "uploading ./binary/demo"
+  artifacts:
+    paths:
+      - binary/
+
+cleanup:
+  stage: deploy
+  script:
+    - rm -rf ./binary
+  when: on_failure
+```
+
+- `mkdir -p binary` — without it `gcc` fails because the output folder doesn't exist (checked locally).
+- `testing_file` and `uploading` get `binary/` automatically as an artifact from `compiling`. `uploading` stores it again as its own downloadable artifact.
+- `- |` is a multi-line command in YAML. A shorter test is `- test -f ./binary/demo` — `test` itself returns 0 or 1.
+- `cleanup` runs only on an error. When everything is fine, it's *skipped*.
+
+The build and test scripts were tested locally and the YAML was checked with a parser. The pipeline wasn't run on GitLab.
+</Solution>
+
+## 6 · Status and schedules
+
+<p class="exercise-source">From the chapter [Pipeline status and schedules](/devops-notes/en/gitlab-cicd/stav-pipeline/) · 2 exercises · about 20 min</p>
+
+### 6.1 · Status and schedule
+
+<Duration min={5} />
+
+From the slides (Lab):
+
+- look at the status of earlier failed pipelines and the log of the failed job,
+- run the last successful job again,
+- schedule a pipeline that runs every day at 02:00.
+
+<p class="practises">Practises: *Pipelines*, *Retry*, *Pipeline schedules*, cron.</p>
+
+<Solution>
+1. *Build → Pipelines* — a pipeline with the status *failed*, click the red job → the log (the error and the *exit code* are usually at the end).
+2. On the page of a successful job, the **Retry** button.
+3. *Build → Pipeline schedules → New schedule*: description e.g. `nightly build`, *Custom* `0 2 * * *`, your time zone, branch `main`, *Activated* → *Create pipeline schedule*. The list shows the next run time; the ▶ button tries it right away.
+</Solution>
+
+### 6.2 · Java Hello World
+
+<Duration min={15} />
+
+From the slides (Lab):
+
+1. Clone the repository `https://github.com/kriru/firstJava.git` into a new project.
+2. Use the `ubuntu` image and install the `default-jdk` package.
+3. The pipeline compiles and runs `HelloWorld.java` — `javac HelloWorld.java`, `java HelloWorld`.
+4. Download the compiled `HelloWorld.class` as an artifact and run it on your machine.
+
+<p class="practises">Practises: *Import project*, `artifacts`, Java in a container.</p>
+
+<Solution variant="hint">
+*Import project → Repository by URL*. One job is enough: `apt update && apt install -y default-jdk`, `javac`, `java`, and `artifacts` with `HelloWorld.class`.
+</Solution>
+
+<Solution>
+The instructor's solution (sent on the course untested; students found a typo `scripts:` instead of `script:`, fixed here):
+
+```yaml title=".gitlab-ci.yml"
+image: ubuntu
+
+run:
+  script:
+    - apt update && apt install -y default-jdk
+    - javac HelloWorld.java
+    - java HelloWorld
+  artifacts:
+    paths:
+      - HelloWorld.class
+```
+
+Run the downloaded `HelloWorld.class` with `java HelloWorld` in the folder where the file is. If you have an **older Java** at home, it won't run a class compiled by a newer one — a student solved it with `javac --release 8 HelloWorld.java` (Java 8 bytecode also runs on newer versions).
+
+The pipeline wasn't run while writing the notes (no Java or runner available); it passed for students on the course.
+</Solution>
+
+## 7 · Pipeline types and needs
+
+<p class="exercise-source">From the chapter [Pipeline types and needs](/devops-notes/en/gitlab-cicd/typy-pipeline/) · 1 exercise · about 25 min</p>
+
+### 7.1 · Compile and execute on two runners
+
+<Duration min={25} />
+
+From the slides (Lab):
+
+- a pipeline with the stages `compile` and `execute` for the project `https://github.com/kriru/firstJava.git`,
+- `compiling` (stage `compile`): `javac HelloWorld.java`; `executing` (stage `execute`): `java HelloWorld`; pass `HelloWorld.class` on,
+- each stage has **two jobs** — the first on a shared runner, the second on yours,
+- make the pipeline as fast as possible. Compare the results.
+
+<p class="practises">Practises: `needs`, `tags`, `artifacts`, choosing an image.</p>
+
+<Solution variant="hint">
+An image with a JDK (`eclipse-temurin:21-jdk`). Two jobs in each stage — one without `tags`, the other with your runner's tag. `needs` ties each `execute` to "its" `compile`, so the chains don't wait for each other.
+</Solution>
+
+<Solution>
+A student's solution from the course:
+
+```yaml title=".gitlab-ci.yml"
+image: eclipse-temurin:21-jdk
+
+stages:
+  - compile
+  - execute
+
+compile_shared:
+  stage: compile
+  script:
+    - javac HelloWorld.java
+  artifacts:
+    paths:
+      - HelloWorld.class
+    expire_in: 1 hour
+
+compile_own:
+  stage: compile
+  tags:
+    - skolenie
+  script:
+    - javac HelloWorld.java
+  artifacts:
+    paths:
+      - HelloWorld.class
+    expire_in: 1 hour
+
+execute_shared:
+  stage: execute
+  needs:
+    - job: compile_shared
+      artifacts: true
+  script:
+    - java HelloWorld
+
+execute_own:
+  stage: execute
+  tags:
+    - skolenie
+  needs:
+    - job: compile_own
+      artifacts: true
+  script:
+    - java HelloWorld
+```
+
+- `needs` with `artifacts: true` — `execute_own` waits only for `compile_own` and downloads its `HelloWorld.class`,
+- `expire_in: 1 hour` — the artifact is deleted after an hour (saves space),
+- the slide mentions a `cache` with `HelloWorld.class`; artifacts with `needs` are more reliable (see [Corrections](/devops-notes/en/gitlab-cicd/zdroje/#corrections)).
+
+The pipeline wasn't run while writing the notes; the YAML was checked with a parser.
+</Solution>
+
+## 8 · Variables
+
+<p class="exercise-source">From the chapter [Variables](/devops-notes/en/gitlab-cicd/premenne/) · 1 exercise · about 15 min</p>
+
+### 8.1 · Variables in three places
+
+<Duration min={15} />
+
+Create a project with a job that prints `$CI_JOB_NAME`, a global variable `APP`, its overridden value in the job, a project variable `KEYAPI` (type Variable, visible), and `SUBOR` (type File). Then run the pipeline by hand with a different `KEYAPI` value.
+
+<p class="practises">Practises: `variables`, *Settings → CI/CD → Variables*, *New pipeline*.</p>
+
+<Solution>
+*Settings → CI/CD → Variables → Add variable*: `KEYAPI` (Variable, Visible, value e.g. `https://example.com`), `SUBOR` (File, Visible, value e.g. `skolenie devops`).
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+variables:
+  APP: "super app"
+
+vypis:
+  variables:
+    APP: "ina hodnota"
+  script:
+    - echo "$CI_JOB_NAME"
+    - echo "$APP"
+    - echo "$KEYAPI"
+    - echo "$SUBOR"      # path to the file
+    - cat "$SUBOR"       # content
+```
+
+The log: `vypis`, `ina hodnota`, the URL, the path to the temporary file, `skolenie devops`. Then *Build → Pipelines → New pipeline*, a `KEYAPI` variable with another value → the log shows the new one.
+
+If you leave *Protect variable* on, the variables exist only on a protected branch (`main`).
+</Solution>
+
+## 9 · SSH from a pipeline
+
+<p class="exercise-source">From the chapter [SSH from a pipeline](/devops-notes/en/gitlab-cicd/ssh-z-pipeline/) · 1 exercise · about 20 min</p>
+
+### 9.1 · SSH with a password (sshpass)
+
+<Duration min={20} />
+
+From the slides (Lab — not done on the course):
+
+- a new project with `.gitlab-ci.yml` and your own runner (`tags`, `gitlab-runner register`),
+- UI variables: `LOGIN = devops`, `PASS = password`, `SERVER = <IP>` (the lab machine's IP),
+- a job that uses **sshpass** with `LOGIN`, `PASS`, and the port `PORT` to run a command on the remote machine.
+
+<p class="practises">Practises: project variables, masking, `sshpass`.</p>
+
+<Solution variant="hint">
+The machine needs a `devops` user with a password and password login allowed (`PasswordAuthentication yes`). `sshpass -p "$PASS" ssh …` supplies the password. Instead of `ssh-keyscan`, `-o StrictHostKeyChecking=no` helps.
+</Solution>
+
+<Solution>
+Variables in *Settings → CI/CD → Variables*: `LOGIN`, `PASS` (Masked), `SERVER`, `PORT` (e.g. `22`).
+
+```yaml title=".gitlab-ci.yml"
+image: alpine
+
+remote_date:
+  tags:
+    - skolenie
+  script:
+    - apk add --no-cache openssh-client sshpass
+    - sshpass -p "$PASS" ssh -o StrictHostKeyChecking=no -p "$PORT" "$LOGIN@$SERVER" "date; hostname"
+```
+
+`-o StrictHostKeyChecking=no` skips the yes/no question (convenient, but less safe than `ssh-keyscan`). A password in a variable is weaker than a key — use keys in production. The solution wasn't run.
+</Solution>
+
+## 10 · GitLab Pages
+
+<p class="exercise-source">From the chapter [GitLab Pages](/devops-notes/en/gitlab-cicd/gitlab-pages/) · 2 exercises · about 30 min</p>
+
+### 10.1 · Hello world on Pages
+
+<Duration min={10} />
+
+Create a project from the *Pages/Plain HTML* template, run the pipeline, open the site, then change the heading in `public/index.html` to "Ahoj svet" and check the change on the site.
+
+<p class="practises">Practises: project templates, `pages`, *Deploy → Pages*.</p>
+
+<Solution>
+*New project → Create from template → Pages/Plain HTML*. *Build → Pipelines → New pipeline → Run*. *Deploy → Pages → Visit site*. Then *Code → Repository → public/index.html → Edit*, change the `<h1>`, *Commit changes*. The pipeline runs by itself (a commit to `main`); when it finishes, reload the site.
+</Solution>
+
+### 10.2 · Documentation from XML (Publican)
+
+<Duration min={20} />
+
+From the slides (Lab XML → HTML) — Publican turns DocBook XML into a website (also PDF, EPUB):
+
+1. Create a new **blank** project.
+2. `.gitlab-ci.yml`: the `fedora:32` image, a `pages` job, commands:
+   - `yum -y install publican-doc publican wget`
+   - `wget <DEVOPS_TAR_URL>` — the `devops.tar` archive with a sample book (the link was in the instructor's materials)
+   - `tar xvf devops.tar`, `cd devops`
+   - `publican build --langs en-US --formats html-single`
+   - `test -d ../public || mkdir ../public`
+   - `cp -r tmp/en-US/html-single/* ../public/`
+3. Artifact: `public`.
+4. The result: *Deploy → Pages*.
+
+<p class="practises">Practises: `pages`, generating a site in a pipeline.</p>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+image: fedora:32
+
+pages:
+  script:
+    - yum -y install publican-doc publican wget
+    - wget <DEVOPS_TAR_URL>
+    - tar xvf devops.tar
+    - cd devops
+    - publican build --langs en-US --formats html-single
+    - test -d ../public || mkdir ../public
+    - cp -r tmp/en-US/html-single/* ../public/
+  artifacts:
+    paths:
+      - public
+```
+
+The archive contains the book's XML files (`devops.xml`, `Book_Info.xml`, `Chapter.xml`, `Preface.xml`…). The site is built from the archive — if you wanted to edit it, unpack it into the repository and drop `wget` and `tar` from the pipeline. The result is a single HTML page with the whole book. Instead of `html-single` you could use e.g. `pdf`.
+
+The pipeline wasn't run while writing the notes (the archive's address isn't in the notes).
+</Solution>
+
+## 11 · Environments
+
+<p class="exercise-source">From the chapter [Environments](/devops-notes/en/gitlab-cicd/prostredia/) · 1 exercise · about 25 min</p>
+
+### 11.1 · An environment for each branch
+
+<Duration min={25} />
+
+The lab builds on GitLab Pages from day 2. Put an `index.html` in the repository. The pipeline copies it to `public/<branch>` — each branch into its own subfolder — and deploys it to an environment:
+
+- on the main branch, the `main` environment,
+- on other branches, the `branch` environment,
+- the environment's `url` leads to that branch's page on Pages.
+
+Create a second branch and check both links in *Operate → Environments*.
+
+<p class="practises">Practises: `environment`, `only`/`except`, `$CI_COMMIT_REF_NAME`, `$CI_PAGES_URL`, a global `cache`.</p>
+
+<Solution variant="hint">
+`mkdir -p public/$CI_COMMIT_REF_NAME` and `cp index.html public/$CI_COMMIT_REF_NAME`. `url: $CI_PAGES_URL/$CI_COMMIT_REF_NAME`. For `pages` to see `public` from the deploy job, use a global `cache` and put `pages` in the **last** stage.
+</Solution>
+
+<Solution>
+The solution from the course (fixed with the `stage: page` on `pages` that a student noticed):
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+stages:
+  - test
+  - build
+  - deploy
+  - page
+
+cache:
+  paths:
+    - public
+
+job1:
+  stage: deploy
+  environment:
+    name: branch
+    url: $CI_PAGES_URL/$CI_COMMIT_REF_NAME
+  except:
+    - main
+  script:
+    - mkdir -p public/$CI_COMMIT_REF_NAME
+    - cp index.html public/$CI_COMMIT_REF_NAME
+
+job2:
+  stage: deploy
+  environment:
+    name: main
+    url: $CI_PAGES_URL/$CI_COMMIT_REF_NAME
+  only:
+    - main
+  script:
+    - mkdir -p public/$CI_COMMIT_REF_NAME
+    - cp index.html public/$CI_COMMIT_REF_NAME
+
+pages:
+  stage: page
+  script: echo
+  artifacts:
+    paths:
+      - public
+```
+
+Without a `stage`, `pages` would belong to the `test` stage and run **before** the deploy jobs.
+
+A student got a **404** when opening the address from *Deploy → Pages*. The page is in a subfolder, so there's nothing at the root address — add `/main` (or the branch name). The link from *Environments* works because its `url` includes the subfolder.
+
+The pipeline wasn't run while writing the notes; the YAML was checked with a parser.
+</Solution>
+
+## 12 · Debugging
+
+<p class="exercise-source">From the chapter [Debugging pipelines](/devops-notes/en/gitlab-cicd/ladenie/) · 1 exercise · about 5 min</p>
+
+### 12.1 · Trace
+
+<Duration min={5} />
+
+From the slides (Lab): pick your favourite project (not the current one) and run its pipeline with debug trace — for one job only.
+
+<p class="practises">Practises: `CI_DEBUG_TRACE`, `variables` in a job.</p>
+
+<Solution>
+Add to one job:
+
+```yaml
+  variables:
+    CI_DEBUG_TRACE: "true"
+```
+
+Commit and compare this job's log with the others — lines starting with `+`, variable exports, and the runner's commands appear. The other jobs have a normal log because the variable is only in one job. Remove the variable after trying it.
+</Solution>
+
+## 13 · Services
+
+<p class="exercise-source">From the chapter [Services](/devops-notes/en/gitlab-cicd/sluzby/) · 1 exercise · about 25 min</p>
+
+### 13.1 · The sample database
+
+<Duration min={25} />
+
+From the slides (Lab):
+
+- a pipeline with a MySQL service,
+- import the sample data `mysqlsampledatabase.zip` (the **classicmodels** database from [mysqltutorial.org ↗](https://www.mysqltutorial.org/mysql-sample-database.aspx); the instructor linked their own copy),
+- select all data from the `customers` table of the `classicmodels` database.
+
+The hint from the slide:
+
+```bash
+unzip mysqlsampledatabase.zip
+cat mysqlsampledatabase.sql | mysql --skip-ssl -u root --password=heslo -h mysql
+echo "select * from customers" | mysql --skip-ssl -u root --password=heslo -h mysql classicmodels
+```
+
+(`heslo` = "password".)
+
+<p class="practises">Practises: `services`, the `mysql` image's variables, a MySQL client in a job.</p>
+
+<Solution variant="hint">
+You can download the file on your machine and commit the `.sql` to the repository, or download it in the job with `wget` (without `-O`, so it keeps its original name) and unpack it with `unzip`. Don't forget `-h "$MYSQL_HOST"` — otherwise the client looks for a server in the job's own container.
+</Solution>
+
+<Solution>
+A student's solution from the course (the `.sql` committed to the repository root):
+
+```yaml title=".gitlab-ci.yml"
+variables:
+  MYSQL_DATABASE: "classicmodels"
+  MYSQL_ROOT_PASSWORD: "heslo"
+  MYSQL_USER: "username"
+  MYSQL_PASSWORD: "dbpass"
+  MYSQL_HOST: "mysql"
+
+test:
+  image: python:latest
+  services:
+    - name: mysql:5.7
+      alias: mysql
+  script:
+    - apt-get update && apt-get install -y git curl libmcrypt-dev default-mysql-client
+    - mysql --version
+    - sleep 10
+    - cat mysqlsampledatabase.sql | mysql --skip-ssl -u root --password="$MYSQL_ROOT_PASSWORD" -h "$MYSQL_HOST"
+    - echo "SELECT * FROM customers;" | mysql --skip-ssl -u root --password="$MYSQL_ROOT_PASSWORD" -h "$MYSQL_HOST" classicmodels
+```
+
+- `services` in its long form — `name` and `alias` (the host name),
+- the `.sql` script creates and fills `classicmodels` itself, so the import has no database name; the `SELECT` does,
+- if you download the `.sql` in the job: `wget <URL>` and `unzip mysqlsampledatabase.zip` before the import (the `python` image needs `unzip` installed).
+
+Mistakes students ran into:
+
+- **`https` instead of `http`** in `wget` of the instructor's link — the server had no HTTPS,
+- **a missing `-h "$MYSQL_HOST"`** — the client tried to connect to a local server in the job's container,
+- **an SSL error** — `--skip-ssl` helped, as in the demo,
+- **`create database kurz` from the demo** — the database already existed; comment the line out with `#`,
+- **a user without privileges** — for importing a whole database, `-u root` with `$MYSQL_ROOT_PASSWORD` is simpler.
+
+The pipeline wasn't run while writing the notes; on the course it printed the whole `customers` table for students.
+</Solution>
+
+## 14 · Triggering via API
+
+<p class="exercise-source">From the chapter [Triggering through the API](/devops-notes/en/gitlab-cicd/triggre/) · 2 exercises · about 25 min</p>
+
+### 14.1 · A trigger from your own computer
+
+<Duration min={10} />
+
+From the slides (Lab):
+
+- pick a project with a working pipeline,
+- add a trigger token and run the pipeline with a variable `DEVOPS` with the value `vikend` ("weekend"),
+- run it from your own computer (curl for Windows is on [curl.se ↗](https://curl.se/windows/); Windows 10/11 already include it).
+
+<p class="practises">Practises: *Pipeline trigger tokens*, `curl`, `variables[…]`.</p>
+
+<Solution>
+```bash
+curl -X POST --fail \
+     -F token=<TOKEN> \
+     -F ref=main \
+     -F "variables[DEVOPS]=vikend" \
+     https://gitlab.com/api/v4/projects/<ID>/trigger/pipeline
+```
+
+To see that the variable arrived, add e.g. `- echo "DEVOPS=$DEVOPS"` to the pipeline. In Windows cmd, write the command on one line (or replace `\` with `^`).
+</Solution>
+
+### 14.2 · A pipeline from another project
+
+<Duration min={15} />
+
+From the slides (Lab): run the pipeline of project B from a job in project A. Use the `alpine/curl` image.
+
+<p class="practises">Practises: trigger tokens, project variables, `$CI_API_V4_URL`.</p>
+
+<Solution variant="hint">
+Create a trigger token in project B. In project A, store it as a masked variable (e.g. `B_TRIGGER_TOKEN`), and a job in A calls `curl` on project B's `trigger/pipeline`.
+</Solution>
+
+<Solution>
+Project A, `.gitlab-ci.yml`:
+
+```yaml
+trigger_b:
+  image:
+    name: alpine/curl
+    entrypoint: [""]
+  script:
+    - curl -X POST --fail -F token="$B_TRIGGER_TOKEN" -F ref=main "$CI_API_V4_URL/projects/<ID_B>/trigger/pipeline"
+```
+
+- `$CI_API_V4_URL` is the predefined API address (`https://gitlab.com/api/v4`),
+- the `alpine/curl` image has `curl` as its ENTRYPOINT. `entrypoint: [""]` turns it off so the runner runs the job's script in a shell,
+- the token is in a masked variable of project A (*Settings → CI/CD → Variables*).
+
+The solution wasn't run; something similar worked for students on the course. Another way without a job — a webhook — is in the [Webhooks](/devops-notes/en/gitlab-cicd/webhooky/#another-projects-pipeline-through-a-webhook) chapter.
+</Solution>
+
+## 15 · Container Registry
+
+<p class="exercise-source">From the chapter [Container Registry](/devops-notes/en/gitlab-cicd/container-registry/) · 1 exercise · about 20 min</p>
+
+### 15.1 · A Dockerfile that computes
+
+<Duration min={20} />
+
+From the slides (Lab):
+
+- create a Dockerfile that computes **2 + 3** and prints the result,
+- the pipeline builds it, pushes it to the registry, and runs it,
+- try the image on a shared runner.
+
+The instructor recommended debugging the Dockerfile locally first (e.g. on the lab machine) — debugging in a pipeline takes long.
+
+<p class="practises">Practises: `Dockerfile`, `docker build`/`push`/`run` in a pipeline, the Container Registry.</p>
+
+<Solution variant="hint">
+`FROM busybox` and a `CMD` with shell arithmetic `$((2+3))` are enough. The pipeline can be the same as in the demo.
+</Solution>
+
+<Solution>
+```dockerfile title="Dockerfile"
+FROM busybox
+CMD ["sh", "-c", "echo $((2+3))"]
+```
+
+- `sh -c` runs the string in a shell; `$((2+3))` is shell arithmetic,
+- in the form `CMD ["echo", "$((2+3))"]` the expression wouldn't be evaluated — without a shell, variables and arithmetic aren't expanded.
+
+The pipeline is the same as in the demo above. The `run` job prints `5`.
+
+The expression `sh -c 'echo $((2+3))'` was tested locally (it prints `5`); the image and pipeline weren't run (no Docker available).
+</Solution>
+
+## 16 · Webhooks
+
+<p class="exercise-source">From the chapter [Webhooks](/devops-notes/en/gitlab-cicd/webhooky/) · 1 exercise · about 10 min</p>
+
+### 16.1 · A webhook runs another project
+
+<Duration min={10} />
+
+From the slides (Lab): in project (1), create a webhook that runs the pipeline of another project (2) on a push or commit.
+
+- add a trigger token in project 2,
+- the URL: `$CI_API_V4_URL/projects/<ID>/ref/main/trigger/pipeline?token=<TOKEN>`.
+
+<p class="practises">Practises: *Webhooks*, *Pipeline trigger tokens*.</p>
+
+<Solution>
+1. Project 2: *Settings → CI/CD → Pipeline trigger tokens → Add new token*. Below the token is the *Use webhook* example — copy the URL and fill in the token and branch (`main`/`master`). Project 2 needs a `.gitlab-ci.yml`.
+2. Project 1 (can be completely empty, with no pipeline): *Settings → Webhooks → Add new webhook* — the URL from step 1, *Trigger: Push events* → *Add webhook*.
+3. Add a file to project 1. Project 2's *Build → Pipelines* gains a pipeline started by the trigger.
+
+The token and the webhook are in different menus: the token in the target project's *CI/CD*, the webhook in the source project's *Webhooks*.
+</Solution>
+
+## 17 · Tags and releases
+
+<p class="exercise-source">From the chapter [Tags and releases](/devops-notes/en/gitlab-cicd/vydania/) · 1 exercise · about 10 min</p>
+
+### 17.1 · Releases
+
+<Duration min={10} />
+
+From the slides (Lab):
+
+- create a manual release of your favourite project,
+- create a release from CI in another project.
+
+<p class="practises">Practises: *Tags*, *Releases*, `release`, `rules`.</p>
+
+<Solution>
+By hand: *Code → Tags → New tag* (`v1.0`, a message) → *Deploy → Releases → New release* (tag `v1.0`, title, notes, a link) → *Create release*.
+
+From CI: add the `ios-release` job from the demo (with the `release-cli` image) to the pipeline and run *New pipeline* with a `RELEASE` variable = `true`. A release named after the commit appears in *Deploy → Releases*.
+</Solution>
+
+## 18 · Package Registry
+
+<p class="exercise-source">From the chapter [Package Registry](/devops-notes/en/gitlab-cicd/package-registry/) · 1 exercise · about 20 min</p>
+
+### 18.1 · HelloWorld in the registry
+
+<Duration min={20} />
+
+From the slides (Lab):
+
+- a pipeline with an image that has a JDK (the slide says `openjdk` — that image no longer exists, see [chapter 7](/devops-notes/en/gitlab-cicd/typy-pipeline/#an-image-with-java)),
+- create a `HelloWorld.java` file:
+
+  ```java
+  public class HelloWorld {
+      public static void main(String[] args) {
+          return;
+      }
+  }
+  ```
+
+- compile it (`javac HelloWorld.java`) and store `HelloWorld.class` in the Package Registry,
+- another job downloads it (`curl`) and runs it (`java HelloWorld`).
+
+<p class="practises">Practises: generic packages, `CI_JOB_TOKEN`, `CI_API_V4_URL`.</p>
+
+<Solution>
+The pipeline from the demo above, with `HelloWorld.java` from the task. (The slide had `return 0;` — that wouldn't compile in a `void` method, hence `return;`.) The program prints nothing, but `java HelloWorld` ends with exit code 0 and the job passes.
+
+The instructor didn't set this exercise on the course — the steps are the same as in the demo.
+</Solution>
+
+## 19 · REST API
+
+<p class="exercise-source">From the chapter [REST API](/devops-notes/en/gitlab-cicd/rest-api/) · 1 exercise · about 5 min</p>
+
+### 19.1 · Pipeline status through the API
+
+<Duration min={5} />
+
+Use the API to print the ID and status of your project's latest pipelines.
+
+<p class="practises">Practises: access tokens, `curl`, `jq`.</p>
+
+<Solution>
+```bash
+curl -s --header "PRIVATE-TOKEN: <TOKEN>" \
+     "https://gitlab.com/api/v4/projects/<ID>/pipelines?per_page=5" \
+  | jq '.[] | {id, status, ref}'
+```
+
+`per_page=5` limits the number of results; `jq '.[] | {…}'` picks three fields from each pipeline. The `jq` filter was tested locally on sample JSON; the API call wasn't run.
+</Solution>

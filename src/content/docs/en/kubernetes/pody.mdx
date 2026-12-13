@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A **pod** is the smallest unit you can deploy in Kubernetes. **A pod is not a container** — it can run several containers that share one IP address.
@@ -201,21 +200,4 @@ Nothing — it's gone and nobody restores it. Restoring needs a deployment (Repl
 
 ## Exercises
 
-### 3.1 · Weather in a pod
-
-Run a pod `weather` from the `bletvaska/weather` image. Print the last two log lines and follow new ones. Find the hostname in the container, the pod's IP address, and which registry the image came from. Expose the app on port 8081 so it works from your computer, then delete the pod.
-
-<p class="practises">Practises: `run`, `logs`, `exec`, `describe`, `port-forward`, `delete`.</p>
-
-<Solution>
-```bash
-kubectl run weather --image bletvaska/weather
-kubectl get pods
-kubectl logs pod/weather --follow --tail 2      # Ctrl+C to stop
-kubectl exec weather -- hostname                # weather
-kubectl describe pod/weather                    # IP: 10.42.…, Image ID: docker.io/bletvaska/weather@sha256:…
-kubectl port-forward --address 0.0.0.0 pod/weather 8081:8000
-# browser: http://<IP>:8081
-kubectl delete pod/weather
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Kubernetes](/devops-notes/en/cvicenia/kubernetes/#3--pods) page with the rest of the course: 1 exercise, about 10 min in total.

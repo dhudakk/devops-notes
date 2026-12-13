@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Headlamp** je webové (aj desktopové) rozhranie pre Kubernetes, nástupca Kubernetes Dashboardu. Do klastra sa inštaluje chartom `headlamp/headlamp`.
@@ -210,50 +209,4 @@ Tokenom service accountu: `kubectl create token headlamp --namespace headlamp`. 
 
 ## Cvičenia
 
-### 7.1 · Headlamp s katalógom
-
-Splň zadanie labáku: Headlamp z repozitára `headlamp`, menný priestor aj release `headlamp`, values z labáku, dostupný na porte 8080 cez LoadBalancer. Over cez `helm` aj `kubectl` a v rozhraní nájdi katalóg aplikácií.
-
-<p class="practises">Precvičíš: `helm repo add`, `install -n --create-namespace -f`, `upgrade --reuse-values`, `kubectl create token`.</p>
-
-<Solution>
-
-```bash
-helm repo add headlamp https://kubernetes-sigs.github.io/headlamp/
-helm repo update
-
-# do headlamp-values.yaml pridaj aj:
-# service:
-#   type: LoadBalancer
-#   port: 8080
-helm install headlamp headlamp/headlamp -n headlamp --create-namespace -f headlamp-values.yaml
-
-helm list -n headlamp
-kubectl get all -n headlamp           # service/headlamp LoadBalancer … 8080:…/TCP
-kubectl create token headlamp --namespace headlamp
-```
-
-V prehliadači `http://<IP>:8080`, vlož token, vľavo **Apps → Artifact Hub**.
-
-</Solution>
-
-### 7.2 · Tri cesty k LoadBalanceru
-
-Headlamp je nainštalovaný iba s values z labáku (ClusterIP). Sprístupni ho najprv cez `kubectl expose`, potom tú službu zmaž a sprav to cez `helm upgrade`. Porovnaj `helm get values headlamp -n headlamp` pred a po upgrade.
-
-<Solution>
-
-```bash
-kubectl expose deploy headlamp -n headlamp --type LoadBalancer \
-  --port 8080 --target-port 4466 --name headlamp-lb
-kubectl get svc -n headlamp
-kubectl delete svc headlamp-lb -n headlamp
-
-helm get values headlamp -n headlamp            # iba values z labáku
-helm upgrade headlamp headlamp/headlamp -n headlamp \
-  --reuse-values --set service.type=LoadBalancer --set service.port=8080
-helm get values headlamp -n headlamp            # navyše service: type, port
-helm history headlamp -n headlamp               # revízia 2
-```
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Helm](/devops-notes/cvicenia/helm/#7--headlamp-cez-helm): 2 cvičenia, spolu ~35 min.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **request** = the guaranteed minimum. The **scheduler** uses it to find a node; when none has enough free, the pod stays **`Pending`**.
@@ -188,45 +187,4 @@ While concatenating, both the old and the new version of the string are briefly 
 
 ## Exercises
 
-### 10.1 · Limits for WordPress
-
-Add `resources` to all three containers in the WordPress manifest: WordPress request `100m`/`128Mi`, limit `500m`/`256Mi`; the database request `100m`/`256Mi`, limit `500m`/`512Mi`; Adminer request `50m`/`64Mi`, limit `200m`/`128Mi`. Apply and check the requests and limits in two ways.
-
-<p class="practises">Practises: `resources`, `describe`, `resource-capacity`.</p>
-
-<Solution>
-```yaml title="WordPress (the database and Adminer likewise)"
-        resources:
-          requests:
-            cpu: 100m
-            memory: 128Mi
-          limits:
-            cpu: 500m
-            memory: 256Mi
-```
-
-```bash
-kubectl apply -f manifest.yaml
-kubectl describe pod -l app=db -n wordpress | grep -A2 -E "Limits|Requests"
-kubectl resource-capacity --pods --namespace wordpress --util
-```
-</Solution>
-
-### 10.2 · Throttling and OOM kill
-
-Deploy weather with a request of `100m`/`128Mi` and a limit of `300m`/`256Mi`. In one pane watch the pods and usage, in another try the infinite loop and then the memory script.
-
-<p class="practises">Practises: `top pods`, `memory.current`, the `OOMKilled` and `CrashLoopBackOff` states.</p>
-
-<Solution>
-```bash
-kubectl apply -f weather.yaml
-watch -n 1 kubectl top pods                       # pane 1
-
-kubectl exec -it deployment/weather -- sh -c 'while true; do date; done'
-# CPU stops around 300m — throttling, the pod keeps running (Ctrl+C)
-
-kubectl exec -it deployment/weather -- sh -c '…the script from the demo…'
-# after ~130 MiB "allocated": OOMKilled, then a restart (RESTARTS 1)
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Kubernetes](/devops-notes/en/cvicenia/kubernetes/#10--requests-and-limits) page with the rest of the course: 2 exercises, about 20 min in total.

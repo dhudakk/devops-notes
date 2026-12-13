@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - DAGs live in **`~/airflow/dags/`**. A DAG is a function with the **`@dag`** decorator from `airflow.sdk` — and you must **call** it at the end of the file.
@@ -44,7 +43,6 @@ Create `weather_scraper.py` in it and go step by step — save the file after ea
    ```python
    from airflow.sdk import dag
 
-
    @dag()
    def main():
        pass
@@ -70,7 +68,6 @@ A DAG can be written in several ways — for example with the `with DAG(...) as 
 from airflow.sdk import dag
 from pendulum import datetime
 
-
 @dag(
     "weather_scraper",
     dag_display_name="Weather Scraper",
@@ -83,7 +80,6 @@ from pendulum import datetime
 )
 def main():
     pass
-
 
 main()
 ```
@@ -177,10 +173,4 @@ When the job must happen at a specific time or the source cannot return historic
 
 ## Exercises
 
-### 9.1 · Cron expressions
-
-Write a `schedule` for: (a) every hour at minute 15, (b) weekdays at 7:30, (c) every 10 minutes, (d) the first of the month at 6:00.
-
-<Solution>
-(a) `15 * * * *`, (b) `30 7 * * 1-5`, (c) `*/10 * * * *`, (d) `0 6 1 * *`. Careful — Airflow evaluates them in UTC.
-</Solution>
+This chapter's exercises are on the [Exercises → Python Advanced](/devops-notes/en/cvicenia/python-advanced/#9--first-dag) page with the rest of the course: 1 exercise, about 5 min in total.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Tag** označí stav všetkých súborov repozitára jedným menom (napr. `v1.0`) namiesto hashov commitov.
@@ -120,17 +119,4 @@ Text odkazu — ľubovoľné meno, pod ktorým sa URL zobrazí.
 
 ## Cvičenia
 
-### 17.1 · Vydania
-
-Zo slajdov (Lab):
-
-- vytvor ručné vydanie svojho obľúbeného projektu,
-- vytvor vydanie z CI v inom projekte.
-
-<p class="practises">Precvičíš: *Tags*, *Releases*, `release`, `rules`.</p>
-
-<Solution>
-Ručne: *Code → Tags → New tag* (`v1.0`, popis) → *Deploy → Releases → New release* (tag `v1.0`, názov, poznámky, odkaz) → *Create release*.
-
-Z CI: pridaj do pipeline job `ios-release` z ukážky (s obrazom `release-cli`) a spusti *New pipeline* s premennou `RELEASE` = `true`. V *Deploy → Releases* pribudne vydanie pomenované podľa commitu.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#17--tagy-a-vydania): 1 cvičenie, spolu ~10 min.

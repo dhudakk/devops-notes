@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 import Pipeline from '../../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -297,76 +296,4 @@ It holds the keypair and security groups that the other projects read through da
 
 ## Exercises
 
-### 14.1 · Job order, locally
-
-Without GitLab: in one directory create two `terraform_data` resources "vm" and "elb" so that "elb" is created only after "vm", although it doesn't refer to "vm" directly.
-
-<p class="practises">Practises: `depends_on` — Terraform's counterpart of `needs`.</p>
-
-<Solution>
-
-```hcl
-resource "terraform_data" "vm" {
-  input = "vm"
-}
-
-resource "terraform_data" "elb" {
-  input      = "elb"
-  depends_on = [terraform_data.vm]
-}
-```
-
-```bash
-terraform apply -auto-approve
-# terraform_data.vm: Creation complete…
-# terraform_data.elb: Creating…
-```
-
-Within one project, `depends_on` (or a reference) handles the order. Between projects (directories with their own state) the pipeline must handle it — `needs`.
-
-</Solution>
-
-### 14.2 · A pipeline with rules
-
-Rewrite `plan:elb` from `only` to `rules` with the same behaviour (merge request or `main`, only when `manifest/04-elb/` changes).
-
-<p class="practises">Practises: `rules`, `changes`, `needs` with `optional`.</p>
-
-<Solution>
-
-```yaml
-plan:elb:
-  stage: plan_elb
-  script:
-    - cd ./manifest/04-elb
-    - terraform init
-    - terraform plan -out=$PLAN
-  artifacts:
-    paths:
-      - ./manifest/04-elb/$PLAN
-  needs:
-    - job: apply:03-multiple-instances
-      optional: true
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH == "main"
-      changes:
-        - manifest/04-elb/**/*
-```
-
-</Solution>
-
-### 14.3 · The full cleanup
-
-Write the exact steps to delete everything from the course at the end (GitLab and the bastion) and what to check along the way.
-
-<p class="practises">Practises: declarative deletion, order, reading the plan.</p>
-
-<Solution>
-
-1. A branch from the current `main`. Comment out everything in `manifest/03-multiple-instances/instances.tf` and `manifest/04-elb/elb.tf`. Commit, push, merge request.
-2. Check the plans in the merge request: `03` → *10 to destroy*, ELB → *6 to destroy*, nothing else.
-3. Merge → on `main` ▶ apply both.
-4. On the bastion: `cd ~/00-tenant-base && terraform plan -destroy` (check: keypair, security group, rules) → `terraform destroy`.
-5. In the OTC console check that nothing with your name is left. The other bastion directories (`01`–`05`) were already deleted on day 3.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Terraform](/devops-notes/en/cvicenia/terraform/#14--load-balancer-in-ci) page with the rest of the course: 3 exercises, about 30 min in total.

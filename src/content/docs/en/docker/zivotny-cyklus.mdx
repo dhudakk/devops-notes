@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A container is a **state machine**: `created` → `running` ⇄ `paused`, `running` → `exited` → `running` …, and finally removed.
@@ -117,41 +116,4 @@ Running and not responding. A crashed container can be restarted automatically; 
 
 ## Exercises
 
-### 5.1 · Walk through all states
-
-In one terminal, watch the state of container `clock` with `watch`. In another, take it through *created*, *running*, *paused*, *running*, *exited*, *running*, and finally remove it with a single command without stopping it.
-
-<p class="practises">Practises: `create`, `start`, `pause`, `unpause`, `stop`, `rm --force`.</p>
-
-<Solution>
-```bash
-# terminal 1
-watch -d -n 1 "docker container inspect --format '{{.State.Status}}' clock"
-
-# terminal 2
-docker container create --name clock bletvaska/clock    # created
-docker container start clock                            # running
-docker container pause clock                            # paused
-docker container unpause clock                          # running
-docker container stop clock                             # exited
-docker container start clock                            # running
-docker container rm --force clock                       # removed
-```
-</Solution>
-
-### 5.2 · Does it survive a restart?
-
-Run two `nginx` containers on ports 8080 and 8081, one with `--restart always`, the other with no policy. Restart Docker (`sudo systemctl restart docker`) and compare their states.
-
-<p class="practises">Practises: `--restart`, behaviour after a daemon restart.</p>
-
-<Solution>
-```bash
-docker container run -d --name web-always --restart always -p 8080:80 nginx
-docker container run -d --name web-none -p 8081:80 nginx
-sudo systemctl restart docker
-docker container ls --all
-# web-always  Up …
-# web-none    Exited …
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Docker](/devops-notes/en/cvicenia/docker/#5--lifecycle) page with the rest of the course: 2 exercises, about 15 min in total.

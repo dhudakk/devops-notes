@@ -1,0 +1,918 @@
+---
+title: "Kubernetes"
+description: "24 cvičení z kurzu Kubernetes, spolu približne 5 h 38 min."
+kind: exercises
+sidebar:
+  order: 4
+  label: "Kubernetes"
+  badge:
+    text: TAC
+    variant: tip
+---
+
+import Solution from '../../../components/Solution.astro';
+import Duration from '../../../components/Duration.astro';
+
+Všetky cvičenia z kapitol kurzu [Kubernetes](/devops-notes/kubernetes/) na jednom mieste. Pri každom je odhad, koľko by malo trvať, keď ho robíš sám a látku už poznáš. Na TAC má Kubernetes **45 minút**.
+
+| Kapitola | Cvičenia | Čas |
+| --- | --- | --- |
+| [2 · Architektúra](#2--architektúra) | 1 | ~3 min |
+| [3 · Pody](#3--pody) | 1 | ~10 min |
+| [4 · Deploymenty](#4--deploymenty) | 2 | ~10 min |
+| [5 · Služby](#5--služby) | 2 | ~15 min |
+| [6 · Aktualizácie](#6--aktualizácie) | 2 | ~30 min |
+| [7 · Menné priestory](#7--menné-priestory) | 2 | ~15 min |
+| [8 · Manifesty](#8--manifesty) | 2 | ~20 min |
+| [9 · WordPress](#9--wordpress) | 1 | ~30 min |
+| [10 · Requesty a limity](#10--requesty-a-limity) | 2 | ~20 min |
+| [11 · Autoškálovanie](#11--autoškálovanie) | 2 | ~25 min |
+| [12 · ConfigMapy a Secrety](#12--configmapy-a-secrety) | 2 | ~55 min |
+| [13 · Ingress](#13--ingress) | 2 | ~40 min |
+| [14 · Perzistencia](#14--perzistencia) | 3 | ~1 h 5 min |
+
+## 2 · Architektúra
+
+<p class="exercise-source">Z kapitoly [Architektúra klastra](/devops-notes/kubernetes/architektura/) · 1 cvičenie · ~3 min</p>
+
+### 2.1 · Spoznaj svoj klaster
+
+<Duration min={3} />
+
+Over, že klient aj server odpovedajú, zisti adresu API servera a nájdi v konfigurácii, ako sa volá klaster a aktuálny kontext.
+
+<p class="practises">Precvičíš: `version`, `cluster-info`, `config view`.</p>
+
+<Solution>
+```bash
+kubectl version              # Client Version aj Server Version
+kubectl cluster-info         # https://127.0.0.1:6443
+kubectl config view          # clusters, contexts, current-context (certifikáty skryté)
+```
+
+V K3s sa klaster aj kontext volajú `default`.
+</Solution>
+
+## 3 · Pody
+
+<p class="exercise-source">Z kapitoly [Pody](/devops-notes/kubernetes/pody/) · 1 cvičenie · ~10 min</p>
+
+### 3.1 · Weather v pode
+
+<Duration min={10} />
+
+Spusti pod `weather` z obrazu `bletvaska/weather`. Vypíš posledné dva riadky logu a sleduj ďalšie. Zisti hostname v kontajneri, IP adresu podu a z akého registra sa obraz stiahol. Sprístupni aplikáciu na porte 8081 tak, aby fungovala z tvojho počítača, a na záver pod zmaž.
+
+<p class="practises">Precvičíš: `run`, `logs`, `exec`, `describe`, `port-forward`, `delete`.</p>
+
+<Solution>
+```bash
+kubectl run weather --image bletvaska/weather
+kubectl get pods
+kubectl logs pod/weather --follow --tail 2      # Ctrl+C ukončí
+kubectl exec weather -- hostname                # weather
+kubectl describe pod/weather                    # IP: 10.42.…, Image ID: docker.io/bletvaska/weather@sha256:…
+kubectl port-forward --address 0.0.0.0 pod/weather 8081:8000
+# prehliadač: http://<IP>:8081
+kubectl delete pod/weather
+```
+</Solution>
+
+## 4 · Deploymenty
+
+<p class="exercise-source">Z kapitoly [Deploymenty a škálovanie](/devops-notes/kubernetes/deploymenty/) · 2 cvičenia · ~10 min</p>
+
+### 4.1 · Deploy Rambo
+
+<Duration min={5} />
+
+Nasaď aplikáciu z obrazu `bletvaska/rambo`: deployment sa bude volať `rambo`, obraz `bletvaska/rambo:1`, päť replík. Over, že funguje, presmerovaním portov (aplikácia v kontajneri beží na porte 8000).
+
+<p class="practises">Precvičíš: `create deployment`, `--replicas`, `port-forward` na deployment.</p>
+
+<Solution>
+```bash
+kubectl create deployment rambo --image bletvaska/rambo:1 --replicas 5
+kubectl get all
+kubectl port-forward --address 0.0.0.0 deployment/rambo 8000:8000
+# prehliadač: http://<IP>:8000
+```
+
+Stránka sa sama obnovuje každú sekundu a ukazuje IP adresu a hostname podu. Hostname sa ale nemení — `port-forward` posiela všetko iba na **jeden** pod, aj keď ich beží päť. Rovnomerné rozhadzovanie a prístup bez `port-forward` vyrieši [služba](/devops-notes/kubernetes/sluzby/).
+</Solution>
+
+### 4.2 · Samoobnova naživo
+
+<Duration min={5} />
+
+V jednom okne sleduj pody deploymentu `rambo`. V druhom zmaž všetky pody, potom deployment naškáluj na 0 a späť na 3.
+
+<p class="practises">Precvičíš: `get --watch`, `delete pods --all`, `scale`.</p>
+
+<Solution>
+```bash
+# okno 1
+kubectl get pods --watch
+
+# okno 2
+kubectl delete pods --all                     # staré Terminating, nové ContainerCreating → Running
+kubectl scale deployment/rambo --replicas 0   # všetky pody zmiznú
+kubectl get deployment,replicaset             # deployment 0/0, ReplicaSet ostal
+kubectl scale deployment/rambo --replicas 3
+```
+</Solution>
+
+## 5 · Služby
+
+<p class="exercise-source">Z kapitoly [Služby, štítky a selektory](/devops-notes/kubernetes/sluzby/) · 2 cvičenia · ~15 min</p>
+
+### 5.1 · Make Rambo Online
+
+<Duration min={10} />
+
+Z deploymentu `rambo` vytvor tri služby. Aplikácia v kontajneri beží na porte 8000.
+
+- `rambo-cl` typu ClusterIP, v klastri dostupná na porte 8080,
+- `rambo-np` typu NodePort, v klastri tiež na porte 8080,
+- `rambo-lb` typu LoadBalancer, zvonku dostupná na porte 8080.
+
+Over ich prehliadačom, `curl`/`http` alebo cez `port-forward`. Po overení všetko zmaž.
+
+<p class="practises">Precvičíš: `expose`, `--type`, `--target-port`, prístup ku každému typu.</p>
+
+<Solution>
+```bash
+kubectl expose deployment rambo --name rambo-cl --type ClusterIP \
+  --port 8080 --target-port 8000
+kubectl expose deployment rambo --name rambo-np --type NodePort \
+  --port 8080 --target-port 8000
+kubectl expose deployment rambo --name rambo-lb --type LoadBalancer \
+  --port 8080 --target-port 8000
+
+kubectl get svc
+kubectl port-forward --address 0.0.0.0 svc/rambo-cl 8081:8080   # ClusterIP
+http "$HOST_IP:<NodePort>"                                         # NodePort z get svc
+http "$HOST_IP:8080"                                               # LoadBalancer
+
+kubectl delete svc rambo-cl rambo-np rambo-lb
+```
+
+Ak `rambo-lb` visí v `<pending>`, port 8080 drží iná LoadBalancer služba (napr. z ukážky s weather) — zmaž ju.
+</Solution>
+
+### 5.2 · Ráno: Rambo za load balancerom
+
+<Duration min={5} />
+
+Spusti z obrazu `bletvaska/rambo:1` deployment v štyroch replikách a službu `rambo-lb` typu LoadBalancer na porte 8080 (Rambo počúva na 8000). Obnovuj stránku a sleduj, či sa mení hostname podu.
+
+<p class="practises">Precvičíš: deployment + služba jedným dychom, rozhadzovanie záťaže.</p>
+
+<Solution>
+```bash
+kubectl create deployment rambo --image bletvaska/rambo:1 --replicas 4
+kubectl expose deployment rambo --port 8080 --target-port 8000 \
+  --type LoadBalancer --name rambo-lb
+# http://<IP>:8080 — IP adresa a hostname podu sa pri obnovovaní striedajú
+```
+</Solution>
+
+## 6 · Aktualizácie
+
+<p class="exercise-source">Z kapitoly [Rolling update a selektívne aktualizácie](/devops-notes/kubernetes/aktualizacie/) · 2 cvičenia · ~30 min</p>
+
+### 6.1 · Rambo 1 → 2 → 3 → 2
+
+<Duration min={10} />
+
+Deployment `rambo` (5 replík, `bletvaska/rambo:1`) povýš na verziu 2, potom na 3 a vráť sa na 2. Pri každom kroku sleduj pody a ReplicaSety.
+
+<p class="practises">Precvičíš: `set image`, `get --watch`, ReplicaSety ako história.</p>
+
+<Solution>
+```bash
+kubectl get pods --watch                                      # v druhom okne
+kubectl set image deployment/rambo rambo=bletvaska/rambo:2
+kubectl get rs -l app=rambo                                   # 2 ReplicaSety
+kubectl set image deployment/rambo rambo=bletvaska/rambo:3    # pody padajú, RESTARTS rastie
+kubectl set image deployment/rambo rambo=bletvaska/rambo:2
+kubectl get rs -l app=rambo                                   # 3 ReplicaSety, aktívny je ten z rambo:2
+```
+</Solution>
+
+### 6.2 · Selektívne aktualizácie
+
+<Duration min={20} />
+
+Vytvor infraštruktúru z diagramu (štyri deploymenty, jedna služba `rambo` typu LoadBalancer na porte 8000). Potom na východe Slovenska spusti Ramba 2, na západe Ramba 3 a v Nemecku Ramba 4 — **príkazmi**, nie úpravou manifestu.
+
+<p class="practises">Precvičíš: štítky, `set image` so selektorom.</p>
+
+<Solution>
+Manifest so štyrmi deploymentmi podľa ukážky (`rambo-mu` s `country: de`, `env: test`, `city: mu`, 2 repliky; `rambo-ke` a `rambo-po` s `region: east`; `rambo-ba` s `region: west`, 4 repliky) a službou:
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: rambo
+  labels:
+    app: rambo
+spec:
+  type: LoadBalancer
+  selector:
+    app: rambo
+  ports:
+  - name: www
+    port: 8000
+    targetPort: 8000
+```
+
+```bash
+kubectl apply -f rambo.yaml
+kubectl get pods --show-labels
+kubectl set image deployments rambo=bletvaska/rambo:2 --selector country=sk,region=east
+kubectl set image deployments rambo=bletvaska/rambo:3 --selector country=sk,region=west
+kubectl set image deployments rambo=bletvaska/rambo:4 --selector country=de
+kubectl get deployments -o wide          # stĺpec IMAGES
+```
+</Solution>
+
+## 7 · Menné priestory
+
+<p class="exercise-source">Z kapitoly [Menné priestory a kontexty](/devops-notes/kubernetes/menne-priestory/) · 2 cvičenia · ~15 min</p>
+
+### 7.1 · Projektové menné priestory
+
+<Duration min={5} />
+
+Vytvor tri menné priestory pre prostredia: `dev` (vývoj), `qa` (testovanie) a `prod` (produkcia). Dohoda: služby typu LoadBalancer budeme spúšťať iba v `prod`, inde len NodePort alebo `port-forward`. Nastav `dev` ako predvolený.
+
+<p class="practises">Precvičíš: `create namespace`, `set-context`.</p>
+
+<Solution>
+```bash
+kubectl create namespace dev
+kubectl create namespace qa
+kubectl create namespace prod
+kubectl get ns
+kubectl config set-context --current --namespace dev
+kubectl config get-contexts
+```
+</Solution>
+
+### 7.2 · Aliasy kns a kctx
+
+<Duration min={10} />
+
+Vytvor aliasy `kns` a `kctx` — najprv bez rozšírení Krew, potom s nimi. Prepni sa aliasom do `qa`, over to a vráť sa do `default`.
+
+<p class="practises">Precvičíš: aliasy, Krew.</p>
+
+<Solution>
+```bash
+alias kns='kubectl config set-context --current --namespace'
+alias kctx='kubectl config use-context'
+kns qa
+kubectl config get-contexts        # NAMESPACE: qa
+kns default
+
+kubectl krew install ns ctx
+alias kns='kubectl ns'
+alias kctx='kubectl ctx'
+kns                                # s fzf vyberieš šípkami
+```
+
+Aby aliasy prežili odhlásenie, zapíš ich do `~/.bashrc` (alebo `~/.zshrc`).
+</Solution>
+
+## 8 · Manifesty
+
+<p class="exercise-source">Z kapitoly [Imperatívne a deklaratívne, manifesty](/devops-notes/kubernetes/manifesty/) · 2 cvičenia · ~20 min</p>
+
+### 8.1 · Kompozícia v jednom manifeste
+
+<Duration min={15} />
+
+Zo súborov `step.00.yaml` až `step.07.yaml` sprav jeden `manifest.yaml`. Zmaž kompozíciu a vytvor ju jedným príkazom. Potom v manifeste nastav službe `adminer-np` NodePort `32222` a aplikuj zmenu.
+
+<p class="practises">Precvičíš: viac dokumentov v YAML, `apply`, `delete -f`, `nodePort`.</p>
+
+<Solution>
+```bash
+sed --separate '$a---' step.0*.yaml > manifest.yaml
+for file in $(ls -r step.0*); do kubectl delete -f "$file"; done
+kubectl apply -f manifest.yaml
+```
+
+```yaml title="manifest.yaml (služba adminer-np)"
+spec:
+  type: NodePort
+  ports:
+  - port: 8080
+    protocol: TCP
+    targetPort: 8080
+    nodePort: 32222
+```
+
+```bash
+kubectl apply -f manifest.yaml       # service/adminer-np configured, ostatné unchanged
+kubectl get svc adminer-np           # 8080:32222/TCP
+```
+</Solution>
+
+### 8.2 · Session affinity
+
+<Duration min={5} />
+
+Uprav službu `adminer-lb` tak, aby každý klient ostal na jednom pode, a over prihlásenie s tromi replikami Admineru.
+
+<p class="practises">Precvičíš: `sessionAffinity`, `get -o yaml`.</p>
+
+<Solution>
+```bash
+kubectl expose deployment adminer --name adminer-lb --port 8080 \
+  --type LoadBalancer --session-affinity ClientIP --dry-run=client -o yaml
+```
+
+Do `spec` služby pribudne `sessionAffinity: ClientIP`. Doplň ho do manifestu a aplikuj (`kubectl apply -f manifest.yaml`). Prvé prihlásenie môže ešte zlyhať; potom už ostávaš na jednom pode.
+</Solution>
+
+## 9 · WordPress
+
+<p class="exercise-source">Z kapitoly [WordPress ako manifest](/devops-notes/kubernetes/wordpress/) · 1 cvičenie · ~30 min</p>
+
+### 9.1 · WordPress od piky
+
+<Duration min={30} />
+
+Bez pozerania do riešenia napíš `database.yaml`, `application.yaml` a `adminer.yaml` podľa zadania. Spoj ich do `manifest.yaml`, aplikuj, nainštaluj WordPress a v Admineri over, že v databáze `wordpress` pribudli tabuľky.
+
+<p class="practises">Precvičíš: Deployment + Service v YAML, štítky, typy služieb, ladenie.</p>
+
+<Solution>
+Riešenie je v sekcii [Riešenie](/devops-notes/kubernetes/wordpress/#riešenie) vyššie. Overenie:
+
+```bash
+kubectl apply -f manifest.yaml
+kubectl get all -n wordpress --show-labels
+kubectl describe svc app -n wordpress        # Endpoints: 4 IP adresy
+# http://<IP>:8000 — inštalácia WordPressu
+# http://<IP>:31500 — Adminer, server db, wpuser / end321 → databáza wordpress, tabuľky wp_*
+```
+</Solution>
+
+## 10 · Requesty a limity
+
+<p class="exercise-source">Z kapitoly [Requesty a limity](/devops-notes/kubernetes/requesty-a-limity/) · 2 cvičenia · ~20 min</p>
+
+### 10.1 · Limity pre WordPress
+
+<Duration min={10} />
+
+Doplň do manifestu WordPressu `resources` pre všetky tri kontajnery: WordPress request `100m`/`128Mi`, limit `500m`/`256Mi`; databáza request `100m`/`256Mi`, limit `500m`/`512Mi`; Adminer request `50m`/`64Mi`, limit `200m`/`128Mi`. Aplikuj a over requesty a limity dvoma spôsobmi.
+
+<p class="practises">Precvičíš: `resources`, `describe`, `resource-capacity`.</p>
+
+<Solution>
+```yaml title="WordPress (databáza a Adminer analogicky)"
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+```
+
+```bash
+kubectl apply -f manifest.yaml
+kubectl describe pod -l app=db -n wordpress | grep -A2 -E "Limits|Requests"
+kubectl resource-capacity --pods --namespace wordpress --util
+```
+</Solution>
+
+### 10.2 · Throttling a OOM kill
+
+<Duration min={10} />
+
+Nasaď weather s requestom `100m`/`128Mi` a limitom `300m`/`256Mi`. V jednom okne sleduj pody a spotrebu, v druhom vyskúšaj nekonečný cyklus a potom skript na pamäť.
+
+<p class="practises">Precvičíš: `top pods`, `memory.current`, stavy `OOMKilled` a `CrashLoopBackOff`.</p>
+
+<Solution>
+```bash
+kubectl apply -f weather.yaml
+watch -n 1 kubectl top pods                       # okno 1
+
+kubectl exec -it deployment/weather -- sh -c 'while true; do date; done'
+# CPU sa zastaví okolo 300m — throttling, pod beží ďalej (Ctrl+C)
+
+kubectl exec -it deployment/weather -- sh -c '…skript z ukážky…'
+# po ~130 MiB „alokovaných“: OOMKilled, potom reštart (RESTARTS 1)
+```
+</Solution>
+
+## 11 · Autoškálovanie
+
+<p class="exercise-source">Z kapitoly [Autoškálovanie](/devops-notes/kubernetes/autoskalovanie/) · 2 cvičenia · ~25 min</p>
+
+### 11.1 · Škálovaný weather
+
+<Duration min={15} />
+
+Nasaď weather z ukážky (requesty a limity, služba LoadBalancer na 8000). Vytvor HPA s minimom 2, maximom 5 a cieľom 50 % CPU. Vyrob záťaž nekonečnou slučkou a sleduj HPA; potom ju zastav a zmeraj, kedy sa počet podov vráti na 2.
+
+<p class="practises">Precvičíš: `autoscale`, `get hpa --watch`, správanie pri poklese.</p>
+
+<Solution>
+```bash
+kubectl apply -f weather.yaml
+kubectl autoscale deployment weather --min 2 --max 5 --cpu 50
+kubectl get hpa --watch                                  # okno 1
+kubectl exec -it deployment/weather -- bash -c 'while true; do date; done'   # okno 2
+# REPLICAS 2 → 3 → 4 → 5; Ctrl+C
+# približne po 5 minútach REPLICAS klesne na 2
+```
+</Solution>
+
+### 11.2 · Záťaž cez wrk
+
+<Duration min={10} />
+
+Vyrob záťaž na službu weather nástrojom wrk (400 spojení, 2 minúty, 20 vlákien) a sleduj, ako HPA pridá pody.
+
+<p class="practises">Precvičíš: záťažový test HTTP.</p>
+
+<Solution>
+```bash
+sudo apt install wrk
+wrk http://localhost:8000/ --connections 400 --duration 2m --threads 20
+kubectl get hpa --watch
+```
+
+Na konci wrk vypíše počet požiadaviek za sekundu a latencie.
+</Solution>
+
+## 12 · ConfigMapy a Secrety
+
+<p class="exercise-source">Z kapitoly [ConfigMapy a Secrety](/devops-notes/kubernetes/configmapy-a-secrety/) · 2 cvičenia · ~55 min</p>
+
+### 12.1 · RustFS s ConfigMapou a Secretom
+
+<Duration min={30} />
+
+Manifest pre [RustFS](https://hub.docker.com/r/rustfs/rustfs):
+
+- menný priestor `prod`, obraz `rustfs/rustfs`, jedna inštancia,
+- sprístupnené porty 9000 (S3 API) a 9001 (konzola),
+- admin `janosik` s heslom `valaska123` (`RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY`),
+- časová zóna `TZ=Europe/Bratislava`,
+- pamäť 128Mi až 512Mi, CPU 100m až 500m.
+
+Premenné rieš cez ConfigMapu a Secret.
+
+<p class="practises">Precvičíš: ConfigMap a Secret ako manifest, `envFrom`, viac portov v službe.</p>
+
+<Solution>
+```yaml title="rustfs.yaml"
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: prod
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rustfs-config
+  namespace: prod
+data:
+  TZ: Europe/Bratislava
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: rustfs-secret
+  namespace: prod
+data:
+  RUSTFS_ACCESS_KEY: amFub3Npaw==        # janosik
+  RUSTFS_SECRET_KEY: dmFsYXNrYTEyMw==    # valaska123
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rustfs
+  namespace: prod
+  labels:
+    app: rustfs
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rustfs
+  template:
+    metadata:
+      labels:
+        app: rustfs
+    spec:
+      containers:
+      - image: rustfs/rustfs
+        name: rustfs
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        envFrom:
+        - configMapRef:
+            name: rustfs-config
+        - secretRef:
+            name: rustfs-secret
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rustfs
+  namespace: prod
+  labels:
+    app: rustfs
+spec:
+  type: LoadBalancer
+  selector:
+    app: rustfs
+  ports:
+  - name: s3
+    port: 9000
+    protocol: TCP
+    targetPort: 9000
+  - name: console
+    port: 9001
+    protocol: TCP
+    targetPort: 9001
+```
+
+```bash
+kubectl apply -f rustfs.yaml
+kubectl exec -n prod deployment/rustfs -- date     # čas v strednej Európe (CET/CEST)
+# http://<IP>:9001 → janosik / valaska123
+```
+
+`TZ` mení iba čas systému v kontajneri (`date`). Čas, ktorý ukazuje webová konzola pri bucketoch, je vec aplikácie. Bez `TZ` by `date` ukázal UTC.
+</Solution>
+
+### 12.2 · WordPress — security first
+
+<Duration min={25} />
+
+Uprav manifest [WordPressu](/devops-notes/kubernetes/wordpress/) tak, aby žiadne heslo nebolo priamo v deploymente. Každá aplikácia dostane vlastnú ConfigMapu a vlastný Secret.
+
+<p class="practises">Precvičíš: rozdelenie konfigurácie, base64, `envFrom`.</p>
+
+<Solution>
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wordpress
+  namespace: wordpress
+data:
+  WORDPRESS_DB_HOST: db:3306
+  WORDPRESS_DB_NAME: wordpress
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: wordpress
+  namespace: wordpress
+data:
+  WORDPRESS_DB_USER: d3B1c2Vy              # wpuser
+  WORDPRESS_DB_PASSWORD: ZW5kMzIx          # end321
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mariadb
+  namespace: wordpress
+data:
+  MARIADB_DATABASE: wordpress
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mariadb
+  namespace: wordpress
+data:
+  MARIADB_ROOT_PASSWORD: dG9wLnNlY3JldA==  # top.secret
+  MARIADB_USER: d3B1c2Vy
+  MARIADB_PASSWORD: ZW5kMzIx
+```
+
+V deploymentoch nahraď `env` za:
+
+```yaml
+        envFrom:                 # db
+        - configMapRef:
+            name: mariadb
+        - secretRef:
+            name: mariadb
+```
+
+```yaml
+        envFrom:                 # app
+        - configMapRef:
+            name: wordpress
+        - secretRef:
+            name: wordpress
+```
+
+Na kurze sa raz pomýlilo meno a WordPress dostal ConfigMapu a Secret `mariadb` — over si to cez `kubectl exec … -- printenv`.
+</Solution>
+
+## 13 · Ingress
+
+<p class="exercise-source">Z kapitoly [Ingress](/devops-notes/kubernetes/ingress/) · 2 cvičenia · ~40 min</p>
+
+### 13.1 · Rambo s Ingressom
+
+<Duration min={25} />
+
+Vytvor Ingress pre celú sériu Rambo: `/rambo/1` → Rambo 1 až `/rambo/5` → Rambo 5. Každý diel je samostatný deployment a služba v mennom priestore `rambo`. Stačí jednotka a dvojka — ostatné sú rovnaké.
+
+Po spustení pravdepodobne namiesto vysmiateho Ramba uvidíš len text — aplikácia nevie pracovať s prefixom. Ak máš možnosť, uprav úlohu na pravidlá podľa hostiteľa: `1.rambo.sk/` až `5.rambo.sk/`.
+
+<p class="practises">Precvičíš: generovanie manifestu, Ingress s viacerými pravidlami, cesta vs. hostiteľ.</p>
+
+<Solution>
+```bash
+kubectl create namespace rambo --dry-run=client -o yaml > manifest.yaml
+echo "---" >> manifest.yaml
+kubectl create deployment rambo-1 --image bletvaska/rambo:1 --namespace rambo \
+  --dry-run=client -o yaml >> manifest.yaml
+echo "---" >> manifest.yaml
+kubectl expose deployment rambo-1 --name rambo-1 --port 8000 --namespace rambo \
+  --dry-run=client -o yaml >> manifest.yaml
+# … rovnako rambo-2 až rambo-5 (expose s --dry-run potrebuje existujúci deployment,
+#   inak službu dopíš podľa vzoru ručne)
+echo "---" >> manifest.yaml
+kubectl create ingress rambo --namespace rambo \
+  --rule '/rambo/1*=rambo-1:8000' \
+  --rule '/rambo/2*=rambo-2:8000' \
+  --dry-run=client -o yaml >> manifest.yaml
+```
+
+Verzia s hostiteľmi (`/etc/hosts`: `<IP> 1.rambo.sk 2.rambo.sk`):
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: rambo
+  namespace: rambo
+spec:
+  rules:
+  - host: 1.rambo.sk
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: rambo-1
+            port:
+              number: 8000
+  - host: 2.rambo.sk
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: rambo-2
+            port:
+              number: 8000
+```
+
+Služby `rambo-1` a `rambo-2` sú typu ClusterIP — von ide všetko cez Ingress na porte 80. `host` je na úrovni `- host:`, nad `http:`.
+</Solution>
+
+### 13.2 · RustFS cez Ingress
+
+<Duration min={15} />
+
+*Ranný labák 4. dňa.* Rozšír RustFS z [predchádzajúcej kapitoly](/devops-notes/cvicenia/kubernetes/#121--rustfs-s-configmapou-a-secretom) tak, aby bola konzola dostupná cez Ingress na `/`. Službu zmeň na ClusterIP.
+
+<p class="practises">Precvičíš: Ingress v manifeste, ClusterIP za Ingressom.</p>
+
+<Solution>
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: rustfs
+  namespace: prod
+spec:
+  rules:
+  - http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: rustfs
+            port:
+              number: 9001
+```
+
+V službe `rustfs` nastav `type: ClusterIP`. Konzola je potom na `http://<IP>/` (port 80). Backend je port **9001** — konzola, nie S3 API.
+</Solution>
+
+## 14 · Perzistencia
+
+<p class="exercise-source">Z kapitoly [Perzistentné úložisko](/devops-notes/kubernetes/perzistencia/) · 3 cvičenia · ~1 h 5 min</p>
+
+### 14.1 · Nginx s emptyDir a hostPath
+
+<Duration min={25} />
+
+Nasaď Nginx (deployment + LoadBalancer služba na 8000 → 80). Pripoj emptyDir s limitom 100Mi na `/tmp` a hostPath `/opt/www` na `/usr/share/nginx/html`. Over, že stránka prežije zmazanie podu a že prekročenie limitu emptyDir pod vyradí.
+
+<p class="practises">Precvičíš: `volumeMounts`, `volumes`, emptyDir, hostPath.</p>
+
+<Solution>
+```yaml title="nginx.yaml"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx
+  labels:
+    app: nginx
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nginx
+  template:
+    metadata:
+      labels:
+        app: nginx
+    spec:
+      containers:
+      - image: nginx:latest
+        name: nginx
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        volumeMounts:
+        - name: empty
+          mountPath: /tmp
+        - name: html
+          mountPath: /usr/share/nginx/html
+      volumes:
+      - name: empty
+        emptyDir:
+          sizeLimit: 100Mi
+      - name: html
+        hostPath:
+          path: /opt/www
+          type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nginx
+  labels:
+    app: nginx
+spec:
+  type: LoadBalancer
+  selector:
+    app: nginx
+  ports:
+  - name: www
+    port: 8000
+    targetPort: 80
+```
+
+```bash
+kubectl apply -f nginx.yaml
+http "$HOST_IP:8000"                                   # 403 — priečinok je prázdny
+echo '<h1>Hello world</h1>' | sudo tee /opt/www/index.html
+kubectl delete pod -l app=nginx                        # stránka ostane
+kubectl exec -it deployment/nginx -- dd if=/dev/zero of=/tmp/garbage bs=1M count=200
+kubectl get pods --watch                               # po chvíli Error/Evicted + nový pod
+```
+</Solution>
+
+### 14.2 · Perzistentný RustFS
+
+<Duration min={25} />
+
+Rozšír RustFS za Ingressom o perzistenciu: dva ručné PV (300Mi a 400Mi, hostPath v `/tmp`) a PVC `rustfs` na 300Mi, pripojený do `/data`. Vytvor bucket, nahraj súbor, zmaž pod a over, že bucket ostal.
+
+<p class="practises">Precvičíš: PV, PVC, `storageClassName: ""`, prístupové práva.</p>
+
+<Solution>
+```yaml
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: data-300
+spec:
+  storageClassName: ""
+  capacity:
+    storage: 300Mi
+  accessModes:
+  - ReadWriteOnce
+  hostPath:
+    path: /tmp/data-300
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: data-400
+spec:
+  storageClassName: ""
+  capacity:
+    storage: 400Mi
+  accessModes:
+  - ReadWriteOnce
+  hostPath:
+    path: /tmp/data-400
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rustfs
+  namespace: prod
+spec:
+  storageClassName: ""
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 300Mi
+```
+
+PV nemajú `namespace` — sú to objekty celého klastra. V deploymente RustFS pribudne:
+
+```yaml
+        volumeMounts:
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: rustfs
+```
+
+```bash
+kubectl apply -f manifest.yaml
+kubectl get pv,pvc -n prod                  # rustfs Bound na data-300, data-400 Available
+sudo chown -R 10001:10001 /tmp/data-300     # ak RustFS padá na práva
+kubectl delete pod -l app=rustfs -n prod
+# http://<IP>/ — bucket aj súbory sú stále tam
+```
+</Solution>
+
+### 14.3 · Perzistentný WordPress
+
+<Duration min={15} />
+
+Do manifestu WordPressu pridaj PVC pre databázu a pripoj ho na `/var/lib/mysql`. Raz to skús s ručným PV, raz cez predvolenú StorageClass (bez `storageClassName`).
+
+<p class="practises">Precvičíš: PVC pre databázu, StorageClass `local-path`.</p>
+
+<Solution>
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: db
+  namespace: wordpress
+spec:                       # bez storageClassName → local-path vytvorí PV sám
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 500Mi
+```
+
+```yaml
+        volumeMounts:             # v kontajneri mariadb
+        - name: data
+          mountPath: /var/lib/mysql
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: db
+```
+
+Po `kubectl delete -f manifest.yaml` (zmaže aj PVC → `local-path` s `Delete` zmaže aj dáta) by WordPress začínal od inštalácie. Po zmazaní iba podu databázy ostanú príspevky aj používatelia. Pri ručnom PV pridaj do PVC `storageClassName: ""`.
+</Solution>

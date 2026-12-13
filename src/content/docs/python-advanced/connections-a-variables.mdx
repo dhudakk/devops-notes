@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Citlivé údaje a nastavenia spojenia patria do **Connection** (Admin → Connections), nie do kódu.
@@ -203,13 +202,4 @@ Napr. `weather_alert_email` — prefix projektu, `snake_case`, malé písmená.
 
 ## Cvičenia
 
-### 11.1 · Iné mesto bez úpravy kódu
-
-DAG beží s mestom z Variable `weather_city`. Zmeň mesto na Poprad tak, aby to platilo aj pre plánované behy — dvoma spôsobmi: cez UI a cez CLI.
-
-<Solution>
-- **UI:** Admin → Variables → `weather_city` → upraviť na `poprad,sk`.
-- **CLI:** `airflow variables set weather_city poprad,sk`.
-
-Premenná prostredia `AIRFLOW_VAR_WEATHER_CITY` by tiež fungovala, ale iba pre procesy, ktoré ju vidia, a nič by neuložila.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – pokročilé](/devops-notes/cvicenia/python-advanced/#11--connections-a-variables): 1 cvičenie, spolu ~5 min.

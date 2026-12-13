@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **GitLab Pages** zverejní **statický web** (HTML, CSS, obrázky) priamo z projektu.
@@ -150,52 +149,4 @@ Kým ho nevypneš alebo nezmažeš — expiráciu nemá.
 
 ## Cvičenia
 
-### 10.1 · Ahoj svet na Pages
-
-Vytvor projekt zo šablóny *Pages/Plain HTML*, spusti pipeline, otvor web, potom v `public/index.html` zmeň nadpis na „Ahoj svet“ a over zmenu na webe.
-
-<p class="practises">Precvičíš: šablóny projektov, `pages`, *Deploy → Pages*.</p>
-
-<Solution>
-*New project → Create from template → Pages/Plain HTML*. *Build → Pipelines → New pipeline → Run*. *Deploy → Pages → Visit site*. Potom *Code → Repository → public/index.html → Edit*, zmeň `<h1>`, *Commit changes*. Pipeline sa spustí sama (commit na `main`), po jej dobehnutí obnov web.
-</Solution>
-
-### 10.2 · Dokumentácia z XML (Publican)
-
-Zo slajdov (Lab XML → HTML) — Publican vytvorí z DocBook XML web (aj PDF, EPUB):
-
-1. Vytvor nový **prázdny** projekt.
-2. `.gitlab-ci.yml`: obraz `fedora:32`, job `pages`, príkazy:
-   - `yum -y install publican-doc publican wget`
-   - `wget <DEVOPS_TAR_URL>` — archív `devops.tar` s ukážkovou knihou (odkaz bol v lektorových materiáloch)
-   - `tar xvf devops.tar`, `cd devops`
-   - `publican build --langs en-US --formats html-single`
-   - `test -d ../public || mkdir ../public`
-   - `cp -r tmp/en-US/html-single/* ../public/`
-3. Artefakt: `public`.
-4. Výsledok: *Deploy → Pages*.
-
-<p class="practises">Precvičíš: `pages`, generovanie webu v pipeline.</p>
-
-<Solution>
-```yaml title=".gitlab-ci.yml"
-image: fedora:32
-
-pages:
-  script:
-    - yum -y install publican-doc publican wget
-    - wget <DEVOPS_TAR_URL>
-    - tar xvf devops.tar
-    - cd devops
-    - publican build --langs en-US --formats html-single
-    - test -d ../public || mkdir ../public
-    - cp -r tmp/en-US/html-single/* ../public/
-  artifacts:
-    paths:
-      - public
-```
-
-Archív obsahuje XML súbory knihy (`devops.xml`, `Book_Info.xml`, `Chapter.xml`, `Preface.xml`…). Web je hotový z archívu — keby si ho chcel upravovať, rozbaľ ho do repozitára a v pipeline vynechaj `wget` a `tar`. Výsledok je jedna HTML stránka s celou knihou. Namiesto `html-single` môže byť napr. `pdf`.
-
-Pipeline nebola pri písaní poznámok spustená (adresa archívu nie je v poznámkach).
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#10--gitlab-pages): 2 cvičenia, spolu ~30 min.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Helm je balíčkovací systém (*package manager*) pre Kubernetes**. Je to ako `apt`, `dnf` či `pip`, akurát balíky sú celé aplikácie pre Kubernetes.
@@ -165,33 +164,4 @@ Nie. Je to samostatná binárka (v Go), ktorú si stiahneš. Ani `kubectl` nemus
 
 ## Cvičenia
 
-### 1.1 · Over Helm na stroji
-
-Prihlás sa na laboratórny stroj (Kubernetes profil, K3s) a zisti verziu Helmu a či vidí klaster.
-
-<p class="practises">Precvičíš: `helm version`, `kubectl`.</p>
-
-<Solution>
-
-```bash
-helm version              # verzia klienta, napr. v4.3.1
-kubectl get nodes         # klaster beží
-helm list                 # zatiaľ prázdny zoznam releasov
-```
-
-`helm list` sa už pýta klastra — ak by `kubectl` nemal prístup ku klastru (chýba `~/.kube/config`), Helm by ho nemal tiež. Oba používajú tú istú konfiguráciu.
-
-</Solution>
-
-### 1.2 · Pojmy vlastnými slovami
-
-K príkazu `helm install www bitnami/nginx` priraď pojmy: chart, release, repozitár. Kde by bol hub?
-
-<Solution>
-
-- `bitnami` — **repozitár** (lokálne meno, ktoré si mu dal pri `helm repo add`),
-- `nginx` — **chart** v tom repozitári,
-- `www` — meno **releasu**, ktorý inštaláciou vznikne,
-- **hub** (Artifact Hub) v príkaze nie je — použil si ho, keď si repozitár hľadal.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Helm](/devops-notes/cvicenia/helm/#1--čo-je-helm): 2 cvičenia, spolu ~4 min.

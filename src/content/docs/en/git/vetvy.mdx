@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A branch is a separate line of development. You build a feature on the side and merge it into the main branch only when it is done.
@@ -198,60 +197,4 @@ Sets the upstream — the local `dev` will track `origin/dev`, so later `git pus
 
 ## Exercises
 
-### 9.1 · The first feature branch
-
-In the repository from day 1, create branch `feature/profile`, add `profile.txt` on it, commit, and go back to the main branch. Look at the history graph.
-
-<p class="practises">Practises: `git checkout -b`, `git branch`, `git log --graph`.</p>
-
-<Solution>
-```bash
-git branch
-git checkout -b feature/profile
-echo "Name: …" > profile.txt
-git add profile.txt
-git commit -m "feat: add profile"
-git checkout main
-ls                                   # profile.txt is not here
-git log --oneline --graph --all
-```
-</Solution>
-
-### 9.2 · Switching without chaos
-
-Create branch `feature/day2-program` with `day2/program.md`, push it to the server, and watch how the folder changes as you switch between branches.
-
-<p class="practises">Practises: `git switch`, `git push -u`, the working tree per branch.</p>
-
-<Solution>
-```bash
-git switch -c feature/day2-program
-mkdir -p day2
-printf '# Day 2 programme\n\n- Branches\n- Merge\n- Stash\n' > day2/program.md
-git add day2/program.md
-git commit -m "feat: add day 2 program"
-git push -u origin feature/day2-program
-git switch main
-ls day2                  # program.md is not here (or the folder does not exist)
-git switch feature/day2-program
-cat day2/program.md
-```
-</Solution>
-
-### 9.3 · Safe deletion
-
-Create branch `experiment` with one commit, go back to the main branch, and try deleting it with `-d`. Read the error and force-delete the branch.
-
-<p class="practises">Practises: `git branch -d`, `git branch -D`.</p>
-
-<Solution>
-```bash
-git checkout -b experiment
-echo "attempt" > experiment.txt
-git add experiment.txt
-git commit -m "feat: add experiment"
-git checkout main
-git branch -d experiment     # error: not fully merged
-git branch -D experiment     # Deleted branch experiment
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Git](/devops-notes/en/cvicenia/git/#9--branches) page with the rest of the course: 3 exercises, about 11 min in total.

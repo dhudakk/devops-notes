@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Základ: log jobu a **návratová hodnota** príkazu (≠ 0 = chyba).
@@ -90,19 +89,4 @@ Vypíše aj maskované premenné (heslá, tokeny) do logu, ktorý vidia ostatní
 
 ## Cvičenia
 
-### 12.1 · Trace
-
-Zo slajdov (Lab): vyber si svoj obľúbený projekt (iný ako aktuálny) a spusti v ňom pipeline s debug trace — iba pre jeden job.
-
-<p class="practises">Precvičíš: `CI_DEBUG_TRACE`, `variables` v jobe.</p>
-
-<Solution>
-Do jedného jobu pridaj:
-
-```yaml
-  variables:
-    CI_DEBUG_TRACE: "true"
-```
-
-Commitni a porovnaj log tohto jobu s ostatnými — pribudnú riadky s `+`, exporty premenných a príkazy runnera. Ostatné joby majú bežný log, lebo premenná je iba v jednom jobe. Po skúške premennú zmaž.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#12--ladenie): 1 cvičenie, spolu ~5 min.

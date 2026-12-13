@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Terminál: **dry** (ako k9s pre Kubernetes — odporúčaný), **lazydocker**, **ctop**. Bash dopĺňa mená kontajnerov Tabom, Zsh s **Oh My Zsh** ešte viac.
@@ -133,19 +132,4 @@ dry — vyzerá a ovláda sa ako k9s pre Kubernetes a zvláda kontajnery, obrazy
 
 ## Cvičenia
 
-### 15.1 · Portainer a šablóna
-
-Spusti Portainer, dokonči registráciu a nasaď WordPress z App Templates. Zisti, ktoré kontajnery a aký Compose súbor vznikli.
-
-<p class="practises">Precvičíš: `docker.sock`, setup token, templates, stacks.</p>
-
-<Solution>
-```bash
-docker container run -d -p 9443:9443 --name portainer --restart always \
-  -v /var/run/docker.sock:/var/run/docker.sock -v portainer_data:/data \
-  portainer/portainer-ce
-docker container logs portainer        # setup token
-```
-
-`https://localhost:9443` → token, admin heslo (12+ znakov) → *Get Started* → *local* → *App Templates* → WordPress → root heslo → *Deploy the stack*. V *Stacks* → wordpress je editor s Compose súborom (`wordpress` + `mysql`), v *Containers* dva nové kontajnery.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Docker](/devops-notes/cvicenia/docker/#15--nástroje-na-správu): 1 cvičenie, spolu ~10 min.

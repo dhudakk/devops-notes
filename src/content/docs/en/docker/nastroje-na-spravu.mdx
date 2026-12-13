@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Terminal: **dry** (like k9s for Kubernetes — recommended), **lazydocker**, **ctop**. Bash completes container names with Tab, Zsh with **Oh My Zsh** even more.
@@ -133,19 +132,4 @@ dry — it looks and works like k9s for Kubernetes and handles containers, image
 
 ## Exercises
 
-### 15.1 · Portainer and a template
-
-Run Portainer, complete the registration, and deploy WordPress from App Templates. Find out which containers and what Compose file were created.
-
-<p class="practises">Practises: `docker.sock`, setup token, templates, stacks.</p>
-
-<Solution>
-```bash
-docker container run -d -p 9443:9443 --name portainer --restart always \
-  -v /var/run/docker.sock:/var/run/docker.sock -v portainer_data:/data \
-  portainer/portainer-ce
-docker container logs portainer        # setup token
-```
-
-`https://localhost:9443` → token, admin password (12+ characters) → *Get Started* → *local* → *App Templates* → WordPress → root password → *Deploy the stack*. Under *Stacks* → wordpress there's an editor with the Compose file (`wordpress` + `mysql`), and *Containers* shows two new containers.
-</Solution>
+This chapter's exercises are on the [Exercises → Docker](/devops-notes/en/cvicenia/docker/#15--management-tools) page with the rest of the course: 1 exercise, about 10 min in total.

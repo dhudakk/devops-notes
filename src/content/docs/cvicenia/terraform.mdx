@@ -1,0 +1,1182 @@
+---
+title: "Terraform"
+description: "39 cvičení z kurzu Terraform, spolu približne 5 h 36 min."
+kind: exercises
+sidebar:
+  order: 6
+  label: "Terraform"
+  badge:
+    text: TAC
+    variant: tip
+---
+
+import Solution from '../../../components/Solution.astro';
+import Duration from '../../../components/Duration.astro';
+
+Všetky cvičenia z kapitol kurzu [Terraform](/devops-notes/terraform/) na jednom mieste. Pri každom je odhad, koľko by malo trvať, keď ho robíš sám a látku už poznáš. Na TAC má Terraform **45 minút**.
+
+| Kapitola | Cvičenia | Čas |
+| --- | --- | --- |
+| [1 · Čo je Terraform](#1--čo-je-terraform) | 2 | ~8 min |
+| [2 · Provider a prvý resource](#2--provider-a-prvý-resource) | 3 | ~25 min |
+| [3 · Security groupy](#3--security-groupy) | 3 | ~20 min |
+| [4 · Prvá virtuálka](#4--prvá-virtuálka) | 3 | ~30 min |
+| [5 · Disk a user_data](#5--disk-a-user_data) | 3 | ~25 min |
+| [6 · Remote state a premenné](#6--remote-state-a-premenné) | 3 | ~25 min |
+| [7 · Provisionery](#7--provisionery) | 3 | ~25 min |
+| [8 · count a viac VM](#8--count-a-viac-vm) | 3 | ~25 min |
+| [9 · for_each](#9--for_each) | 3 | ~28 min |
+| [10 · Load balancer](#10--load-balancer) | 3 | ~30 min |
+| [11 · GitLab a Docker obraz](#11--gitlab-a-docker-obraz) | 2 | ~20 min |
+| [12 · Pipeline pre Terraform](#12--pipeline-pre-terraform) | 2 | ~30 min |
+| [13 · Viac projektov v pipeline](#13--viac-projektov-v-pipeline) | 3 | ~15 min |
+| [14 · Load balancer v pipeline](#14--load-balancer-v-pipeline) | 3 | ~30 min |
+
+## 1 · Čo je Terraform
+
+<p class="exercise-source">Z kapitoly [Čo je Terraform](/devops-notes/terraform/co-je-terraform/) · 2 cvičenia · ~8 min</p>
+
+### 1.1 · Nainštaluj Terraform
+
+<Duration min={5} />
+
+Nainštaluj si Terraform na svoj počítač a over verziu. (Na kurze bol už pripravený na bastion serveri.)
+
+<p class="practises">Precvičíš: `terraform version`.</p>
+
+<Solution>
+
+Podľa [návodu HashiCorpu ↗](https://developer.hashicorp.com/terraform/install) — napr. na macOS `brew tap hashicorp/tap && brew install hashicorp/tap/terraform`, na Ubuntu z repozitára HashiCorpu (`apt install terraform`), alebo stiahni zip so samotnou binárkou z [releases.hashicorp.com ↗](https://releases.hashicorp.com/terraform/) a daj ju do `PATH`.
+
+```bash
+terraform version
+# Terraform v1.17.3
+# on darwin_arm64
+```
+
+Terraform je jediná binárka — bez providerov ešte nevie s ničím pracovať.
+
+</Solution>
+
+### 1.2 · Deklaratívne alebo imperatívne?
+
+<Duration min={3} />
+
+Rozhodni pri každom príklade, či ide o deklaratívny alebo imperatívny prístup:
+
+1. `for i in 1 2 3; do openstack server create vm-$i …; done`
+2. `count = 3` v manifeste Terraformu
+3. Ansible úloha `user: name=jano state=present`, ktorú zo súboru zmažeš
+
+<p class="practises">Precvičíš: deklaratívny vs. imperatívny prístup.</p>
+
+<Solution>
+
+1. **Imperatívny** — skript hovorí, *čo urobiť*. Spustený dvakrát vytvorí 6 VM (alebo zlyhá na rovnakých menách).
+2. **Deklaratívny** — hovorí, *koľko ich má byť*. Opakovaný `apply` nič nezmení.
+3. **Imperatívny** v zmysle prednášky — zmazaním úlohy sa používateľ nezmaže. Musíš napísať `state=absent`. (Samotný modul `user` je idempotentný, ale playbook nepozná stav, ktorý *nie je* zapísaný.)
+
+</Solution>
+
+## 2 · Provider a prvý resource
+
+<p class="exercise-source">Z kapitoly [Provider a prvý resource](/devops-notes/terraform/prvy-resource/) · 3 cvičenia · ~25 min</p>
+
+Prvé dve cvičenia sa dajú robiť bez cloudu — providery `hashicorp/local` (súbory) a vstavaný `terraform_data` netreba nikde prihlasovať.
+
+### 2.1 · Prvý resource lokálne
+
+<Duration min={10} />
+
+V novom priečinku vytvor `provider.tf` s providerom `hashicorp/local` (verzia `~> 2.5`) a `subor.tf` s resourcom `local_file`, ktorý vytvorí `pozdrav.txt` s textom `Ahoj, Terraform!`. Urob init, uložený plán, apply a over `state list`.
+
+<p class="practises">Precvičíš: `required_providers`, blok `resource`, `init`, `plan -out`, `apply`, `state list`.</p>
+
+<Solution variant="hint">
+Argumenty `local_file` sú `filename` a `content`. Cesta k aktuálnemu priečinku: `${path.module}`.
+</Solution>
+
+<Solution>
+
+```hcl title="provider.tf"
+terraform {
+  required_providers {
+    local = {
+      source  = "hashicorp/local"
+      version = "~> 2.5"
+    }
+  }
+}
+```
+
+```hcl title="subor.tf"
+resource "local_file" "pozdrav" {
+  filename = "${path.module}/pozdrav.txt"
+  content  = "Ahoj, Terraform!\n"
+}
+```
+
+```bash
+terraform init
+terraform plan -out=tfplan     # Plan: 1 to add, 0 to change, 0 to destroy.
+terraform apply tfplan
+cat pozdrav.txt                # Ahoj, Terraform!
+terraform state list           # local_file.pozdrav
+terraform plan                 # No changes.
+```
+
+</Solution>
+
+### 2.2 · Prečítaj uložený plán
+
+<Duration min={5} />
+
+Zmeň text v `subor.tf`, ulož plán do `zmena.tfplan` a prečítaj ho bez toho, aby si ho aplikoval. Čo sa stane s `pozdrav.txt`?
+
+<p class="practises">Precvičíš: `plan -out`, `terraform show`, čítanie plánu.</p>
+
+<Solution>
+
+```bash
+terraform plan -out=zmena.tfplan
+terraform show zmena.tfplan
+```
+
+```text
+  # local_file.pozdrav must be replaced
+-/+ resource "local_file" "pozdrav" {
+      ~ content              = <<-EOT # forces replacement
+…
+Plan: 1 to add, 0 to change, 1 to destroy.
+```
+
+`local_file` nevie obsah zmeniť na mieste — zmena `content` **vynúti nahradenie** (`-/+`: zmaže a vytvorí znova). `cat zmena.tfplan` by vypísal len binárny zip.
+
+</Solution>
+
+### 2.3 · Keypair v OpenStacku
+
+<Duration min={10} />
+
+Napíš `keypair.tf` pre svoj verejný kľúč (resource `openstack_compute_keypair_v2`). Label aj meno v cloude nech obsahujú tvoje meno. Ak máš prístup k OpenStack cloudu, aplikuj ho. Inak aspoň `init` a `validate` s providerom z tejto kapitoly.
+
+<p class="practises">Precvičíš: blok `resource`, `public_key` bez komentára.</p>
+
+<Solution>
+
+```bash
+cat ~/.ssh/id_ed25519.pub
+# ssh-ed25519 AAAAC3Nza… jano@notebook   ← komentár na konci vynechaj
+```
+
+```hcl title="keypair.tf"
+resource "openstack_compute_keypair_v2" "jano-keypair" {
+  name       = "jano-keypair"
+  public_key = "ssh-ed25519 AAAAC3Nza…"
+}
+```
+
+```bash
+terraform init
+terraform validate     # Success! The configuration is valid.
+terraform plan -out=tfplan && terraform apply tfplan
+```
+
+</Solution>
+
+## 3 · Security groupy
+
+<p class="exercise-source">Z kapitoly [Security groupy a pravidlá](/devops-notes/terraform/security-groupy/) · 3 cvičenia · ~20 min</p>
+
+### 3.1 · Pravidlo pre HTTP
+
+<Duration min={10} />
+
+Do `00-tenant-base` pridaj súbor `sg-http.tf` s pravidlom, ktoré do tvojej groupy pustí TCP port 80 z `10.0.0.0/8`. Over plánom, že pribudne jeden resource.
+
+<p class="practises">Precvičíš: `openstack_networking_secgroup_rule_v2`, odkaz na groupu.</p>
+
+<Solution>
+
+```hcl title="sg-http.tf"
+resource "openstack_networking_secgroup_rule_v2" "allow_http_student" {
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 80
+  port_range_max    = 80
+  remote_ip_prefix  = "10.0.0.0/8"
+  security_group_id = openstack_networking_secgroup_v2.sg-student.id
+}
+```
+
+```bash
+terraform plan -out=tfplan     # Plan: 1 to add, 0 to change, 0 to destroy.
+```
+
+Na 2. deň kurzu takéto pravidlo pribudne aj pre 443 a 8080 — vo verzii s `count`.
+
+</Solution>
+
+### 3.2 · Nájdi chyby
+
+<Duration min={5} />
+
+V tomto súbore sú tri chyby. Nájdi ich, a potom over s `terraform validate`.
+
+```hcl
+resource "openstack_networking_secgroup_rule_v2" "allow-ssh" {
+  direction         = "inbound"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 22
+  port_range_max    = 22
+  remote_ip_prefix  = "10.0.0.5"
+  security_group_id = openstack_networking_secgroup.sg-student.id
+}
+```
+
+<p class="practises">Precvičíš: argumenty pravidla, CIDR, odkaz na resource.</p>
+
+<Solution>
+
+1. `direction` je `ingress`, nie `inbound`. (Neodhalí to `validate` ani `plan` — hodnotu odmietne až API cloudu pri `apply`.)
+2. `remote_ip_prefix` bez prefixu — správne `10.0.0.5/32`.
+3. V odkaze chýba `_v2`: `openstack_networking_secgroup_v2.sg-student.id`. `validate` hlási *Reference to undeclared resource*.
+
+</Solution>
+
+### 3.3 · Update vs. replace lokálne
+
+<Duration min={5} />
+
+S providerom z cvičenia 2.1 pridaj `resource "terraform_data" "popis" { input = "prvá verzia" }`, aplikuj ho, potom zmeň `input`. Zmeň aj text v `local_file`. Ktorý resource sa zmení na mieste a ktorý sa nahradí?
+
+<p class="practises">Precvičíš: čítanie plánu, `~` vs. `-/+`.</p>
+
+<Solution>
+
+```text
+  # local_file.pozdrav must be replaced
+-/+ resource "local_file" "pozdrav" {
+      ~ content              = <<-EOT # forces replacement
+…
+  # terraform_data.popis will be updated in-place
+  ~ resource "terraform_data" "popis" {
+      ~ input  = "prvá verzia" -> "druhá verzia"
+…
+Plan: 1 to add, 1 to change, 1 to destroy.
+```
+
+`terraform_data` zmenu `input` urobí na mieste (`~`). `local_file` pri zmene obsahu súbor zmaže a vytvorí znova (`-/+`, *forces replacement*). „1 to add, 1 to destroy“ je ten jeden nahradený resource.
+
+</Solution>
+
+## 4 · Prvá virtuálka
+
+<p class="exercise-source">Z kapitoly [Prvá virtuálka](/devops-notes/terraform/prva-instancia/) · 3 cvičenia · ~30 min</p>
+
+### 4.1 · Data source lokálne
+
+<Duration min={10} />
+
+Bez cloudu: v novom priečinku (provider `hashicorp/local`) vytvor súbor `kluc.pub` ručne. Načítaj ho data sourcom `local_file` a resourcom `local_file` z neho vyrob kópiu `authorized_keys`. Potom `kluc.pub` zmaž a spusti `plan`.
+
+<p class="practises">Precvičíš: blok `data`, odkaz `data.TYP.MENO.atribút`, data source vs. resource.</p>
+
+<Solution>
+
+```hcl title="main.tf"
+data "local_file" "kluc" {
+  filename = "${path.module}/kluc.pub"
+}
+
+resource "local_file" "kopia" {
+  filename = "${path.module}/authorized_keys"
+  content  = data.local_file.kluc.content
+}
+```
+
+```bash
+echo "ssh-ed25519 AAAATEST jano@notebook" > kluc.pub
+terraform init && terraform apply
+terraform state list
+# data.local_file.kluc
+# local_file.kopia
+rm kluc.pub && terraform plan
+# Error: Read local file data source error
+```
+
+`kluc.pub` vytvoril niekto iný (ty ručne) — Terraform ho len číta a pri `destroy` ho nezmaže. Keď zdroj chýba, plán zlyhá, rovnako ako pri preklepe v mene security groupy.
+
+</Solution>
+
+### 4.2 · Druhá VM
+
+<Duration min={15} />
+
+Napíš `instance.tf` pre VM `student-vm02` s obrazom Ubuntu 22.04, flavorom s 1 vCPU a 8 GB RAM (`s3.medium.8`) v zóne `eu-de-01` a s IP `<IP_VM2>`. Použi rovnaké data sources ako v kapitole.
+
+<p class="practises">Precvičíš: port, compute instance, data sources, locals.</p>
+
+<Solution>
+
+```hcl title="locals.tf"
+locals {
+  ip_address = "<IP_VM2>"
+  subnet_id  = "<SUBNET_ID>"
+  network_id = "<NETWORK_ID>"
+}
+```
+
+V `instance.tf` z kapitoly zmeň v inštancii:
+
+```hcl
+resource "openstack_compute_instance_v2" "student-vm02" {
+  name              = "student-vm02"
+  image_name        = "Standard_Ubuntu_22.04_latest"
+  flavor_name       = "s3.medium.8"
+  availability_zone = "eu-de-01"
+  key_pair          = data.openstack_compute_keypair_v2.student-keypair.name
+
+  network {
+    port = openstack_networking_port_v2.primary_port.id
+  }
+}
+```
+
+Ak je to nový priečinok, nezabudni `cp ../00-tenant-base/provider.tf .` a `terraform init`.
+
+</Solution>
+
+### 4.3 · Zmaž, ale nie všetko
+
+<Duration min={5} />
+
+V priečinku sú VM, port a dátový disk. Chceš zmazať iba VM. Ako na to bez `terraform destroy` a čo ukáže plán?
+
+<p class="practises">Precvičíš: deklaratívny destroy, čítanie plánu.</p>
+
+<Solution>
+
+Zakomentuj (alebo zmaž) blok `openstack_compute_instance_v2` — a všetko, čo naň odkazuje (napr. pripojenie disku). Potom:
+
+```bash
+terraform plan -out=tfplan
+# - destroy
+# Plan: 0 to add, 0 to change, 1 to destroy.
+terraform apply tfplan
+```
+
+Terraform porovná state s konfiguráciou: resource v state je, v kóde nie → zmaže ho. Tak to robí lektorov tím namiesto `terraform destroy`. Jednorazovo ide aj `terraform destroy -target=openstack_compute_instance_v2.student-vm`, ale kód by potom nezodpovedal realite — ďalší `apply` by VM vytvoril znova.
+
+</Solution>
+
+## 5 · Disk a user_data
+
+<p class="exercise-source">Z kapitoly [Zmeny VM, disk a user_data](/devops-notes/terraform/disky-a-user-data/) · 3 cvičenia · ~25 min</p>
+
+### 5.1 · Disk 50 GB
+
+<Duration min={10} />
+
+Do priečinka s VM pridaj druhý disk `data1` s veľkosťou 50 GB a pripoj ho. Čo ukáže plán? Ako sa bude disk volať vo VM?
+
+<p class="practises">Precvičíš: `openstack_blockstorage_volume_v3`, `openstack_compute_volume_attach_v2`, čítanie plánu.</p>
+
+<Solution>
+
+```hcl
+resource "openstack_blockstorage_volume_v3" "data1" {
+  name                 = "data1"
+  size                 = 50
+  enable_online_resize = true
+  volume_type          = "SSD"
+  availability_zone    = openstack_compute_instance_v2.student-vm.availability_zone
+}
+
+resource "openstack_compute_volume_attach_v2" "data1" {
+  instance_id = openstack_compute_instance_v2.student-vm.id
+  volume_id   = openstack_blockstorage_volume_v3.data1.id
+}
+```
+
+`Plan: 2 to add, 0 to change, 0 to destroy.` — VM sa nemení. Vo VM bude disk ďalší v poradí, zvyčajne `/dev/vdc` (over cez `lsblk`). Skript `mount_VM.sh` ho nepripojí, ten pozná len `vdb`.
+
+</Solution>
+
+### 5.2 · Čo spraví zmena?
+
+<Duration min={5} />
+
+Pri každej zmene odhadni, čo ukáže plán (`~` alebo `-/+`), a over v dokumentácii `openstack_compute_instance_v2` a `openstack_blockstorage_volume_v3`:
+
+1. `size = 20` → `size = 30` pri disku s `enable_online_resize = true`
+2. zmena textu v `mount_VM.sh`
+3. `image_name` na iný obraz
+4. `name` VM
+
+<p class="practises">Precvičíš: čítanie dokumentácie, update in-place vs. replace.</p>
+
+<Solution>
+
+1. `~` update in-place — disk sa zväčší online (filesystem vo VM treba zväčšiť zvlášť, napr. `resize2fs`).
+2. `-/+` — zmení sa obsah `user_data` → nová VM (a nové pripojenie disku).
+3. `~` update in-place, ale VM sa **preinštaluje** (rebuild) — na systémovom disku prídeš o všetko.
+4. `~` update in-place — premenovanie.
+
+Presné správanie sa môže líšiť podľa verzie providera — vždy rozhoduje plán a dokumentácia tvojej verzie.
+
+</Solution>
+
+### 5.3 · Skript pre user_data
+
+<Duration min={10} />
+
+Uprav `mount_VM.sh` tak, aby disk pripojil do `/data` a nastavil vlastníka na `ubuntu`, aby sa dalo zapisovať bez `sudo`.
+
+<p class="practises">Precvičíš: `user_data`, cloud-init skript.</p>
+
+<Solution>
+
+```bash title="mount_VM.sh"
+#!/bin/bash
+mkfs -t ext4 /dev/vdb
+mkdir -p /data
+mount /dev/vdb /data
+chown ubuntu:ubuntu /data
+echo /dev/vdb /data ext4 defaults,nofail 0 2 >> /etc/fstab
+```
+
+Skript beží ako root, takže `sudo` netreba. Zmena obsahu znamená novú VM — v pláne `user_data … # forces replacement`.
+
+</Solution>
+
+## 6 · Remote state a premenné
+
+<p class="exercise-source">Z kapitoly [Remote state, premenné a outputy](/devops-notes/terraform/state-a-premenne/) · 3 cvičenia · ~25 min</p>
+
+### 6.1 · Migrácia state lokálne
+
+<Duration min={10} />
+
+S priečinkom z cvičenia 2.1 (už aplikovaný, lokálny state) pridaj backend `local`, ktorý ukladá state do `../states/pozdrav.tfstate`. Urob migráciu a over, kde state je.
+
+<p class="practises">Precvičíš: blok `backend`, `terraform init` s migráciou.</p>
+
+<Solution>
+
+```hcl title="backend.tf"
+terraform {
+  backend "local" {
+    path = "../states/pozdrav.tfstate"
+  }
+}
+```
+
+```bash
+mkdir -p ../states
+terraform plan        # Error: Backend initialization required
+terraform init        # Do you want to copy existing state to the new backend? → yes
+ls -la terraform.tfstate ../states/
+# terraform.tfstate          0 B
+# ../states/pozdrav.tfstate  ~2 kB
+terraform state list  # local_file.pozdrav — state číta z novej cesty
+```
+
+Princíp je rovnaký ako pri S3 — mení sa len typ backendu.
+
+</Solution>
+
+### 6.2 · Premenná, local a output
+
+<Duration min={10} />
+
+V tom istom priečinku: obsah súboru ber z premennej `pozdrav` (default `"Ahoj"`), meno súboru z `local.subor`. Pridaj output s cestou k súboru. Spusti `apply -var="pozdrav=Servus"` a vypíš output.
+
+<p class="practises">Precvičíš: `variable`, `locals`, `output`, `-var`, `terraform output`.</p>
+
+<Solution>
+
+```hcl
+variable "pozdrav" {
+  type    = string
+  default = "Ahoj"
+}
+
+locals {
+  subor = "${path.module}/pozdrav.txt"
+}
+
+resource "local_file" "pozdrav" {
+  filename = local.subor
+  content  = "${var.pozdrav}, Terraform!\n"
+}
+
+output "cesta" {
+  value = local_file.pozdrav.filename
+}
+```
+
+```bash
+terraform apply -var="pozdrav=Servus"
+cat pozdrav.txt          # Servus, Terraform!
+terraform output cesta   # "./pozdrav.txt"
+```
+
+</Solution>
+
+### 6.3 · Nový projekt z kópie
+
+<Duration min={5} />
+
+Kopíruješ `01-single-instance` do `05-test`. Napíš presný postup, aby nový projekt nepoškodil state toho starého.
+
+<p class="practises">Precvičíš: kopírovanie priečinka, unikátny `key`.</p>
+
+<Solution>
+
+```bash
+mkdir ~/05-test && cd ~/05-test
+cp ../01-single-instance/*.tf ../01-single-instance/mount_VM.sh .
+uuidgen                                  # nové UUID
+vim backend.tf                           # key = "student-<NOVÉ-UUID>/terraform.tfstate"
+vim locals.tf instance.tf                # iná IP, mená resourcov…
+terraform init                           # nová, prázdna inicializácia
+terraform plan                           # musí ukázať len pridanie, nič „to destroy“
+```
+
+Kopíruj len `*.tf` (a skripty), nie `.terraform/` a `terraform.tfstate*`. Keby `plan` po zmene `key` ukázal *destroy* alebo *No changes*, `key` ukazuje na existujúci state — zastav sa.
+
+</Solution>
+
+## 7 · Provisionery
+
+<p class="exercise-source">Z kapitoly [Provisionery — remote-exec a local-exec](/devops-notes/terraform/provisionery/) · 3 cvičenia · ~25 min</p>
+
+### 7.1 · local-exec lokálne
+
+<Duration min={10} />
+
+Bez cloudu: vytvor `null_resource` s triggerom `timestamp()` a `local-exec`, ktorý zapíše dátum do `beh.log` (pripisovaním). Spusti `apply` trikrát. Koľko riadkov má `beh.log` a čo ukáže `plan`?
+
+<p class="practises">Precvičíš: `null_resource`, `triggers`, `local-exec`.</p>
+
+<Solution>
+
+```hcl
+resource "null_resource" "beh" {
+  triggers = {
+    build_number = timestamp()
+  }
+
+  provisioner "local-exec" {
+    command = "date >> beh.log"
+  }
+}
+```
+
+```bash
+terraform init                         # stiahne hashicorp/null
+terraform apply -auto-approve          # 3×
+wc -l beh.log                          # 3
+terraform plan                         # null_resource.beh must be replaced
+```
+
+`timestamp()` sa mení pri každom pláne, takže provisioner sa spustí pri každom apply.
+
+</Solution>
+
+### 7.2 · Trigger podľa obsahu
+
+<Duration min={10} />
+
+Uprav cvičenie 7.1 tak, aby sa provisioner spustil len vtedy, keď sa zmení súbor `skript.sh`, ktorý `local-exec` spúšťa.
+
+<p class="practises">Precvičíš: `triggers` s hashom súboru, funkcie `filemd5`/`file`.</p>
+
+<Solution>
+
+```hcl
+resource "null_resource" "beh" {
+  triggers = {
+    skript = filemd5("${path.module}/skript.sh")
+  }
+
+  provisioner "local-exec" {
+    command = "sh skript.sh"
+  }
+}
+```
+
+Kým sa `skript.sh` nezmení, `plan` hlási *No changes*. Po úprave skriptu sa hash zmení a null_resource sa nahradí. Rovnako sa dá viazať na VM: `instance_id = openstack_compute_instance_v2.student-vm.id`.
+
+</Solution>
+
+### 7.3 · Inventár pre dve IP
+
+<Duration min={5} />
+
+Napíš `printf`, ktorý do `inventory-test` zapíše skupinu `[server]` s dvomi hostami `<IP_VM1>` a `<IP_VM2>`, každý na samostatnom riadku s `ansible_ssh_user=ubuntu`. Over v shelli.
+
+<p class="practises">Precvičíš: `printf` s viacerými argumentmi.</p>
+
+<Solution>
+
+```bash
+printf '[server]\n' > inventory-test
+printf '%s ansible_ssh_user=ubuntu\n' '<IP_VM1>' '<IP_VM2>' >> inventory-test
+cat inventory-test
+# [server]
+# <IP_VM1> ansible_ssh_user=ubuntu
+# <IP_VM2> ansible_ssh_user=ubuntu
+```
+
+`printf` zopakuje formát pre každý ďalší argument. Na kurze sa pri dvoch VM robili radšej dva samostatné inventáre ([8. kapitola](/devops-notes/terraform/count/#dve-vm-cez-count)).
+
+</Solution>
+
+## 8 · count a viac VM
+
+<p class="exercise-source">Z kapitoly [count a viac VM](/devops-notes/terraform/count/) · 3 cvičenia · ~25 min</p>
+
+### 8.1 · Tri súbory cez count
+
+<Duration min={10} />
+
+Lokálne: zo zoznamu `["dev", "test", "prod"]` vytvor cez `count` tri súbory `env-01.txt` … `env-03.txt`, každý s menom prostredia vo vnútri.
+
+<p class="practises">Precvičíš: `count`, `length`, `count.index`, `format`.</p>
+
+<Solution>
+
+```hcl
+locals {
+  prostredia = ["dev", "test", "prod"]
+}
+
+resource "local_file" "env" {
+  count    = length(local.prostredia)
+  filename = format("${path.module}/env-%02d.txt", count.index + 1)
+  content  = "${local.prostredia[count.index]}\n"
+}
+```
+
+```bash
+terraform apply
+terraform state list
+# local_file.env[0]
+# local_file.env[1]
+# local_file.env[2]
+cat env-02.txt     # test
+```
+
+</Solution>
+
+### 8.2 · Vyskúšaj posun indexov
+
+<Duration min={5} />
+
+V cvičení 8.1 zmaž `"dev"` zo zoznamu a pozri plán. Ktoré súbory sa zmenia a čo bude v `env-01.txt`?
+
+<p class="practises">Precvičíš: posun indexov pri `count`, čítanie plánu.</p>
+
+<Solution>
+
+```text
+  # local_file.env[0] must be replaced     (content "dev" → "test")
+  # local_file.env[1] must be replaced     (content "test" → "prod")
+  # local_file.env[2] will be destroyed
+  # (because index [2] is out of range for count)
+Plan: 2 to add, 0 to change, 3 to destroy.
+```
+
+Chcel si zmazať jedno prostredie, ale menia sa všetky tri súbory. `env-01.txt` bude obsahovať `test`, `env-03.txt` zmizne. S VM by to znamenalo nahradiť dve bežiace VM — preto `for_each`.
+
+</Solution>
+
+### 8.3 · Tretia VM
+
+<Duration min={10} />
+
+V `02-multiple-instances` pridaj tretiu VM. Čo všetko musíš zmeniť a koľko resourcov pridá plán?
+
+<p class="practises">Precvičíš: `count` so zoznamom IP.</p>
+
+<Solution>
+
+Len `locals.tf`:
+
+```hcl
+  ip_address = [
+    "<IP_VM1>",
+    "<IP_VM2>",
+    "<IP_VM3>",
+  ]
+```
+
+Plán pridá **5** resourcov s indexom `[2]` (port, VM, disk, pripojenie, null_resource) — plus nahradí null_resource prvých dvoch VM kvôli `timestamp()`. `instances.tf` sa nemení. Pridávanie na **koniec** zoznamu je pri `count` bezpečné, problém je len mazanie zo stredu alebo začiatku.
+
+</Solution>
+
+## 9 · for_each
+
+<p class="exercise-source">Z kapitoly [for_each](/devops-notes/terraform/for-each/) · 3 cvičenia · ~28 min</p>
+
+### 9.1 · for_each lokálne
+
+<Duration min={10} />
+
+Prepíš cvičenie 8.1 (súbory `env-01.txt` … pre `dev`, `test`, `prod`) na `for_each`. Súbory nech sa volajú podľa prostredia (`dev.txt`…). Potom zmaž `dev` a pozri plán.
+
+<p class="practises">Precvičíš: `for_each`, `toset`, `each.key`.</p>
+
+<Solution>
+
+```hcl
+locals {
+  prostredia = toset(["dev", "test", "prod"])
+}
+
+resource "local_file" "env" {
+  for_each = local.prostredia
+  filename = "${path.module}/${each.key}.txt"
+  content  = "${each.value}\n"
+}
+```
+
+```bash
+terraform apply
+terraform state list
+# local_file.env["dev"]
+# local_file.env["prod"]
+# local_file.env["test"]
+```
+
+Po zmazaní `"dev"`:
+
+```text
+  # local_file.env["dev"] will be destroyed
+  # (because key ["dev"] is not in for_each map)
+Plan: 0 to add, 0 to change, 1 to destroy.
+```
+
+Ostatné dva súbory sa nemenia — porovnaj s cvičením 8.2.
+
+</Solution>
+
+### 9.2 · Mapa namiesto množiny
+
+<Duration min={15} />
+
+Uprav VM z kapitoly tak, aby kľúčom bolo meno a hodnotou IP: `{ "vm-a" = "<IP_VM1>", "vm-b" = "<IP_VM2>" }`. Meno VM nech je kľúč (bez `index`).
+
+<p class="practises">Precvičíš: `for_each` nad mapou, `each.key` vs. `each.value`.</p>
+
+<Solution>
+
+```hcl
+locals {
+  vms = {
+    "vm-a" = "<IP_VM1>"
+    "vm-b" = "<IP_VM2>"
+  }
+}
+
+resource "openstack_networking_port_v2" "primary_port" {
+  for_each   = local.vms
+  name       = "port-${each.key}"
+  network_id = local.network_id
+  fixed_ip {
+    subnet_id  = local.subnet_id
+    ip_address = each.value
+  }
+}
+
+resource "openstack_compute_instance_v2" "student-vm" {
+  for_each = local.vms
+  name     = "student-${each.key}"
+  # …
+  network {
+    port = openstack_networking_port_v2.primary_port[each.key].id
+  }
+}
+```
+
+Mapa netreba `toset` (je to už mapa). Po zmazaní `vm-a` sa `vm-b` vôbec nezmení — meno nezávisí od poradia. Takto je postavený aj load balancer v [10. kapitole](/devops-notes/terraform/elb/) (`node1`, `node2`).
+
+</Solution>
+
+### 9.3 · Count, alebo for_each?
+
+<Duration min={3} />
+
+Rozhodni a zdôvodni: (1) tri pravidlá pre porty 80, 443, 8080, (2) VM pre každého člena tímu, (3) päť rovnakých pracovných VM, ktoré sa vždy pridávajú aj uberajú na konci.
+
+<p class="practises">Precvičíš: voľba `count` vs. `for_each`.</p>
+
+<Solution>
+
+1. Stačí `count` (ako na kurze) — ale ak by si niekedy odobral 443 zo stredu, posunie sa 8080. Bezpečnejšie je `for_each = toset(["80", "443", "8080"])`.
+2. **`for_each`** s menom ako kľúčom — ľudia odchádzajú v ľubovoľnom poradí.
+3. `count` ide — pridávanie a uberanie na konci indexy neposúva. Ale `for_each` nič nestojí a chráni pred chybou.
+
+</Solution>
+
+## 10 · Load balancer
+
+<p class="exercise-source">Z kapitoly [Load balancer](/devops-notes/terraform/elb/) · 3 cvičenia · ~30 min</p>
+
+### 10.1 · Tretí uzol s menšou váhou
+
+<Duration min={10} />
+
+Pridaj za load balancer tretiu VM `<IP_VM3>` tak, aby dostávala polovičnú prevádzku oproti ostatným. Čo ukáže plán?
+
+<p class="practises">Precvičíš: `for_each` nad mapou, váhy.</p>
+
+<Solution>
+
+```hcl
+  ip_map = {
+    "node1" = { ip = "<IP_VM1>", weight = 2 }
+    "node2" = { ip = "<IP_VM2>", weight = 2 }
+    "node3" = { ip = "<IP_VM3>", weight = 1 }
+  }
+```
+
+Plán: `node3` *will be created*, `node1` a `node2` *updated in-place* (váha 1 → 2). Váhy sú relatívne. Pri 2 : 2 : 1 dostane `node3` pätinu požiadaviek a ostatné po dve pätiny. (VM na `<IP_VM3>` musí existovať, s Apache a pravidlami.)
+
+</Solution>
+
+### 10.2 · Mapa lokálne
+
+<Duration min={10} />
+
+Lokálne: z mapy `{ web = { port = 80, popis = "Apache" }, app = { port = 8080, popis = "Tomcat" } }` vytvor cez `for_each` súbory `web.txt` a `app.txt` s textom „Apache na porte 80“…
+
+<p class="practises">Precvičíš: `for_each` nad mapou objektov, `each.value.atribút`.</p>
+
+<Solution>
+
+```hcl
+locals {
+  sluzby = {
+    web = { port = 80, popis = "Apache" }
+    app = { port = 8080, popis = "Tomcat" }
+  }
+}
+
+resource "local_file" "sluzba" {
+  for_each = local.sluzby
+  filename = "${path.module}/${each.key}.txt"
+  content  = "${each.value.popis} na porte ${each.value.port}\n"
+}
+```
+
+```bash
+terraform apply && cat web.txt     # Apache na porte 80
+```
+
+</Solution>
+
+### 10.3 · Dva providery v jednom priečinku
+
+<Duration min={10} />
+
+Napíš `provider.tf`, ktorý umožní v jednom priečinku používať `openstack_compute_instance_v2` aj `opentelekomcloud_lb_loadbalancer_v3`, s údajmi z premenných prostredia.
+
+<p class="practises">Precvičíš: viac providerov v `required_providers`.</p>
+
+<Solution>
+
+```hcl
+terraform {
+  required_providers {
+    openstack = {
+      source  = "terraform-provider-openstack/openstack"
+      version = "~> 1.48.0"
+    }
+    opentelekomcloud = {
+      source  = "opentelekomcloud/opentelekomcloud"
+      version = "1.37.15"
+    }
+  }
+}
+
+provider "openstack" {}
+provider "opentelekomcloud" {}
+```
+
+Oba čítajú `OS_AUTH_URL`, `OS_USERNAME`, `OS_PASSWORD`, `OS_PROJECT_ID` (alebo `OS_TENANT_ID`), `OS_USER_DOMAIN_NAME`, `OS_REGION_NAME`. `terraform init` stiahne oba.
+
+</Solution>
+
+## 11 · GitLab a Docker obraz
+
+<p class="exercise-source">Z kapitoly [GitLab — repozitár a Docker obraz](/devops-notes/terraform/gitlab-image/) · 2 cvičenia · ~20 min</p>
+
+### 11.1 · Obraz lokálne
+
+<Duration min={10} />
+
+Ak máš Docker, postav obraz z `Dockerfile` lokálne a over verzie nástrojov.
+
+<p class="practises">Precvičíš: `Dockerfile`, `docker build`.</p>
+
+<Solution>
+
+```bash
+docker build -t terraform:1.5.7-alpine .
+docker run --rm terraform:1.5.7-alpine terraform version
+# Terraform v1.5.7
+docker run --rm terraform:1.5.7-alpine ansible --version
+```
+
+Na Macu s Apple Silicon pridaj `--platform linux/amd64` — `Dockerfile` sťahuje `linux_amd64` binárky.
+
+</Solution>
+
+### 11.2 · Pravidlá pre build
+
+<Duration min={10} />
+
+Uprav `rules` tak, aby sa obraz staval aj pri zmene súboru `requirements.yml` a nikdy na `main`.
+
+<p class="practises">Precvičíš: `rules`, `changes`, `$CI_COMMIT_BRANCH`.</p>
+
+<Solution>
+
+```yaml
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: never
+    - if: $CI_COMMIT_BRANCH == "docker_image_alpine" && $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_COMMIT_BRANCH == "docker_image_alpine"
+      changes:
+        - Dockerfile
+        - .gitlab-ci.yml
+        - requirements.yml
+```
+
+Pravidlá sa vyhodnocujú zhora — prvé, ktoré sedí, rozhodne. `when: never` job vylúči.
+
+</Solution>
+
+## 12 · Pipeline pre Terraform
+
+<p class="exercise-source">Z kapitoly [GitLab — pipeline pre Terraform](/devops-notes/terraform/gitlab-pipeline/) · 2 cvičenia · ~30 min</p>
+
+### 12.1 · Druhá VM v pipeline
+
+<Duration min={20} />
+
+Pridaj do repozitára `manifest/02-simple_instance` s druhou IP a do `.gitlab-ci.yml` joby pre ňu. Čo všetko musíš zmeniť?
+
+<p class="practises">Precvičíš: kopírovanie projektu, nové UUID, joby v `.gitlab-ci.yml`.</p>
+
+<Solution>
+
+```bash
+cp -r manifest/01-simple_instance manifest/02-simple_instance
+uuidgen    # → nový key v manifest/02-simple_instance/backend.tf
+```
+
+V `02`: `locals.tf` → `<IP_VM2>`, `instance.tf` → meno VM `student-vm02`. Do `.gitlab-ci.yml` skopíruj oba joby a všade zmeň `01-simple_instance` na `02-simple_instance` (aj v `changes`, `artifacts` a `needs`):
+
+```yaml
+plan:02-simple:
+  stage: plan_vm
+  script:
+    - cd ./manifest/02-simple_instance
+    - terraform init
+    - terraform plan -out=$PLAN
+  artifacts:
+    paths:
+      - ./manifest/02-simple_instance/$PLAN
+  only:
+    changes:
+      - manifest/02-simple_instance/**/*
+    refs:
+      - merge_requests
+      - main
+```
+
+To je úloha 4. dňa.
+
+</Solution>
+
+### 12.2 · Plán v pipeline lokálne
+
+<Duration min={10} />
+
+Bez GitLabu nasimuluj dva joby: v jednom priečinku urob `plan -out=plan.tfplan` (projekt z cvičenia 2.1), skopíruj celý priečinok inam (ako artefakt + checkout) a tam urob `init` a `apply -input=false plan.tfplan`.
+
+<p class="practises">Precvičíš: odovzdanie plánu medzi jobmi, `-input=false`.</p>
+
+<Solution>
+
+```bash
+cd job1 && terraform init && terraform plan -out=plan.tfplan
+cp -r ../job1 ../job2 && cd ../job2 && rm -rf .terraform
+terraform init
+terraform apply -input=false plan.tfplan
+```
+
+Plán je viazaný na state. Ak sa state medzi plánom a apply zmení (iný apply), Terraform hlási *Saved plan is stale* a plán treba urobiť znova. S lokálnym state ho musíš skopírovať spolu s plánom. V pipeline je state v S3, takže oba joby vidia ten istý.
+
+</Solution>
+
+## 13 · Viac projektov v pipeline
+
+<p class="exercise-source">Z kapitoly [GitLab — viac projektov v pipeline](/devops-notes/terraform/gitlab-viac-projektov/) · 3 cvičenia · ~15 min</p>
+
+### 13.1 · Fake commit
+
+<Duration min={5} />
+
+Napíš, ako spustíš plán a apply pre `manifest/01-simple_instance` bez zmeny infraštruktúry, keď si upravil len `.gitlab-ci.yml`.
+
+<p class="practises">Precvičíš: `only: changes`, fake commit.</p>
+
+<Solution>
+
+```bash
+echo "# trigger $(date +%F)" >> manifest/01-simple_instance/instance.tf
+git add -A && git commit -m "chore: trigger pipeline for 01"
+git push
+```
+
+V merge requeste pobeží `plan:01-simple`. Plán: žiadne zmeny okrem nahradenia `null_resource` (kvôli `timestamp()`, Ansible prebehne znova). Alternatíva bez commitu: *Build → Pipelines → Run pipeline*.
+
+</Solution>
+
+### 13.2 · Rozídená vetva
+
+<Duration min={5} />
+
+`git push` hlási *Updates were rejected because the tip of your current branch is behind*. Na vetve nemáš nič, čo by si chcel zachovať. Ako ju zosúladíš s `main`?
+
+<p class="practises">Precvičíš: `fetch`, `reset --hard`, `push -f`.</p>
+
+<Solution>
+
+```bash
+git fetch origin main
+git reset --hard origin/main
+git status                    # na čistom main
+# urob zmeny znova, commit
+git push -f origin <vetva>    # vzdialenú vetvu prepíš (je len tvoja)
+```
+
+Ak na vetve niečo máš, najprv si to ulož (`git stash` alebo kópia súborov), potom reset a `git stash pop`.
+
+</Solution>
+
+### 13.3 · Retry v pipeline
+
+<Duration min={5} />
+
+Doplň do `.gitlab-ci.yml` automatický retry pri chybe runnera, ale nie pri chybe Terraformu.
+
+<p class="practises">Precvičíš: `default`, `retry: when`.</p>
+
+<Solution>
+
+```yaml
+default:
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - scheduler_failure
+      - stuck_or_timeout_failure
+```
+
+Chyba skriptu (`script_failure`, napr. zlyhaný `terraform apply`) sa neopakuje. Opakovať `apply` naslepo nechceš.
+
+</Solution>
+
+## 14 · Load balancer v pipeline
+
+<p class="exercise-source">Z kapitoly [GitLab — load balancer, poradie jobov a upratanie](/devops-notes/terraform/gitlab-elb/) · 3 cvičenia · ~30 min</p>
+
+### 14.1 · Poradie jobov lokálne
+
+<Duration min={10} />
+
+Bez GitLabu: v jednom priečinku vytvor dva resourcy `terraform_data` „vm“ a „elb“ tak, aby sa „elb“ vytvoril až po „vm“, hoci na „vm“ priamo neodkazuje.
+
+<p class="practises">Precvičíš: `depends_on` — obdoba `needs` v Terraforme.</p>
+
+<Solution>
+
+```hcl
+resource "terraform_data" "vm" {
+  input = "vm"
+}
+
+resource "terraform_data" "elb" {
+  input      = "elb"
+  depends_on = [terraform_data.vm]
+}
+```
+
+```bash
+terraform apply -auto-approve
+# terraform_data.vm: Creation complete…
+# terraform_data.elb: Creating…
+```
+
+V jednom projekte rieši poradie `depends_on` (alebo odkaz). Medzi projektmi (priečinkami s vlastným state) ho musí riešiť pipeline — `needs`.
+
+</Solution>
+
+### 14.2 · Pipeline s rules
+
+<Duration min={10} />
+
+Prepíš `plan:elb` z `only` na `rules` s rovnakým správaním (merge request alebo `main`, len pri zmene `manifest/04-elb/`).
+
+<p class="practises">Precvičíš: `rules`, `changes`, `needs` s `optional`.</p>
+
+<Solution>
+
+```yaml
+plan:elb:
+  stage: plan_elb
+  script:
+    - cd ./manifest/04-elb
+    - terraform init
+    - terraform plan -out=$PLAN
+  artifacts:
+    paths:
+      - ./manifest/04-elb/$PLAN
+  needs:
+    - job: apply:03-multiple-instances
+      optional: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH == "main"
+      changes:
+        - manifest/04-elb/**/*
+```
+
+</Solution>
+
+### 14.3 · Celé upratanie
+
+<Duration min={10} />
+
+Napíš presný postup, ako na konci zmazať všetko z kurzu (GitLab aj bastion) a čo pri tom skontrolovať.
+
+<p class="practises">Precvičíš: deklaratívne mazanie, poradie, čítanie plánu.</p>
+
+<Solution>
+
+1. Vetva z aktuálneho `main`. V `manifest/03-multiple-instances/instances.tf` a `manifest/04-elb/elb.tf` zakomentovať všetko. Commit, push, merge request.
+2. V merge requeste skontrolovať plány: `03` → *10 to destroy*, ELB → *6 to destroy*, nič iné.
+3. Merge → na `main` ▶ apply oboch.
+4. Na bastione: `cd ~/00-tenant-base && terraform plan -destroy` (skontrolovať: keypair, security groupa, pravidlá) → `terraform destroy`.
+5. V konzole OTC skontrolovať, že nič s tvojím menom neostalo. Ostatné priečinky na bastione (`01`–`05`) zmazal už 3. deň.
+
+</Solution>

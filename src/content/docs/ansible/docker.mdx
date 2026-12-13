@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Návod zo shellu sa prepisuje **krok po kroku na moduly**: `apt` (prerekvizity), `file` (priečinok s kľúčmi), `get_url` (GPG kľúč), `deb822_repository` (repozitár), `apt` (balíky), `group`, `user`.
@@ -256,75 +255,4 @@ Bez úvodzoviek YAML číslo prečíta inak (`755` ako desiatkové). Reťazec `"
 
 ## Cvičenia
 
-### 10.1 · Rola dev
-
-Vytvor rolu `dev` a playbook `development.yml` podľa tejto kapitoly. Spusti ho dvakrát a porovnaj stav úlohy *Update cache when needed*. Over `docker --version` a `groups`.
-
-<p class="practises">Precvičíš: moduly namiesto shellu, `register`, `when`, `deb822_repository`.</p>
-
-<Solution>
-
-```bash
-ansible-galaxy init --init-path roles dev
-# úlohy z tejto kapitoly do roles/dev/tasks/main.yml
-ansible-playbook development.yml     # Update cache when needed: changed
-ansible-playbook development.yml     # Update cache when needed: skipping
-ansible development_machines -a "docker --version"
-ansible development_machines -a "groups"     # … docker
-```
-
-Nová skupina sa prejaví až v novom prihlásení (`docker ps` bez `sudo` pôjde po znovupripojení).
-
-</Solution>
-
-### 10.2 · Podmienka podľa výstupu
-
-Pridaj úlohu, ktorá vypíše „Docker repo bolo práve pridané“, iba ak sa repozitár v tomto behu pridal, a inú, ktorá vypíše „Repo už existovalo“, v opačnom prípade.
-
-<p class="practises">Precvičíš: `when`, `not`, `debug msg`.</p>
-
-<Solution>
-
-```yaml
-- name: Report new repo
-  ansible.builtin.debug:
-    msg: "Docker repo bolo práve pridané"
-  when: added_docker_repo.changed
-
-- name: Report existing repo
-  ansible.builtin.debug:
-    msg: "Repo už existovalo"
-  when: not added_docker_repo.changed
-```
-
-Vždy sa vykoná jedna z nich, druhá je `skipping`.
-
-</Solution>
-
-### 10.3 · Manažéri
-
-Vytvor playbook `managers.yml` pre skupinu `managers_machines`, ktorý spustí roly `common`, `dev` aj `office`.
-
-<p class="practises">Precvičíš: kombinovanie rolí.</p>
-
-<Solution>
-
-```ini title="hosts"
-[managers_machines]
-ubuntu
-```
-
-```yaml title="managers.yml"
----
-- name: Managers playbook
-  hosts:
-    - managers_machines
-  vars_files:
-    - secrets.yml
-  roles:
-    - common
-    - dev
-    - office
-```
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Ansible](/devops-notes/cvicenia/ansible/#10--docker-register-a-when): 3 cvičenia, spolu ~35 min.

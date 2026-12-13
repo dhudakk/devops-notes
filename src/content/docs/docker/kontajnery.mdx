@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Kedysi: drahý server ako **domáci miláčik** (*pet*) — ručne inštalovaný, pomenovaný, opatrovaný. Google: **dobytok** (*cattle*) — lacné rovnaké stroje, vymeniteľné kus za kus, server je len číslo.
@@ -144,22 +143,4 @@ Kontajner nemá vlastné jadro — používa jadro hostiteľa. Obraz obsahuje ib
 
 ## Cvičenia
 
-### 1.1 · Obraz alebo kontajner?
-
-Ku každému tvrdeniu priraď, či platí o obraze, alebo o kontajneri: *má stav*, *je nemenný*, *dá sa ho spustiť viackrát*, *má PID na hostiteľovi*, *sťahuje sa z registra*.
-
-<p class="practises">Precvičíš: obraz vs. kontajner.</p>
-
-<Solution>
-Obraz: je nemenný, dá sa z neho spustiť viac kontajnerov, sťahuje sa z registra. Kontajner: má vlastný stav, má PID na hostiteľovi (je to proces).
-</Solution>
-
-### 1.2 · Výpočet miesta
-
-Máš tri aplikácie na rovnakom základe Debianu (500 MB). Každá aplikácia s knižnicami má 150 MB. Koľko miesta zaberú ako tri virtuálne stroje (každý guest OS 1 GB) a koľko ako tri kontajnery?
-
-<p class="practises">Precvičíš: zdieľanie vrstiev.</p>
-
-<Solution>
-Virtuálne stroje: 3 × (1000 + 150) = 3450 MB. Kontajnery: základná vrstva sa stiahne iba raz — 500 + 3 × 150 = 950 MB.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Docker](/devops-notes/cvicenia/docker/#1--od-serverov-ku-kontajnerom): 2 cvičenia, spolu ~5 min.

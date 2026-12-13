@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 import Pipeline from '../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -222,42 +221,4 @@ URL nie je citlivá — môže byť v `variables:` v `.gitlab-ci.yml`. Token pat
 
 ## Cvičenia
 
-### 2.1 · Prenes existujúci priečinok do GitLabu
-
-Máš priečinok `~/app` so súbormi, ktorý nie je v Gite, a prázdny projekt `git@<gitlab>:<group>/app.git`. Napíš príkazy: inicializácia s vetvou `main`, prvý commit, napojenie na GitLab, push a vytvorenie vlastnej vetvy `feature/<meno>`, ktorú tiež pushneš.
-
-<p class="practises">Precvičíš: `git init -b`, `git remote add`, `git push -u`, feature vetva.</p>
-
-<Solution>
-```bash
-cd ~/app
-git init -b main
-git add .
-git commit -m "Import app"
-git remote add origin git@<gitlab>:<group>/app.git
-git push -u origin main
-git checkout -b feature/<meno>
-git push -u origin feature/<meno>
-```
-
-Celé sa to dá vyskúšať aj lokálne: namiesto GitLabu použi „holý“ repozitár `git init --bare /tmp/app.git` a `git remote add origin /tmp/app.git`.
-</Solution>
-
-### 2.2 · Oprav premenné
-
-V `.gitlab-ci.yml` je:
-
-```yaml
-variables:
-  ARTIFACTORY_URL: "https://<artifactory>"
-  ARTIFACTORY_TOKEN: "<token>"
-  ARTIFACTORY_REPO: "<team>-maven-local"
-```
-
-Čo z toho tam môže zostať, čo treba presunúť a s akými vlastnosťami? A čo treba urobiť s tokenom, ktorý už je v histórii Gitu?
-
-<p class="practises">Precvičíš: CI/CD premenné, Masked, Protected, rotácia tajomstva.</p>
-
-<Solution>
-`ARTIFACTORY_URL` a `ARTIFACTORY_REPO` nie sú tajomstvá — môžu zostať. `ARTIFACTORY_TOKEN` zmaž zo súboru a nastav ako CI/CD premennú projektu alebo skupiny s **Masked** (a **Protected**, ak sa publikuje len z `main`). Token, ktorý bol commitnutý, je **prezradený** aj po zmazaní (zostáva v histórii) — treba ho **hneď zrušiť a vydať nový** (rotovať).
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Magenta CI/CD workshop](/devops-notes/cvicenia/magenta-cicd/#2--skupiny-vetvy-premenné): 2 cvičenia, spolu ~8 min.

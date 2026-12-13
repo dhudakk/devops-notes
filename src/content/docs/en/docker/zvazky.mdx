@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A new container is always "pristine". Data survives `stop` + `start`, but **`rm` deletes it**. Goal: separate **data from the application** so it survives removing the container.
@@ -213,49 +212,4 @@ They are removed together with the container. Named volumes remain.
 
 ## Exercises
 
-### 6.1 · RustFS with custom credentials
-
-Run RustFS from `rustfs/rustfs` named `storage`, publish ports 9000 and 9001, credentials `admin`/`secret123` (variables `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY`), enable the console (`RUSTFS_CONSOLE_ENABLE=true`), and the `Europe/Bratislava` time zone (`TZ`). Put the variables in a file. Check the time inside the container.
-
-<p class="practises">Practises: `--env-file`, `--publish`, checking inside the container.</p>
-
-<Solution>
-```bash title="rustfs.env"
-RUSTFS_ACCESS_KEY=admin
-RUSTFS_SECRET_KEY=secret123
-RUSTFS_CONSOLE_ENABLE=true
-TZ=Europe/Bratislava
-```
-
-```bash
-docker container run --rm -it --name storage \
-  --env-file rustfs.env \
-  --publish 9000:9000 --publish 9001:9001 \
-  rustfs/rustfs
-
-docker container exec storage date      # time in the Europe/Bratislava zone
-```
-
-Admin interface: `http://localhost:9001`.
-</Solution>
-
-### 6.2 · Persistent storage
-
-Run RustFS with a named volume `storage` on `/data`. Create a bucket `images` and upload a file. Remove the container, run a new one with the same volume, and check the bucket is there. Then look into the volume from an `alpine` container.
-
-<p class="practises">Practises: named volume, sharing a volume.</p>
-
-<Solution>
-```bash
-docker container run --rm -d --name storage --env-file rustfs.env \
-  -p 9000:9000 -p 9001:9001 --volume storage:/data rustfs/rustfs
-# in the browser: bucket images, upload a file
-docker container stop storage                 # --rm → container removed
-docker container run --rm -d --name storage --env-file rustfs.env \
-  -p 9000:9000 -p 9001:9001 --volume storage:/data rustfs/rustfs
-# the images bucket and the file are back
-
-docker container run --rm -it --volume storage:/work alpine ls /work/images
-docker volume ls              # storage, no new anonymous volume
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Docker](/devops-notes/en/cvicenia/docker/#6--volumes) page with the rest of the course: 2 exercises, about 20 min in total.

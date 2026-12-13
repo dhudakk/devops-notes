@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **Basic pipeline** — the next stage starts only when **all** jobs of the previous one have finished.
@@ -147,73 +146,4 @@ On the pipeline page, *Group jobs by → Job dependencies*, with *Show dependenc
 
 ## Exercises
 
-### 7.1 · Compile and execute on two runners
-
-From the slides (Lab):
-
-- a pipeline with the stages `compile` and `execute` for the project `https://github.com/kriru/firstJava.git`,
-- `compiling` (stage `compile`): `javac HelloWorld.java`; `executing` (stage `execute`): `java HelloWorld`; pass `HelloWorld.class` on,
-- each stage has **two jobs** — the first on a shared runner, the second on yours,
-- make the pipeline as fast as possible. Compare the results.
-
-<p class="practises">Practises: `needs`, `tags`, `artifacts`, choosing an image.</p>
-
-<Solution variant="hint">
-An image with a JDK (`eclipse-temurin:21-jdk`). Two jobs in each stage — one without `tags`, the other with your runner's tag. `needs` ties each `execute` to "its" `compile`, so the chains don't wait for each other.
-</Solution>
-
-<Solution>
-A student's solution from the course:
-
-```yaml title=".gitlab-ci.yml"
-image: eclipse-temurin:21-jdk
-
-stages:
-  - compile
-  - execute
-
-compile_shared:
-  stage: compile
-  script:
-    - javac HelloWorld.java
-  artifacts:
-    paths:
-      - HelloWorld.class
-    expire_in: 1 hour
-
-compile_own:
-  stage: compile
-  tags:
-    - skolenie
-  script:
-    - javac HelloWorld.java
-  artifacts:
-    paths:
-      - HelloWorld.class
-    expire_in: 1 hour
-
-execute_shared:
-  stage: execute
-  needs:
-    - job: compile_shared
-      artifacts: true
-  script:
-    - java HelloWorld
-
-execute_own:
-  stage: execute
-  tags:
-    - skolenie
-  needs:
-    - job: compile_own
-      artifacts: true
-  script:
-    - java HelloWorld
-```
-
-- `needs` with `artifacts: true` — `execute_own` waits only for `compile_own` and downloads its `HelloWorld.class`,
-- `expire_in: 1 hour` — the artifact is deleted after an hour (saves space),
-- the slide mentions a `cache` with `HelloWorld.class`; artifacts with `needs` are more reliable (see [Corrections](/devops-notes/en/gitlab-cicd/zdroje/#corrections)).
-
-The pipeline wasn't run while writing the notes; the YAML was checked with a parser.
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#7--pipeline-types-and-needs) page with the rest of the course: 1 exercise, about 25 min in total.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Best practices for playbooks: **blank lines** between tasks, a **`name`** for every task, **`state`** always explicit, **comments** where something needs explaining.
@@ -255,41 +254,4 @@ When the hosts aren't known in advance (cloud). A script or plugin returns JSON 
 
 ## Exercises
 
-### 11.1 · Refactoring
-
-Tidy up the project according to the recommended layout: roles into `roles/`, `secrets.yml` into `vars/`, inventory variables into `group_vars/all.yml` and `host_vars/*.yml`. Check that the playbooks run as before.
-
-<p class="practises">Practises: project layout, `group_vars`, `host_vars`.</p>
-
-<Solution>
-
-The procedure is in [Refactoring the course project](#refactoring-the-course-project). Check:
-
-```bash
-ansible-inventory --graph
-ansible-inventory --host ubuntu       # variables from host_vars and group_vars
-ansible-playbook administrative.yml
-ansible-playbook development.yml
-```
-
-`ansible-inventory --host` shows whether the variables from the new files were loaded. If they're missing, check the file names and the colons.
-
-</Solution>
-
-### 11.2 · Which one wins?
-
-Set the variable `color` to `all` in `group_vars/all.yml`, to `group` in `group_vars/development_machines.yml`, to `host` in `host_vars/ubuntu.yml`, and to `play` in the playbook's `vars`. What does `debug` print? And with `-e color=cli`?
-
-<p class="practises">Practises: variable precedence.</p>
-
-<Solution>
-
-```yaml
-- name: Show color
-  ansible.builtin.debug:
-    msg: "{{ color }}"
-```
-
-It prints `play` (play vars are above all `group_vars`/`host_vars`). With `-e color=cli` it prints `cli`. After removing it from the play: `host`, then `group`, then `all`.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Ansible](/devops-notes/en/cvicenia/ansible/#11--project-layout) page with the rest of the course: 2 exercises, about 25 min in total.

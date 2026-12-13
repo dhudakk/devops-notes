@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **Helm is the package manager for Kubernetes**. Like `apt`, `dnf`, or `pip`, except the packages are whole Kubernetes applications.
@@ -165,33 +164,4 @@ No. It's a separate binary (in Go) that you download. Even `kubectl` doesn't hav
 
 ## Exercises
 
-### 1.1 · Check Helm on the machine
-
-Log in to the lab machine (Kubernetes profile, K3s) and find Helm's version and whether it sees the cluster.
-
-<p class="practises">Practises: `helm version`, `kubectl`.</p>
-
-<Solution>
-
-```bash
-helm version              # client version, e.g. v4.3.1
-kubectl get nodes         # the cluster is running
-helm list                 # an empty list of releases for now
-```
-
-`helm list` already asks the cluster — if `kubectl` couldn't reach the cluster (no `~/.kube/config`), neither could Helm. Both use the same configuration.
-
-</Solution>
-
-### 1.2 · Concepts in your own words
-
-For the command `helm install www bitnami/nginx`, match the concepts: chart, release, repository. Where would the hub be?
-
-<Solution>
-
-- `bitnami` — the **repository** (the local name you gave it in `helm repo add`),
-- `nginx` — the **chart** in that repository,
-- `www` — the name of the **release** the installation creates,
-- the **hub** (Artifact Hub) isn't in the command — you used it to find the repository.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Helm](/devops-notes/en/cvicenia/helm/#1--what-is-helm) page with the rest of the course: 2 exercises, about 4 min in total.

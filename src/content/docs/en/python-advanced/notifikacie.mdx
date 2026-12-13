@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 import Pipeline from '../../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -100,7 +99,6 @@ from apprise import Apprise
 
 from constants import RECEIVERS_VAR      # "weather_notification_receivers"
 
-
 def send_notification(title: str, body: str) -> None:
     """Send a push notification to every receiver from the Variable (one per line)."""
     apprise = Apprise()
@@ -127,7 +125,6 @@ def notify(data: dict) -> None:
             f"tlak {data['main']['pressure']} hPa."
         ),
     )
-
 
 @task_group(group_display_name="Weather Ingestion")
 def tg_weather_ingestion(query: str):
@@ -170,29 +167,4 @@ The data is already validated and a dictionary; the notification does not wait f
 
 ## Exercises
 
-### 20.1 · A notification on error
-
-A notification **on error** is more useful than one on every run. Add an `alert` task at the end of the group that runs only when one of the previous tasks in the group fails, and sends *Processing of city … failed*.
-
-<Solution variant="hint">
-The task parameter `trigger_rule="one_failed"` — the task runs when at least one direct predecessor fails. Attach it after `publish_data` (if an earlier task fails, `publish_data` is `upstream_failed`, which counts too).
-</Solution>
-
-<Solution>
-```python
-@task(task_display_name="Alert", trigger_rule="one_failed")
-def alert(query: str) -> None:
-    send_notification(title="Chyba", body=f"Spracovanie mesta {query} zlyhalo.")
-
-
-@task_group(group_display_name="Weather Ingestion")
-def tg_weather_ingestion(query: str):
-    data = scrape_data(query)
-    valid_data = validate_data(data)
-    notify(valid_data)
-    published = publish_data(process_data(valid_data))
-    published >> alert(query)
-```
-
-When everything passes, `alert` is skipped (`skipped`).
-</Solution>
+This chapter's exercises are on the [Exercises → Python Advanced](/devops-notes/en/cvicenia/python-advanced/#20--notifications) page with the rest of the course: 1 exercise, about 15 min in total.

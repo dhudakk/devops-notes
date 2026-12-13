@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - `kubectl scale` has to be typed by a human. **Autoscaling** changes the number (or size) of pods by itself according to load.
@@ -193,35 +192,4 @@ In the HorizontalPodAutoscaler object, not in the deployment.
 
 ## Exercises
 
-### 11.1 · Scaled weather
-
-Deploy weather from the demo (requests and limits, a LoadBalancer service on 8000). Create an HPA with a minimum of 2, a maximum of 5, and a 50 % CPU target. Create load with an infinite loop and watch the HPA; then stop it and measure when the pod count returns to 2.
-
-<p class="practises">Practises: `autoscale`, `get hpa --watch`, behaviour when load drops.</p>
-
-<Solution>
-```bash
-kubectl apply -f weather.yaml
-kubectl autoscale deployment weather --min 2 --max 5 --cpu 50
-kubectl get hpa --watch                                  # pane 1
-kubectl exec -it deployment/weather -- bash -c 'while true; do date; done'   # pane 2
-# REPLICAS 2 → 3 → 4 → 5; Ctrl+C
-# after about 5 minutes REPLICAS drops to 2
-```
-</Solution>
-
-### 11.2 · Load with wrk
-
-Load the weather service with wrk (400 connections, 2 minutes, 20 threads) and watch the HPA add pods.
-
-<p class="practises">Practises: an HTTP load test.</p>
-
-<Solution>
-```bash
-sudo apt install wrk
-wrk http://localhost:8000/ --connections 400 --duration 2m --threads 20
-kubectl get hpa --watch
-```
-
-At the end wrk prints requests per second and latencies.
-</Solution>
+This chapter's exercises are on the [Exercises → Kubernetes](/devops-notes/en/cvicenia/kubernetes/#11--autoscaling) page with the rest of the course: 2 exercises, about 25 min in total.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Nový kontajner je vždy „panenský“. Dáta prežijú `stop` + `start`, ale **`rm` ich zmaže**. Cieľ: oddeliť **dáta od aplikácie**, aby prežili aj zmazanie kontajnera.
@@ -213,49 +212,4 @@ Zmažú sa spolu s kontajnerom. Pomenované zväzky ostanú.
 
 ## Cvičenia
 
-### 6.1 · RustFS s vlastnými prihlasovacími údajmi
-
-Spusti RustFS z obrazu `rustfs/rustfs` s menom `storage`, publikuj porty 9000 a 9001, prihlasovacie údaje `admin`/`secret123` (premenné `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY`), zapni konzolu (`RUSTFS_CONSOLE_ENABLE=true`) a časovú zónu `Europe/Bratislava` (`TZ`). Premenné daj do súboru. Over čas vo vnútri kontajnera.
-
-<p class="practises">Precvičíš: `--env-file`, `--publish`, overenie v kontajneri.</p>
-
-<Solution>
-```bash title="rustfs.env"
-RUSTFS_ACCESS_KEY=admin
-RUSTFS_SECRET_KEY=secret123
-RUSTFS_CONSOLE_ENABLE=true
-TZ=Europe/Bratislava
-```
-
-```bash
-docker container run --rm -it --name storage \
-  --env-file rustfs.env \
-  --publish 9000:9000 --publish 9001:9001 \
-  rustfs/rustfs
-
-docker container exec storage date      # čas v časovej zóne Europe/Bratislava
-```
-
-Admin rozhranie: `http://localhost:9001`.
-</Solution>
-
-### 6.2 · Trvalé úložisko
-
-Spusti RustFS s pomenovaným zväzkom `storage` na `/data`. Vytvor bucket `images` a nahraj doň súbor. Kontajner zmaž, spusti nový s rovnakým zväzkom a over, že bucket je tam. Potom do zväzku pozri z kontajnera `alpine`.
-
-<p class="practises">Precvičíš: pomenovaný zväzok, zdieľanie zväzku.</p>
-
-<Solution>
-```bash
-docker container run --rm -d --name storage --env-file rustfs.env \
-  -p 9000:9000 -p 9001:9001 --volume storage:/data rustfs/rustfs
-# v prehliadači: bucket images, upload súboru
-docker container stop storage                 # --rm → kontajner zmazaný
-docker container run --rm -d --name storage --env-file rustfs.env \
-  -p 9000:9000 -p 9001:9001 --volume storage:/data rustfs/rustfs
-# bucket images aj súbor sú späť
-
-docker container run --rm -it --volume storage:/work alpine ls /work/images
-docker volume ls              # storage, žiadny nový anonymný zväzok
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Docker](/devops-notes/cvicenia/docker/#6--zväzky): 2 cvičenia, spolu ~20 min.

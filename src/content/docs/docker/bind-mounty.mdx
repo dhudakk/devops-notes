@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Bind mount** pripojí **ľubovoľný priečinok hostiteľa** do kontajnera: `--volume ./www:/usr/share/nginx/html` (relatívna cesta s `./`, alebo `$(pwd)/www`).
@@ -149,38 +148,4 @@ Používateľ pripojí `/` hostiteľa do kontajnera (`--volume /:/mnt`), kde je 
 
 ## Cvičenia
 
-### 7.1 · Živá domovská stránka
-
-Spusti `nginx` s menom `homepage` na porte 80 a s bind mountom priečinka `www` (šablóna freelancer) na `/usr/share/nginx/html`. Zmeň nadpis v `index.html` a over, že zmena je hneď viditeľná.
-
-<p class="practises">Precvičíš: bind mount, relatívna cesta.</p>
-
-<Solution>
-```bash
-docker container run --rm --detach --name homepage \
-  --publish 80:80 \
-  --volume ./www:/usr/share/nginx/html \
-  nginx:alpine
-sed -i 's/Start Bootstrap/Mirekova homepage/' www/index.html
-curl -s http://localhost | grep Mirekova
-```
-</Solution>
-
-### 7.2 · Súbory s mojím vlastníkom
-
-V aktuálnom priečinku vytvor súbor z kontajnera `alpine` raz bez `--user` a raz s `--user`. Porovnaj vlastníkov cez `ls -l`.
-
-<p class="practises">Precvičíš: `--user`, `id`.</p>
-
-<Solution>
-```bash
-docker container run --rm --volume .:/mnt alpine touch /mnt/as_root
-docker container run --rm --volume .:/mnt --user $(id -u):$(id -g) alpine touch /mnt/as_me
-ls -l as_root as_me
-# as_root  root  root
-# as_me    mirek mirek
-echo x >> as_root    # Permission denied — upraviť ho nevieš
-```
-
-Zmazať `as_root` vo vlastnom priečinku vieš (o mazaní rozhodujú práva priečinka), ale do súboru nezapíšeš.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Docker](/devops-notes/cvicenia/docker/#7--bind-mounty): 2 cvičenia, spolu ~10 min.

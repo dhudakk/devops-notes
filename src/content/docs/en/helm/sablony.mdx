@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Manifests with **hard-coded names** can be installed only once per namespace — a second release runs into objects with the same name.
@@ -340,77 +339,4 @@ Chart users know them from other charts (`replicaCount`, `image.repository`, `se
 
 ## Exercises
 
-### 9.1 · Rambo from scratch
-
-Repeat the lecturer's steps: a `rambo` chart with only `Chart.yaml`, deployment and service templates, then a `values.yaml` with `part` and `service.port`, and names `{{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}`. Install `rambo` (part 1), `rambo-2` (part 2), and `rambo-2b` (part 2, port 9000) into one namespace.
-
-<p class="practises">Practises: templates, `.Values`, `.Release.Name`, `.Chart.Name`, `helm template --show-only`.</p>
-
-<Solution>
-
-The templates are in [The chart name](#the-chart-name); the values:
-
-```yaml
-part: 2
-service:
-  port: 8000
-```
-
-```bash
-helm lint rambo
-helm template xxx rambo --show-only templates/service.yaml
-helm install rambo ./rambo --set part=1
-helm install rambo-2 ./rambo
-helm install rambo-2b ./rambo --set service.port=9000
-kubectl get svc
-# rambo-rambo-1      NodePort … 8000:…
-# rambo-2-rambo-2    NodePort … 8000:…
-# rambo-2b-rambo-2   NodePort … 9000:…
-```
-
-</Solution>
-
-### 9.2 · A default replica count
-
-Add a configurable replica count to the `rambo` chart with a standard key name and a default of 1, even when the key is missing from the values. Check for "not given" and 3.
-
-<Solution>
-
-```yaml title="templates/deployment.yaml (part)"
-spec:
-  replicas: {{ .Values.replicaCount | default 1 }}
-```
-
-```bash
-helm template x rambo --show-only templates/deployment.yaml | grep replicas
-#   replicas: 1
-helm template x rambo --show-only templates/deployment.yaml --set replicaCount=3 | grep replicas
-#   replicas: 3
-```
-
-`replicaCount` is the standard key (the `helm create` skeleton, Bitnami). No `quote` — it's a number.
-
-</Solution>
-
-### 9.3 · Rambo on the skeleton
-
-Make a `rambo-de` chart with `helm create` and, without editing the templates, deploy it so it runs `bletvaska/rambo:1` on port 8000.
-
-<Solution>
-
-```bash
-helm create rambo-de
-cat > rambo-values.yaml <<'EOF'
-image:
-  repository: bletvaska/rambo
-  tag: "1"
-service:
-  port: 8000
-EOF
-helm template rambo-de ./rambo-de -f rambo-values.yaml | grep -E 'image:|port:|containerPort'
-helm install rambo-de ./rambo-de -f rambo-values.yaml
-```
-
-Quote the tag — `1` without quotes is a number in YAML.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Helm](/devops-notes/en/cvicenia/helm/#9--templates) page with the rest of the course: 3 exercises, about 45 min in total.

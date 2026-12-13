@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Provider **`opentelekomcloud`** je šitý na OTC (T Cloud), `openstack` je všeobecný. Prihlásenie je rovnaké (ten istý projekt). Load balancer v3 má len `opentelekomcloud`. Oba sa dajú kombinovať.
@@ -239,81 +238,4 @@ Zakomentuješ obsah `elb.tf` alebo súbor premenuješ tak, aby nemal príponu `.
 
 ## Cvičenia
 
-### 10.1 · Tretí uzol s menšou váhou
-
-Pridaj za load balancer tretiu VM `<IP_VM3>` tak, aby dostávala polovičnú prevádzku oproti ostatným. Čo ukáže plán?
-
-<p class="practises">Precvičíš: `for_each` nad mapou, váhy.</p>
-
-<Solution>
-
-```hcl
-  ip_map = {
-    "node1" = { ip = "<IP_VM1>", weight = 2 }
-    "node2" = { ip = "<IP_VM2>", weight = 2 }
-    "node3" = { ip = "<IP_VM3>", weight = 1 }
-  }
-```
-
-Plán: `node3` *will be created*, `node1` a `node2` *updated in-place* (váha 1 → 2). Váhy sú relatívne. Pri 2 : 2 : 1 dostane `node3` pätinu požiadaviek a ostatné po dve pätiny. (VM na `<IP_VM3>` musí existovať, s Apache a pravidlami.)
-
-</Solution>
-
-### 10.2 · Mapa lokálne
-
-Lokálne: z mapy `{ web = { port = 80, popis = "Apache" }, app = { port = 8080, popis = "Tomcat" } }` vytvor cez `for_each` súbory `web.txt` a `app.txt` s textom „Apache na porte 80“…
-
-<p class="practises">Precvičíš: `for_each` nad mapou objektov, `each.value.atribút`.</p>
-
-<Solution>
-
-```hcl
-locals {
-  sluzby = {
-    web = { port = 80, popis = "Apache" }
-    app = { port = 8080, popis = "Tomcat" }
-  }
-}
-
-resource "local_file" "sluzba" {
-  for_each = local.sluzby
-  filename = "${path.module}/${each.key}.txt"
-  content  = "${each.value.popis} na porte ${each.value.port}\n"
-}
-```
-
-```bash
-terraform apply && cat web.txt     # Apache na porte 80
-```
-
-</Solution>
-
-### 10.3 · Dva providery v jednom priečinku
-
-Napíš `provider.tf`, ktorý umožní v jednom priečinku používať `openstack_compute_instance_v2` aj `opentelekomcloud_lb_loadbalancer_v3`, s údajmi z premenných prostredia.
-
-<p class="practises">Precvičíš: viac providerov v `required_providers`.</p>
-
-<Solution>
-
-```hcl
-terraform {
-  required_providers {
-    openstack = {
-      source  = "terraform-provider-openstack/openstack"
-      version = "~> 1.48.0"
-    }
-    opentelekomcloud = {
-      source  = "opentelekomcloud/opentelekomcloud"
-      version = "1.37.15"
-    }
-  }
-}
-
-provider "openstack" {}
-provider "opentelekomcloud" {}
-```
-
-Oba čítajú `OS_AUTH_URL`, `OS_USERNAME`, `OS_PASSWORD`, `OS_PROJECT_ID` (alebo `OS_TENANT_ID`), `OS_USER_DOMAIN_NAME`, `OS_REGION_NAME`. `terraform init` stiahne oba.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Terraform](/devops-notes/cvicenia/terraform/#10--load-balancer): 3 cvičenia, spolu ~30 min.

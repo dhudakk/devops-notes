@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - `ssh-keygen` (na všetky otázky Enter) vytvorí **pár kľúčov** v `~/.ssh/`: `id_ed25519` (**súkromný — nikomu nedávaj**) a `id_ed25519.pub` (verejný).
@@ -185,55 +184,4 @@ Vytvorí priečinok, stiahne celú históriu repozitára, nastaví server ako re
 
 ## Cvičenia
 
-### 8.1 · SSH kľúč
-
-Vytvor SSH kľúč, vypíš verejnú časť, pridaj ju do svojho účtu a over spojenie.
-
-<p class="practises">Precvičíš: `ssh-keygen`, `cat`, `ssh -T`.</p>
-
-<Solution>
-```bash
-ssh-keygen                     # Enter, Enter, Enter
-cat ~/.ssh/id_ed25519.pub      # skopíruj celý riadok
-# GitHub: Settings → SSH and GPG keys → New SSH key → vlož → Add
-ssh -T git@github.com
-```
-</Solution>
-
-### 8.2 · Clone a push
-
-Vytvor na webe repozitár (s README), naklonuj ho cez SSH, pridaj dva súbory v dvoch commitoch, sleduj `git status` a pushni. Over výsledok na webe.
-
-<p class="practises">Precvičíš: `git clone`, `git push`, „ahead by“.</p>
-
-<Solution>
-```bash
-git clone git@github.com:meno/git-kurz.git
-cd git-kurz
-echo "1" > 1.txt && git add 1.txt && git commit -m "feat: add first file"
-echo "2" > 2.txt && git add 2.txt && git commit -m "feat: add second file"
-git status            # ahead of 'origin/main' by 2 commits
-git push
-git status            # up to date with 'origin/main'
-```
-
-Na webe sú `1.txt` a `2.txt`, každý so správou svojho commitu.
-</Solution>
-
-### 8.3 · Úlohy z kurzu do vlastného repozitára
-
-Stiahni si z lektorovho repozitára [marek-horvath/git](https://github.com/marek-horvath/git) súbory s úlohami (stačí *Download ZIP*), skopíruj ich do svojho klonu a pushni ich jedným commitom.
-
-<p class="practises">Precvičíš: `git add .`, commit viacerých súborov, push.</p>
-
-<Solution>
-```bash
-cd git-kurz
-cp ~/Downloads/git-main/*.html .
-git status            # nové súbory sú untracked
-git add .
-git status            # všetko zelené
-git commit -m "feat: add training tasks"
-git push
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Git](/devops-notes/cvicenia/git/#8--ssh-clone-a-push): 3 cvičenia, spolu ~15 min.

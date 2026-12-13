@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Deleting a deployment and creating a new one = downtime. A **rolling update** replaces pods gradually, so the service keeps responding (*zero downtime*).
@@ -189,55 +188,4 @@ A broken update hits only part of the service, not all users. Different rules ma
 
 ## Exercises
 
-### 6.1 · Rambo 1 → 2 → 3 → 2
-
-Upgrade the `rambo` deployment (5 replicas, `bletvaska/rambo:1`) to version 2, then to 3, and go back to 2. Watch the pods and ReplicaSets at each step.
-
-<p class="practises">Practises: `set image`, `get --watch`, ReplicaSets as history.</p>
-
-<Solution>
-```bash
-kubectl get pods --watch                                      # in a second pane
-kubectl set image deployment/rambo rambo=bletvaska/rambo:2
-kubectl get rs -l app=rambo                                   # 2 ReplicaSets
-kubectl set image deployment/rambo rambo=bletvaska/rambo:3    # pods crash, RESTARTS grows
-kubectl set image deployment/rambo rambo=bletvaska/rambo:2
-kubectl get rs -l app=rambo                                   # 3 ReplicaSets, the rambo:2 one is active
-```
-</Solution>
-
-### 6.2 · Selective updates
-
-Build the infrastructure from the diagram (four deployments, one LoadBalancer service `rambo` on port 8000). Then run Rambo 2 in eastern Slovakia, Rambo 3 in western Slovakia, and Rambo 4 in Germany — **with commands**, not by editing the manifest.
-
-<p class="practises">Practises: labels, `set image` with a selector.</p>
-
-<Solution>
-A manifest with four deployments following the example (`rambo-mu` with `country: de`, `env: test`, `city: mu`, 2 replicas; `rambo-ke` and `rambo-po` with `region: east`; `rambo-ba` with `region: west`, 4 replicas) and a service:
-
-```yaml
-apiVersion: v1
-kind: Service
-metadata:
-  name: rambo
-  labels:
-    app: rambo
-spec:
-  type: LoadBalancer
-  selector:
-    app: rambo
-  ports:
-  - name: www
-    port: 8000
-    targetPort: 8000
-```
-
-```bash
-kubectl apply -f rambo.yaml
-kubectl get pods --show-labels
-kubectl set image deployments rambo=bletvaska/rambo:2 --selector country=sk,region=east
-kubectl set image deployments rambo=bletvaska/rambo:3 --selector country=sk,region=west
-kubectl set image deployments rambo=bletvaska/rambo:4 --selector country=de
-kubectl get deployments -o wide          # the IMAGES column
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Kubernetes](/devops-notes/en/cvicenia/kubernetes/#6--updates) page with the rest of the course: 2 exercises, about 30 min in total.

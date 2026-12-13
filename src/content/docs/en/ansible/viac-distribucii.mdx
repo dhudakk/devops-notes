@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Find the distribution in the facts: **`ansible_facts.distribution`** (`Ubuntu`, `Debian`, `RedHat`, `CentOS`…) and **`ansible_facts.os_family`** (`Debian` for both Ubuntu and Debian, `RedHat` for RHEL, CentOS, Rocky…). The strings are **case-sensitive**.
@@ -327,69 +326,4 @@ With the `apt` module and its `deb:` parameter (a path on the host or a URL).
 
 ## Exercises
 
-### 13.1 · Debian
-
-Extend the `lamp` role to Debian: add the `debian` host with `ansible_connection: local`, the Sury repository, and conditions so the playbook passes on both Ubuntu and Debian and `php --version` shows 8.5.
-
-<p class="practises">Practises: `os_family` vs. `distribution`, `when` on a block, `apt deb`, `deb822_repository`, `register`.</p>
-
-<Solution>
-
-The solution is in [PHP 8.5 on Debian](#php-85-on-debian--the-sury-repository) and the *Sudo block* with `when: ansible_facts.os_family == 'Debian'`. Check:
-
-```bash
-ansible-playbook lamp_install.yml --limit 'debian,ubuntu'
-ansible debian,ubuntu -a "php --version"
-curl http://<IP_DEBIAN>/index.php        # the phpinfo() table
-ansible-playbook lamp_install.yml --limit debian   # second run: Update apt cache = skipping
-```
-
-</Solution>
-
-### 13.2 · Conditions
-
-Write `debug` tasks that print: (a) "Debian family" only on Ubuntu and Debian, (b) "only Ubuntu or RHEL", (c) "web server" only on hosts in the `webs` group, (d) "another system" on everything that's not in the Debian family.
-
-<p class="practises">Practises: `when`, `or`, `in`, `groups`, `not`.</p>
-
-<Solution>
-
-```yaml
-- ansible.builtin.debug:
-    msg: "Debian family"
-  when: ansible_facts.os_family == 'Debian'
-
-- ansible.builtin.debug:
-    msg: "only Ubuntu or RHEL"
-  when: ansible_facts.distribution in ['Ubuntu', 'RedHat']
-
-- ansible.builtin.debug:
-    msg: "web server"
-  when: inventory_hostname in groups['webs']
-
-- ansible.builtin.debug:
-    msg: "another system"
-  when: ansible_facts.os_family != 'Debian'
-```
-
-The `webs` group must exist in the inventory, otherwise `groups['webs']` fails.
-
-</Solution>
-
-### 13.3 · RHEL
-
-Add a block for `os_family == 'RedHat'` to the role: CRB, EPEL, and Remi, installing `httpd`, PHP, and MariaDB, a `start httpd` handler. Check the `index.php` page on RHEL.
-
-<p class="practises">Practises: `dnf`, `community.general.dnf_config_manager`, `disable_gpg_check`, handlers.</p>
-
-<Solution>
-
-The solution is in [RHEL — EPEL, Remi, and dnf](#rhel--epel-remi-and-dnf). On a control node with `ansible-core`, first:
-
-```bash
-ansible-galaxy collection install community.general
-```
-
-If PHP 8.5 doesn't get installed (`dnf` takes the version from AppStream), check `php --version` and enable the Remi stream/repository according to the current guide for your RHEL version.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Ansible](/devops-notes/en/cvicenia/ansible/#13--several-distributions) page with the rest of the course: 3 exercises, about 55 min in total.

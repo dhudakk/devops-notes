@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 import Pipeline from '../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -198,22 +197,4 @@ Na úroveň objektu — vedľa `type` a `properties`, nie dovnútra `properties`
 
 ## Cvičenia
 
-### 12.1 · Rozsah pre vietor a čas
-
-Doplň do schémy, že `wind.deg` je v rozsahu 0–360, `wind.speed` nemôže byť záporné a `dt` je kladné celé číslo. Over, že dokument s `"deg": 400` validáciou neprejde.
-
-<Solution>
-```json
-"dt": { "type": "integer", "exclusiveMinimum": 0 },
-"wind": {
-  "type": "object",
-  "required": ["speed", "deg"],
-  "properties": {
-    "speed": { "type": "number", "minimum": 0 },
-    "deg": { "type": "number", "minimum": 0, "maximum": 360 }
-  }
-}
-```
-
-`jsonschema -i weather.json openweathermap.schema.json` pre `"deg": 400` vypíše `400 is greater than the maximum of 360` a `echo $?` vráti `1`.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – pokročilé](/devops-notes/cvicenia/python-advanced/#12--validácia-dát): 1 cvičenie, spolu ~10 min.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Úlohy roly rozdeľ do súborov podľa rodiny OS a v `main.yml` ich načítaj: **`include_tasks: debian_family.yml`** s `when`, alebo rovno `include_tasks: "{{ ansible_facts.os_family }}-family.yml"`.
@@ -274,83 +273,4 @@ Na úroveň úlohy (alebo playu), vedľa `name`, nie medzi parametre modulu.
 
 ## Cvičenia
 
-### 14.1 · Rozdelenie roly
-
-Rozdeľ `roles/lamp/tasks/main.yml` na `debian_family.yml` a `redhat_family.yml`, nasadenie aplikácie nechaj v `main.yml` pre všetkých. Over, že playbook prejde na všetkých hostoch rovnako ako predtým.
-
-<p class="practises">Precvičíš: `include_tasks`, `when`.</p>
-
-<Solution>
-
-`main.yml` je v časti [Rozdelenie roly do súborov](#rozdelenie-roly-do-súborov). Do `debian_family.yml` presuň prerekvizity, blok Sury (s `when: ansible_facts.distribution == 'Debian'`) a inštaláciu LAMP cez `apt`, do `redhat_family.yml` blok s `dnf`. Bez podmienok na `os_family` — tie sú v `main.yml`.
-
-```bash
-ansible-playbook lamp_install.yml
-```
-
-Vo výstupe uvidíš `included: …/debian_family.yml for ubuntu, debian` a `included: …/redhat_family.yml for redhat`.
-
-</Solution>
-
-### 14.2 · Jedna premenná pre službu
-
-Nahraď handlery `start apache2` a `start httpd` jedným, ktorý použije `http_service_name` z `vars/Debian-vars.yml` a `vars/RedHat-vars.yml`.
-
-<p class="practises">Precvičíš: `include_vars`, premenná v handleri.</p>
-
-<Solution>
-
-```yaml title="roles/lamp/vars/Debian-vars.yml"
-http_service_name: apache2
-```
-
-```yaml title="roles/lamp/vars/RedHat-vars.yml"
-http_service_name: httpd
-```
-
-```yaml title="roles/lamp/tasks/main.yml (prvá úloha)"
-- name: Load OS specific variables
-  ansible.builtin.include_vars: "{{ ansible_facts.os_family }}-vars.yml"
-```
-
-```yaml title="roles/lamp/handlers/main.yml"
-- name: start web server
-  become: yes
-  ansible.builtin.service:
-    name: "{{ http_service_name }}"
-    state: started
-```
-
-V `notify` oboch rodín potom `start web server`.
-
-</Solution>
-
-### 14.3 · Rescue
-
-Napíš blok, ktorý skúsi spustiť `systemctl is-active apache2`. Ak zlyhá (služba nebeží), v `rescue` službu naštartuje. V `always` vypíše „kontrola dokončená“.
-
-<p class="practises">Precvičíš: `block`, `rescue`, `always`, `changed_when`.</p>
-
-<Solution>
-
-```yaml
-- name: Make sure apache runs
-  become: yes
-  block:
-    - name: Check apache
-      ansible.builtin.command: systemctl is-active apache2
-      changed_when: false
-  rescue:
-    - name: Start apache
-      ansible.builtin.service:
-        name: apache2
-        state: started
-  always:
-    - name: Report
-      ansible.builtin.debug:
-        msg: "kontrola dokončená"
-```
-
-V praxi by stačila úloha `service` so `state: started` (je idempotentná). Cvičenie ukazuje, ako sa chyba zachytí a ošetrí.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Ansible](/devops-notes/cvicenia/ansible/#14--include-a-chyby): 3 cvičenia, spolu ~35 min.

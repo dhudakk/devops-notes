@@ -9,7 +9,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Súbor otváraj cez `with open(...) as file:` — zatvorí sa sám, aj keď nastane chyba.
@@ -116,7 +115,6 @@ def divide(a, b):
         raise ValueError("Nulou nemožno deliť.")
     return a / b
 
-
 try:
     print(divide(10, 0))
 except ValueError as error:
@@ -222,132 +220,4 @@ JSON je čitateľný text, ktorý spracuje aj iný jazyk či nástroj. `pickle` 
 
 ## Cvičenia
 
-### 8.1 · Analýza textového súboru
-
-Načítaj cestu k `.txt` súboru a vypíš:
-
-- počet riadkov,
-- počet slov,
-- počet neprázdnych znakov (bez medzier a nových riadkov),
-- najdlhší riadok.
-
-Súbor otvor s UTF-8 a ošetri `FileNotFoundError`.
-
-<p class="practises">Precvičíš: `with open`, `readlines`, `split`, `max` s `key`, `try`/`except`.</p>
-
-<Solution>
-```python title="analyza_suboru.py"
-filename = input("Cesta k textovému súboru: ").strip()
-
-try:
-    with open(filename, "r", encoding="utf-8") as file:
-        lines = file.readlines()
-except FileNotFoundError:
-    print(f"Súbor {filename!r} neexistuje.")
-except PermissionError:
-    print("Súbor nemožno čítať — chýba oprávnenie.")
-else:
-    word_count = sum(len(line.split()) for line in lines)
-    character_count = sum(len("".join(line.split())) for line in lines)
-    longest_line = max((line.rstrip("\n") for line in lines), key=len, default="")
-
-    print(f"Riadky: {len(lines)}")
-    print(f"Slová: {word_count}")
-    print(f"Neprázdne znaky: {character_count}")
-    print(f"Najdlhší riadok: {longest_line}")
-```
-
-`"".join(line.split())` spojí slová bez medzier, takže `len(...)` spočíta iba neprázdne znaky. `default=""` zabráni chybe pri prázdnom súbore.
-</Solution>
-
-### 8.2 · Záverečný projekt: denný tracker
-
-Spája celý kurz. Vytvor konzolový program, ktorý umožní:
-
-1. pridať dokončenú úlohu,
-2. zobraziť všetky úlohy,
-3. filtrovať ich podľa kategórie,
-4. uložiť ich do súboru a pri ďalšom spustení načítať.
-
-Záznam reprezentuj slovníkom, záznamy drž v zozname a na disk ich ukladaj ako JSON.
-
-```python title="Navrhovaný tvar záznamu"
-task = {
-    "title": "Dokončiť Python cvičenie",
-    "category": "study",
-    "completed": True,
-}
-```
-
-<p class="practises">Precvičíš: funkcie, menu v cykle, zoznam slovníkov, JSON, výnimky.</p>
-
-<Solution variant="hint">
-Rozdeľ program na funkcie `load_tasks()`, `save_tasks(tasks)`, `add_task(tasks)` a `show_tasks(tasks, category=None)`. Hlavná časť je `while True` s menu a `break` pri voľbe „koniec“. Ak súbor ešte neexistuje, `load_tasks()` vráti prázdny zoznam.
-</Solution>
-
-<Solution>
-```python title="tracker.py"
-import json
-from pathlib import Path
-
-DATA_FILE = Path("tasks.json")
-
-
-def load_tasks():
-    try:
-        with DATA_FILE.open("r", encoding="utf-8") as file:
-            return json.load(file)
-    except FileNotFoundError:
-        return []
-    except json.JSONDecodeError:
-        print("Súbor s dátami je poškodený. Začínam s prázdnym zoznamom.")
-        return []
-
-
-def save_tasks(tasks):
-    with DATA_FILE.open("w", encoding="utf-8") as file:
-        json.dump(tasks, file, ensure_ascii=False, indent=2)
-
-
-def add_task(tasks):
-    title = input("Názov úlohy: ").strip()
-    category = input("Kategória: ").strip().casefold()
-    if title:
-        tasks.append({"title": title, "category": category, "completed": True})
-        save_tasks(tasks)
-        print("Úloha bola uložená.")
-
-
-def show_tasks(tasks, category=None):
-    selected = [
-        task for task in tasks
-        if category is None or task["category"] == category
-    ]
-    if not selected:
-        print("Nenašli sa žiadne úlohy.")
-        return
-    for position, task in enumerate(selected, start=1):
-        print(f"{position}. {task['title']} [{task['category']}]")
-
-
-tasks = load_tasks()
-
-while True:
-    print("\n1 — pridať | 2 — zobraziť | 3 — filtrovať | 0 — koniec")
-    choice = input("Voľba: ").strip()
-
-    if choice == "1":
-        add_task(tasks)
-    elif choice == "2":
-        show_tasks(tasks)
-    elif choice == "3":
-        category = input("Kategória: ").strip().casefold()
-        show_tasks(tasks, category)
-    elif choice == "0":
-        break
-    else:
-        print("Neznáma voľba.")
-```
-
-`Path` z modulu `pathlib` je moderný spôsob práce s cestami; `DATA_FILE.open(...)` funguje rovnako ako `open(DATA_FILE, ...)`. Riešenie ukladá súbor po každom pridaní. Vo väčšej aplikácii by sme oddelili používateľské rozhranie, dátový model a ukladanie.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – základy](/devops-notes/cvicenia/python-basics/#8--súbory-a-chyby): 2 cvičenia, spolu ~1 h 15 min.

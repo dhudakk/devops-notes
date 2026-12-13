@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Webové rozhranie GitLabu volá na pozadí **REST API**. Cez API sa dá spustiť aj pipeline — z príkazového riadku, skriptu alebo iného jobu.
@@ -105,53 +104,4 @@ Je to tajomstvo — kto ho má, spustí pipeline. V jobe ho čítaj z maskovanej
 
 ## Cvičenia
 
-### 14.1 · Trigger z vlastného počítača
-
-Zo slajdov (Lab):
-
-- vyber projekt s funkčnou pipeline,
-- pridaj trigger token a spusti pipeline s premennou `DEVOPS` s hodnotou `vikend`,
-- spusti ju zo svojho počítača (curl pre Windows je na [curl.se ↗](https://curl.se/windows/); vo Windows 10/11 už je).
-
-<p class="practises">Precvičíš: *Pipeline trigger tokens*, `curl`, `variables[…]`.</p>
-
-<Solution>
-```bash
-curl -X POST --fail \
-     -F token=<TOKEN> \
-     -F ref=main \
-     -F "variables[DEVOPS]=vikend" \
-     https://gitlab.com/api/v4/projects/<ID>/trigger/pipeline
-```
-
-Aby bolo vidno, že premenná prišla, pridaj do pipeline napr. `- echo "DEVOPS=$DEVOPS"`. V cmd na Windows zapíš príkaz na jeden riadok (alebo nahraď `\` znakom `^`).
-</Solution>
-
-### 14.2 · Pipeline z iného projektu
-
-Zo slajdov (Lab): spusti pipeline v projekte B z jobu v projekte A. Použi obraz `alpine/curl`.
-
-<p class="practises">Precvičíš: trigger token, premenné projektu, `$CI_API_V4_URL`.</p>
-
-<Solution variant="hint">
-V projekte B vytvor trigger token. V projekte A ho ulož ako maskovanú premennú (napr. `B_TRIGGER_TOKEN`) a job v A zavolá `curl` na `trigger/pipeline` projektu B.
-</Solution>
-
-<Solution>
-Projekt A, `.gitlab-ci.yml`:
-
-```yaml
-trigger_b:
-  image:
-    name: alpine/curl
-    entrypoint: [""]
-  script:
-    - curl -X POST --fail -F token="$B_TRIGGER_TOKEN" -F ref=main "$CI_API_V4_URL/projects/<ID_B>/trigger/pipeline"
-```
-
-- `$CI_API_V4_URL` je preddefinovaná adresa API (`https://gitlab.com/api/v4`),
-- obraz `alpine/curl` má ako ENTRYPOINT `curl`. `entrypoint: [""]` ho vypne, aby runner spustil skript jobu v shelli,
-- token je v maskovanej premennej projektu A (*Settings → CI/CD → Variables*).
-
-Riešenie nebolo spustené; na kurze študentom fungovalo podobné. Iný spôsob bez jobu — webhook — je v kapitole [Webhooky](/devops-notes/gitlab-cicd/webhooky/#pipeline-iného-projektu-cez-webhook).
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#14--spúšťanie-cez-api): 2 cvičenia, spolu ~25 min.

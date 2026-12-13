@@ -1,0 +1,1182 @@
+---
+title: "Terraform"
+description: "39 exercises from the Terraform course, about 5 h 36 min in total."
+kind: exercises
+sidebar:
+  order: 6
+  label: "Terraform"
+  badge:
+    text: TAC
+    variant: tip
+---
+
+import Solution from '../../../../components/Solution.astro';
+import Duration from '../../../../components/Duration.astro';
+
+All exercises from the chapters of the [Terraform](/devops-notes/en/terraform/) course in one place. Each has an estimate of how long it should take when you do it yourself and already know the material. At the TAC, Terraform gets **45 minutes**.
+
+| Chapter | Exercises | Time |
+| --- | --- | --- |
+| [1 · What is Terraform](#1--what-is-terraform) | 2 | ~8 min |
+| [2 · Provider and first resource](#2--provider-and-first-resource) | 3 | ~25 min |
+| [3 · Security groups](#3--security-groups) | 3 | ~20 min |
+| [4 · First VM](#4--first-vm) | 3 | ~30 min |
+| [5 · Disk and user_data](#5--disk-and-user_data) | 3 | ~25 min |
+| [6 · Remote state and variables](#6--remote-state-and-variables) | 3 | ~25 min |
+| [7 · Provisioners](#7--provisioners) | 3 | ~25 min |
+| [8 · count and several VMs](#8--count-and-several-vms) | 3 | ~25 min |
+| [9 · for_each](#9--for_each) | 3 | ~28 min |
+| [10 · Load balancer](#10--load-balancer) | 3 | ~30 min |
+| [11 · GitLab and Docker image](#11--gitlab-and-docker-image) | 2 | ~20 min |
+| [12 · Pipeline for Terraform](#12--pipeline-for-terraform) | 2 | ~30 min |
+| [13 · Several projects in CI](#13--several-projects-in-ci) | 3 | ~15 min |
+| [14 · Load balancer in CI](#14--load-balancer-in-ci) | 3 | ~30 min |
+
+## 1 · What is Terraform
+
+<p class="exercise-source">From the chapter [What is Terraform](/devops-notes/en/terraform/co-je-terraform/) · 2 exercises · about 8 min</p>
+
+### 1.1 · Install Terraform
+
+<Duration min={5} />
+
+Install Terraform on your computer and check the version. (In the course it was already installed on the bastion server.)
+
+<p class="practises">Practises: `terraform version`.</p>
+
+<Solution>
+
+Follow [HashiCorp's guide ↗](https://developer.hashicorp.com/terraform/install) — e.g. on macOS `brew tap hashicorp/tap && brew install hashicorp/tap/terraform`, on Ubuntu from HashiCorp's repository (`apt install terraform`), or download the zip with the binary from [releases.hashicorp.com ↗](https://releases.hashicorp.com/terraform/) and put it on your `PATH`.
+
+```bash
+terraform version
+# Terraform v1.17.3
+# on darwin_arm64
+```
+
+Terraform is a single binary — without providers it can't work with anything yet.
+
+</Solution>
+
+### 1.2 · Declarative or imperative?
+
+<Duration min={3} />
+
+Decide for each example whether it's a declarative or an imperative approach:
+
+1. `for i in 1 2 3; do openstack server create vm-$i …; done`
+2. `count = 3` in a Terraform manifest
+3. an Ansible task `user: name=jano state=present` that you delete from the file
+
+<p class="practises">Practises: declarative vs. imperative.</p>
+
+<Solution>
+
+1. **Imperative** — the script says *what to do*. Run twice, it creates 6 VMs (or fails on duplicate names).
+2. **Declarative** — it says *how many there should be*. Running `apply` again changes nothing.
+3. **Imperative** in the lecture's sense — deleting the task doesn't delete the user. You must write `state=absent`. (The `user` module itself is idempotent, but the playbook doesn't know about state that *isn't* written in it.)
+
+</Solution>
+
+## 2 · Provider and first resource
+
+<p class="exercise-source">From the chapter [The provider and the first resource](/devops-notes/en/terraform/prvy-resource/) · 3 exercises · about 25 min</p>
+
+The first two exercises work without a cloud — the `hashicorp/local` provider (files) and the built-in `terraform_data` need no login.
+
+### 2.1 · Your first resource, locally
+
+<Duration min={10} />
+
+In a new directory create `provider.tf` with the `hashicorp/local` provider (version `~> 2.5`) and `subor.tf` with a `local_file` resource that creates `pozdrav.txt` containing `Ahoj, Terraform!`. Run init, a saved plan, apply, and check `state list`.
+
+<p class="practises">Practises: `required_providers`, the `resource` block, `init`, `plan -out`, `apply`, `state list`.</p>
+
+<Solution variant="hint">
+The `local_file` arguments are `filename` and `content`. The path to the current directory: `${path.module}`.
+</Solution>
+
+<Solution>
+
+```hcl title="provider.tf"
+terraform {
+  required_providers {
+    local = {
+      source  = "hashicorp/local"
+      version = "~> 2.5"
+    }
+  }
+}
+```
+
+```hcl title="subor.tf"
+resource "local_file" "pozdrav" {
+  filename = "${path.module}/pozdrav.txt"
+  content  = "Ahoj, Terraform!\n"
+}
+```
+
+```bash
+terraform init
+terraform plan -out=tfplan     # Plan: 1 to add, 0 to change, 0 to destroy.
+terraform apply tfplan
+cat pozdrav.txt                # Ahoj, Terraform!
+terraform state list           # local_file.pozdrav
+terraform plan                 # No changes.
+```
+
+</Solution>
+
+### 2.2 · Read a saved plan
+
+<Duration min={5} />
+
+Change the text in `subor.tf`, save the plan to `zmena.tfplan`, and read it without applying it. What happens to `pozdrav.txt`?
+
+<p class="practises">Practises: `plan -out`, `terraform show`, reading a plan.</p>
+
+<Solution>
+
+```bash
+terraform plan -out=zmena.tfplan
+terraform show zmena.tfplan
+```
+
+```text
+  # local_file.pozdrav must be replaced
+-/+ resource "local_file" "pozdrav" {
+      ~ content              = <<-EOT # forces replacement
+…
+Plan: 1 to add, 0 to change, 1 to destroy.
+```
+
+`local_file` can't change the content in place — a change to `content` **forces replacement** (`-/+`: delete and create again). `cat zmena.tfplan` would only print a binary zip.
+
+</Solution>
+
+### 2.3 · A keypair in OpenStack
+
+<Duration min={10} />
+
+Write `keypair.tf` for your public key (the `openstack_compute_keypair_v2` resource). Put your name in both the label and the cloud name. If you have access to an OpenStack cloud, apply it; otherwise at least `init` and `validate` with the provider from this chapter.
+
+<p class="practises">Practises: the `resource` block, `public_key` without the comment.</p>
+
+<Solution>
+
+```bash
+cat ~/.ssh/id_ed25519.pub
+# ssh-ed25519 AAAAC3Nza… jano@notebook   ← leave out the comment at the end
+```
+
+```hcl title="keypair.tf"
+resource "openstack_compute_keypair_v2" "jano-keypair" {
+  name       = "jano-keypair"
+  public_key = "ssh-ed25519 AAAAC3Nza…"
+}
+```
+
+```bash
+terraform init
+terraform validate     # Success! The configuration is valid.
+terraform plan -out=tfplan && terraform apply tfplan
+```
+
+</Solution>
+
+## 3 · Security groups
+
+<p class="exercise-source">From the chapter [Security groups and rules](/devops-notes/en/terraform/security-groupy/) · 3 exercises · about 20 min</p>
+
+### 3.1 · A rule for HTTP
+
+<Duration min={10} />
+
+Add a file `sg-http.tf` to `00-tenant-base` with a rule that lets TCP port 80 from `10.0.0.0/8` into your group. Check with a plan that one resource is added.
+
+<p class="practises">Practises: `openstack_networking_secgroup_rule_v2`, referring to the group.</p>
+
+<Solution>
+
+```hcl title="sg-http.tf"
+resource "openstack_networking_secgroup_rule_v2" "allow_http_student" {
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 80
+  port_range_max    = 80
+  remote_ip_prefix  = "10.0.0.0/8"
+  security_group_id = openstack_networking_secgroup_v2.sg-student.id
+}
+```
+
+```bash
+terraform plan -out=tfplan     # Plan: 1 to add, 0 to change, 0 to destroy.
+```
+
+On day 2 of the course such a rule is added for 443 and 8080 too — in a version with `count`.
+
+</Solution>
+
+### 3.2 · Find the mistakes
+
+<Duration min={5} />
+
+This file has three mistakes. Find them, then check with `terraform validate`.
+
+```hcl
+resource "openstack_networking_secgroup_rule_v2" "allow-ssh" {
+  direction         = "inbound"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 22
+  port_range_max    = 22
+  remote_ip_prefix  = "10.0.0.5"
+  security_group_id = openstack_networking_secgroup.sg-student.id
+}
+```
+
+<p class="practises">Practises: rule arguments, CIDR, referring to a resource.</p>
+
+<Solution>
+
+1. `direction` is `ingress`, not `inbound`. (Neither `validate` nor `plan` catches it — the cloud API rejects the value only at `apply`.)
+2. `remote_ip_prefix` without a prefix — correctly `10.0.0.5/32`.
+3. The reference is missing `_v2`: `openstack_networking_secgroup_v2.sg-student.id`. `validate` reports *Reference to undeclared resource*.
+
+</Solution>
+
+### 3.3 · Update vs. replace, locally
+
+<Duration min={5} />
+
+With the provider from exercise 2.1 add `resource "terraform_data" "popis" { input = "prvá verzia" }`, apply it, then change `input`. Change the text in `local_file` too. Which resource changes in place and which is replaced?
+
+<p class="practises">Practises: reading a plan, `~` vs. `-/+`.</p>
+
+<Solution>
+
+```text
+  # local_file.pozdrav must be replaced
+-/+ resource "local_file" "pozdrav" {
+      ~ content              = <<-EOT # forces replacement
+…
+  # terraform_data.popis will be updated in-place
+  ~ resource "terraform_data" "popis" {
+      ~ input  = "prvá verzia" -> "druhá verzia"
+…
+Plan: 1 to add, 1 to change, 1 to destroy.
+```
+
+`terraform_data` changes `input` in place (`~`). `local_file` deletes the file and creates it again when the content changes (`-/+`, *forces replacement*). "1 to add, 1 to destroy" is that one replaced resource.
+
+</Solution>
+
+## 4 · First VM
+
+<p class="exercise-source">From the chapter [The first virtual machine](/devops-notes/en/terraform/prva-instancia/) · 3 exercises · about 30 min</p>
+
+### 4.1 · A data source, locally
+
+<Duration min={10} />
+
+Without a cloud: in a new directory (provider `hashicorp/local`) create a file `kluc.pub` by hand. Read it with a `local_file` data source and use a `local_file` resource to make a copy `authorized_keys`. Then delete `kluc.pub` and run `plan`.
+
+<p class="practises">Practises: the `data` block, the reference `data.TYPE.NAME.attribute`, data source vs. resource.</p>
+
+<Solution>
+
+```hcl title="main.tf"
+data "local_file" "kluc" {
+  filename = "${path.module}/kluc.pub"
+}
+
+resource "local_file" "kopia" {
+  filename = "${path.module}/authorized_keys"
+  content  = data.local_file.kluc.content
+}
+```
+
+```bash
+echo "ssh-ed25519 AAAATEST jano@notebook" > kluc.pub
+terraform init && terraform apply
+terraform state list
+# data.local_file.kluc
+# local_file.kopia
+rm kluc.pub && terraform plan
+# Error: Read local file data source error
+```
+
+Someone else (you, by hand) created `kluc.pub` — Terraform only reads it and won't delete it on `destroy`. When the source is missing, the plan fails, just like with a typo in a security group name.
+
+</Solution>
+
+### 4.2 · A second VM
+
+<Duration min={15} />
+
+Write `instance.tf` for a VM `student-vm02` with the Ubuntu 22.04 image, a flavor with 1 vCPU and 8 GB RAM (`s3.medium.8`), in zone `eu-de-01`, with IP `<IP_VM2>`. Use the same data sources as in the chapter.
+
+<p class="practises">Practises: port, compute instance, data sources, locals.</p>
+
+<Solution>
+
+```hcl title="locals.tf"
+locals {
+  ip_address = "<IP_VM2>"
+  subnet_id  = "<SUBNET_ID>"
+  network_id = "<NETWORK_ID>"
+}
+```
+
+In the chapter's `instance.tf` change the instance:
+
+```hcl
+resource "openstack_compute_instance_v2" "student-vm02" {
+  name              = "student-vm02"
+  image_name        = "Standard_Ubuntu_22.04_latest"
+  flavor_name       = "s3.medium.8"
+  availability_zone = "eu-de-01"
+  key_pair          = data.openstack_compute_keypair_v2.student-keypair.name
+
+  network {
+    port = openstack_networking_port_v2.primary_port.id
+  }
+}
+```
+
+If it's a new directory, don't forget `cp ../00-tenant-base/provider.tf .` and `terraform init`.
+
+</Solution>
+
+### 4.3 · Delete, but not everything
+
+<Duration min={5} />
+
+The directory has a VM, a port, and a data disk. You want to delete only the VM. How, without `terraform destroy`, and what does the plan show?
+
+<p class="practises">Practises: declarative destroy, reading a plan.</p>
+
+<Solution>
+
+Comment out (or delete) the `openstack_compute_instance_v2` block — and everything that refers to it (e.g. the disk attachment). Then:
+
+```bash
+terraform plan -out=tfplan
+# - destroy
+# Plan: 0 to add, 0 to change, 1 to destroy.
+terraform apply tfplan
+```
+
+Terraform compares the state with the configuration: the resource is in the state but not in the code → it deletes it. That's what the lecturer's team does instead of `terraform destroy`. A one-off `terraform destroy -target=openstack_compute_instance_v2.student-vm` works too, but then the code wouldn't match reality — the next `apply` would create the VM again.
+
+</Solution>
+
+## 5 · Disk and user_data
+
+<p class="exercise-source">From the chapter [VM changes, a disk, and user_data](/devops-notes/en/terraform/disky-a-user-data/) · 3 exercises · about 25 min</p>
+
+### 5.1 · A 50 GB disk
+
+<Duration min={10} />
+
+Add a second disk `data1` of 50 GB to the VM directory and attach it. What does the plan show? What will the disk be called in the VM?
+
+<p class="practises">Practises: `openstack_blockstorage_volume_v3`, `openstack_compute_volume_attach_v2`, reading a plan.</p>
+
+<Solution>
+
+```hcl
+resource "openstack_blockstorage_volume_v3" "data1" {
+  name                 = "data1"
+  size                 = 50
+  enable_online_resize = true
+  volume_type          = "SSD"
+  availability_zone    = openstack_compute_instance_v2.student-vm.availability_zone
+}
+
+resource "openstack_compute_volume_attach_v2" "data1" {
+  instance_id = openstack_compute_instance_v2.student-vm.id
+  volume_id   = openstack_blockstorage_volume_v3.data1.id
+}
+```
+
+`Plan: 2 to add, 0 to change, 0 to destroy.` — the VM doesn't change. In the VM the disk will be the next one, usually `/dev/vdc` (check with `lsblk`). `mount_VM.sh` won't mount it; it only knows `vdb`.
+
+</Solution>
+
+### 5.2 · What will the change do?
+
+<Duration min={5} />
+
+For each change guess what the plan shows (`~` or `-/+`), then check the `openstack_compute_instance_v2` and `openstack_blockstorage_volume_v3` docs:
+
+1. `size = 20` → `size = 30` on a disk with `enable_online_resize = true`
+2. changing the text in `mount_VM.sh`
+3. `image_name` to another image
+4. the VM's `name`
+
+<p class="practises">Practises: reading the docs, update in-place vs. replace.</p>
+
+<Solution>
+
+1. `~` update in-place — the disk grows online (the file system inside the VM must be grown separately, e.g. `resize2fs`).
+2. `-/+` — the `user_data` content changes → a new VM (and a new disk attachment).
+3. `~` update in-place, but the VM is **reinstalled** (rebuild) — you lose everything on the system disk.
+4. `~` update in-place — a rename.
+
+The exact behaviour may vary with the provider version — the plan and the docs for your version decide.
+
+</Solution>
+
+### 5.3 · A user_data script
+
+<Duration min={10} />
+
+Change `mount_VM.sh` so it mounts the disk at `/data` and sets the owner to `ubuntu`, so you can write without `sudo`.
+
+<p class="practises">Practises: `user_data`, a cloud-init script.</p>
+
+<Solution>
+
+```bash title="mount_VM.sh"
+#!/bin/bash
+mkfs -t ext4 /dev/vdb
+mkdir -p /data
+mount /dev/vdb /data
+chown ubuntu:ubuntu /data
+echo /dev/vdb /data ext4 defaults,nofail 0 2 >> /etc/fstab
+```
+
+The script runs as root, so no `sudo` is needed. Changing the content means a new VM — the plan shows `user_data … # forces replacement`.
+
+</Solution>
+
+## 6 · Remote state and variables
+
+<p class="exercise-source">From the chapter [Remote state, variables, and outputs](/devops-notes/en/terraform/state-a-premenne/) · 3 exercises · about 25 min</p>
+
+### 6.1 · Migrating the state locally
+
+<Duration min={10} />
+
+With the directory from exercise 2.1 (already applied, local state), add a `local` backend that stores the state in `../states/pozdrav.tfstate`. Migrate and check where the state is.
+
+<p class="practises">Practises: the `backend` block, `terraform init` with migration.</p>
+
+<Solution>
+
+```hcl title="backend.tf"
+terraform {
+  backend "local" {
+    path = "../states/pozdrav.tfstate"
+  }
+}
+```
+
+```bash
+mkdir -p ../states
+terraform plan        # Error: Backend initialization required
+terraform init        # Do you want to copy existing state to the new backend? → yes
+ls -la terraform.tfstate ../states/
+# terraform.tfstate          0 B
+# ../states/pozdrav.tfstate  ~2 kB
+terraform state list  # local_file.pozdrav — the state is read from the new path
+```
+
+The principle is the same as with S3 — only the backend type changes.
+
+</Solution>
+
+### 6.2 · A variable, a local, and an output
+
+<Duration min={10} />
+
+In the same directory: take the file content from a variable `pozdrav` (default `"Ahoj"`) and the file name from `local.subor`. Add an output with the file path. Run `apply -var="pozdrav=Servus"` and print the output.
+
+<p class="practises">Practises: `variable`, `locals`, `output`, `-var`, `terraform output`.</p>
+
+<Solution>
+
+```hcl
+variable "pozdrav" {
+  type    = string
+  default = "Ahoj"
+}
+
+locals {
+  subor = "${path.module}/pozdrav.txt"
+}
+
+resource "local_file" "pozdrav" {
+  filename = local.subor
+  content  = "${var.pozdrav}, Terraform!\n"
+}
+
+output "cesta" {
+  value = local_file.pozdrav.filename
+}
+```
+
+```bash
+terraform apply -var="pozdrav=Servus"
+cat pozdrav.txt          # Servus, Terraform!
+terraform output cesta   # "./pozdrav.txt"
+```
+
+</Solution>
+
+### 6.3 · A new project from a copy
+
+<Duration min={5} />
+
+You're copying `01-single-instance` to `05-test`. Write down the exact steps so the new project can't damage the old one's state.
+
+<p class="practises">Practises: copying a directory, a unique `key`.</p>
+
+<Solution>
+
+```bash
+mkdir ~/05-test && cd ~/05-test
+cp ../01-single-instance/*.tf ../01-single-instance/mount_VM.sh .
+uuidgen                                  # a new UUID
+vim backend.tf                           # key = "student-<NEW-UUID>/terraform.tfstate"
+vim locals.tf instance.tf                # a different IP, resource names…
+terraform init                           # a fresh, empty initialisation
+terraform plan                           # must show only additions, nothing "to destroy"
+```
+
+Copy only `*.tf` (and scripts), not `.terraform/` and `terraform.tfstate*`. If after changing the `key` the `plan` shows *destroy* or *No changes*, the `key` points to an existing state — stop.
+
+</Solution>
+
+## 7 · Provisioners
+
+<p class="exercise-source">From the chapter [Provisioners — remote-exec and local-exec](/devops-notes/en/terraform/provisionery/) · 3 exercises · about 25 min</p>
+
+### 7.1 · local-exec, locally
+
+<Duration min={10} />
+
+Without a cloud: create a `null_resource` with a `timestamp()` trigger and a `local-exec` that appends the date to `beh.log`. Run `apply` three times. How many lines does `beh.log` have, and what does `plan` show?
+
+<p class="practises">Practises: `null_resource`, `triggers`, `local-exec`.</p>
+
+<Solution>
+
+```hcl
+resource "null_resource" "beh" {
+  triggers = {
+    build_number = timestamp()
+  }
+
+  provisioner "local-exec" {
+    command = "date >> beh.log"
+  }
+}
+```
+
+```bash
+terraform init                         # downloads hashicorp/null
+terraform apply -auto-approve          # 3×
+wc -l beh.log                          # 3
+terraform plan                         # null_resource.beh must be replaced
+```
+
+`timestamp()` changes on every plan, so the provisioner runs on every apply.
+
+</Solution>
+
+### 7.2 · A trigger by content
+
+<Duration min={10} />
+
+Change exercise 7.1 so the provisioner runs only when the file `skript.sh` that `local-exec` runs changes.
+
+<p class="practises">Practises: `triggers` with a file hash, the `filemd5`/`file` functions.</p>
+
+<Solution>
+
+```hcl
+resource "null_resource" "beh" {
+  triggers = {
+    skript = filemd5("${path.module}/skript.sh")
+  }
+
+  provisioner "local-exec" {
+    command = "sh skript.sh"
+  }
+}
+```
+
+As long as `skript.sh` doesn't change, `plan` reports *No changes*. After editing the script the hash changes and the null_resource is replaced. You can tie it to a VM the same way: `instance_id = openstack_compute_instance_v2.student-vm.id`.
+
+</Solution>
+
+### 7.3 · An inventory for two IPs
+
+<Duration min={5} />
+
+Write a `printf` that writes a `[server]` group with two hosts `<IP_VM1>` and `<IP_VM2>` into `inventory-test`, each on its own line with `ansible_ssh_user=ubuntu`. Check it in a shell.
+
+<p class="practises">Practises: `printf` with several arguments.</p>
+
+<Solution>
+
+```bash
+printf '[server]\n' > inventory-test
+printf '%s ansible_ssh_user=ubuntu\n' '<IP_VM1>' '<IP_VM2>' >> inventory-test
+cat inventory-test
+# [server]
+# <IP_VM1> ansible_ssh_user=ubuntu
+# <IP_VM2> ansible_ssh_user=ubuntu
+```
+
+`printf` repeats the format for each extra argument. In the course, two VMs got two separate inventories instead ([chapter 8](/devops-notes/en/terraform/count/#two-vms-with-count)).
+
+</Solution>
+
+## 8 · count and several VMs
+
+<p class="exercise-source">From the chapter [count and several VMs](/devops-notes/en/terraform/count/) · 3 exercises · about 25 min</p>
+
+### 8.1 · Three files with count
+
+<Duration min={10} />
+
+Locally: from the list `["dev", "test", "prod"]` use `count` to create three files `env-01.txt` … `env-03.txt`, each containing the environment name.
+
+<p class="practises">Practises: `count`, `length`, `count.index`, `format`.</p>
+
+<Solution>
+
+```hcl
+locals {
+  prostredia = ["dev", "test", "prod"]
+}
+
+resource "local_file" "env" {
+  count    = length(local.prostredia)
+  filename = format("${path.module}/env-%02d.txt", count.index + 1)
+  content  = "${local.prostredia[count.index]}\n"
+}
+```
+
+```bash
+terraform apply
+terraform state list
+# local_file.env[0]
+# local_file.env[1]
+# local_file.env[2]
+cat env-02.txt     # test
+```
+
+</Solution>
+
+### 8.2 · Try index shifting
+
+<Duration min={5} />
+
+In exercise 8.1 delete `"dev"` from the list and look at the plan. Which files change, and what will be in `env-01.txt`?
+
+<p class="practises">Practises: index shifting with `count`, reading a plan.</p>
+
+<Solution>
+
+```text
+  # local_file.env[0] must be replaced     (content "dev" → "test")
+  # local_file.env[1] must be replaced     (content "test" → "prod")
+  # local_file.env[2] will be destroyed
+  # (because index [2] is out of range for count)
+Plan: 2 to add, 0 to change, 3 to destroy.
+```
+
+You wanted to delete one environment, but all three files change. `env-01.txt` will contain `test`, `env-03.txt` disappears. With VMs that would mean replacing two running VMs — hence `for_each`.
+
+</Solution>
+
+### 8.3 · A third VM
+
+<Duration min={10} />
+
+Add a third VM in `02-multiple-instances`. What do you have to change, and how many resources does the plan add?
+
+<p class="practises">Practises: `count` with a list of IPs.</p>
+
+<Solution>
+
+Only `locals.tf`:
+
+```hcl
+  ip_address = [
+    "<IP_VM1>",
+    "<IP_VM2>",
+    "<IP_VM3>",
+  ]
+```
+
+The plan adds **5** resources with index `[2]` (port, VM, disk, attachment, null_resource) — plus it replaces the first two VMs' null_resources because of `timestamp()`. `instances.tf` doesn't change. Adding to the **end** of the list is safe with `count`; only deleting from the middle or the start is a problem.
+
+</Solution>
+
+## 9 · for_each
+
+<p class="exercise-source">From the chapter [for_each](/devops-notes/en/terraform/for-each/) · 3 exercises · about 28 min</p>
+
+### 9.1 · for_each, locally
+
+<Duration min={10} />
+
+Rewrite exercise 8.1 (files `env-01.txt` … for `dev`, `test`, `prod`) with `for_each`. Name the files after the environment (`dev.txt`…). Then delete `dev` and look at the plan.
+
+<p class="practises">Practises: `for_each`, `toset`, `each.key`.</p>
+
+<Solution>
+
+```hcl
+locals {
+  prostredia = toset(["dev", "test", "prod"])
+}
+
+resource "local_file" "env" {
+  for_each = local.prostredia
+  filename = "${path.module}/${each.key}.txt"
+  content  = "${each.value}\n"
+}
+```
+
+```bash
+terraform apply
+terraform state list
+# local_file.env["dev"]
+# local_file.env["prod"]
+# local_file.env["test"]
+```
+
+After deleting `"dev"`:
+
+```text
+  # local_file.env["dev"] will be destroyed
+  # (because key ["dev"] is not in for_each map)
+Plan: 0 to add, 0 to change, 1 to destroy.
+```
+
+The other two files don't change — compare with exercise 8.2.
+
+</Solution>
+
+### 9.2 · A map instead of a set
+
+<Duration min={15} />
+
+Change the chapter's VMs so the name is the key and the IP the value: `{ "vm-a" = "<IP_VM1>", "vm-b" = "<IP_VM2>" }`. Make the VM name the key (no `index`).
+
+<p class="practises">Practises: `for_each` over a map, `each.key` vs. `each.value`.</p>
+
+<Solution>
+
+```hcl
+locals {
+  vms = {
+    "vm-a" = "<IP_VM1>"
+    "vm-b" = "<IP_VM2>"
+  }
+}
+
+resource "openstack_networking_port_v2" "primary_port" {
+  for_each   = local.vms
+  name       = "port-${each.key}"
+  network_id = local.network_id
+  fixed_ip {
+    subnet_id  = local.subnet_id
+    ip_address = each.value
+  }
+}
+
+resource "openstack_compute_instance_v2" "student-vm" {
+  for_each = local.vms
+  name     = "student-${each.key}"
+  # …
+  network {
+    port = openstack_networking_port_v2.primary_port[each.key].id
+  }
+}
+```
+
+A map needs no `toset` (it's already a map). After deleting `vm-a`, `vm-b` doesn't change at all — the name doesn't depend on the position. The load balancer in [chapter 10](/devops-notes/en/terraform/elb/) is built the same way (`node1`, `node2`).
+
+</Solution>
+
+### 9.3 · count or for_each?
+
+<Duration min={3} />
+
+Decide and justify: (1) three rules for ports 80, 443, 8080, (2) a VM for every team member, (3) five identical worker VMs that are always added and removed at the end.
+
+<p class="practises">Practises: choosing `count` vs. `for_each`.</p>
+
+<Solution>
+
+1. `count` will do (as in the course) — but if you ever remove 443 from the middle, 8080 shifts. Safer is `for_each = toset(["80", "443", "8080"])`.
+2. **`for_each`** with the name as the key — people leave in any order.
+3. `count` works — adding and removing at the end doesn't shift indexes. But `for_each` costs nothing and protects you from mistakes.
+
+</Solution>
+
+## 10 · Load balancer
+
+<p class="exercise-source">From the chapter [Load balancer](/devops-notes/en/terraform/elb/) · 3 exercises · about 30 min</p>
+
+### 10.1 · A third node with a lower weight
+
+<Duration min={10} />
+
+Put a third VM `<IP_VM3>` behind the load balancer so it gets half the traffic of each of the others. What does the plan show?
+
+<p class="practises">Practises: `for_each` over a map, weights.</p>
+
+<Solution>
+
+```hcl
+  ip_map = {
+    "node1" = { ip = "<IP_VM1>", weight = 2 }
+    "node2" = { ip = "<IP_VM2>", weight = 2 }
+    "node3" = { ip = "<IP_VM3>", weight = 1 }
+  }
+```
+
+The plan: `node3` *will be created*, `node1` and `node2` *updated in-place* (weight 1 → 2). Weights are relative. At 2 : 2 : 1, `node3` gets a fifth of the requests and the others two fifths each. (The VM on `<IP_VM3>` must exist, with Apache and the rules.)
+
+</Solution>
+
+### 10.2 · A map, locally
+
+<Duration min={10} />
+
+Locally: from the map `{ web = { port = 80, popis = "Apache" }, app = { port = 8080, popis = "Tomcat" } }` use `for_each` to create files `web.txt` and `app.txt` with the text "Apache na porte 80"…
+
+<p class="practises">Practises: `for_each` over a map of objects, `each.value.attribute`.</p>
+
+<Solution>
+
+```hcl
+locals {
+  sluzby = {
+    web = { port = 80, popis = "Apache" }
+    app = { port = 8080, popis = "Tomcat" }
+  }
+}
+
+resource "local_file" "sluzba" {
+  for_each = local.sluzby
+  filename = "${path.module}/${each.key}.txt"
+  content  = "${each.value.popis} na porte ${each.value.port}\n"
+}
+```
+
+```bash
+terraform apply && cat web.txt     # Apache na porte 80
+```
+
+</Solution>
+
+### 10.3 · Two providers in one directory
+
+<Duration min={10} />
+
+Write a `provider.tf` that lets one directory use both `openstack_compute_instance_v2` and `opentelekomcloud_lb_loadbalancer_v3`, with credentials from environment variables.
+
+<p class="practises">Practises: several providers in `required_providers`.</p>
+
+<Solution>
+
+```hcl
+terraform {
+  required_providers {
+    openstack = {
+      source  = "terraform-provider-openstack/openstack"
+      version = "~> 1.48.0"
+    }
+    opentelekomcloud = {
+      source  = "opentelekomcloud/opentelekomcloud"
+      version = "1.37.15"
+    }
+  }
+}
+
+provider "openstack" {}
+provider "opentelekomcloud" {}
+```
+
+Both read `OS_AUTH_URL`, `OS_USERNAME`, `OS_PASSWORD`, `OS_PROJECT_ID` (or `OS_TENANT_ID`), `OS_USER_DOMAIN_NAME`, `OS_REGION_NAME`. `terraform init` downloads both.
+
+</Solution>
+
+## 11 · GitLab and Docker image
+
+<p class="exercise-source">From the chapter [GitLab — the repository and a Docker image](/devops-notes/en/terraform/gitlab-image/) · 2 exercises · about 20 min</p>
+
+### 11.1 · The image, locally
+
+<Duration min={10} />
+
+If you have Docker, build the image from the `Dockerfile` locally and check the tool versions.
+
+<p class="practises">Practises: `Dockerfile`, `docker build`.</p>
+
+<Solution>
+
+```bash
+docker build -t terraform:1.5.7-alpine .
+docker run --rm terraform:1.5.7-alpine terraform version
+# Terraform v1.5.7
+docker run --rm terraform:1.5.7-alpine ansible --version
+```
+
+On a Mac with Apple Silicon add `--platform linux/amd64` — the `Dockerfile` downloads `linux_amd64` binaries.
+
+</Solution>
+
+### 11.2 · Build rules
+
+<Duration min={10} />
+
+Change `rules` so the image is also built when a file `requirements.yml` changes, and never on `main`.
+
+<p class="practises">Practises: `rules`, `changes`, `$CI_COMMIT_BRANCH`.</p>
+
+<Solution>
+
+```yaml
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: never
+    - if: $CI_COMMIT_BRANCH == "docker_image_alpine" && $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_COMMIT_BRANCH == "docker_image_alpine"
+      changes:
+        - Dockerfile
+        - .gitlab-ci.yml
+        - requirements.yml
+```
+
+Rules are evaluated top-down — the first one that matches decides. `when: never` excludes the job.
+
+</Solution>
+
+## 12 · Pipeline for Terraform
+
+<p class="exercise-source">From the chapter [GitLab — a pipeline for Terraform](/devops-notes/en/terraform/gitlab-pipeline/) · 2 exercises · about 30 min</p>
+
+### 12.1 · A second VM in the pipeline
+
+<Duration min={20} />
+
+Add `manifest/02-simple_instance` with the second IP to the repository, and jobs for it to `.gitlab-ci.yml`. What do you have to change?
+
+<p class="practises">Practises: copying a project, a new UUID, jobs in `.gitlab-ci.yml`.</p>
+
+<Solution>
+
+```bash
+cp -r manifest/01-simple_instance manifest/02-simple_instance
+uuidgen    # → a new key in manifest/02-simple_instance/backend.tf
+```
+
+In `02`: `locals.tf` → `<IP_VM2>`, `instance.tf` → VM name `student-vm02`. In `.gitlab-ci.yml` copy both jobs and change `01-simple_instance` to `02-simple_instance` everywhere (in `changes`, `artifacts`, and `needs` too):
+
+```yaml
+plan:02-simple:
+  stage: plan_vm
+  script:
+    - cd ./manifest/02-simple_instance
+    - terraform init
+    - terraform plan -out=$PLAN
+  artifacts:
+    paths:
+      - ./manifest/02-simple_instance/$PLAN
+  only:
+    changes:
+      - manifest/02-simple_instance/**/*
+    refs:
+      - merge_requests
+      - main
+```
+
+That's the day 4 task.
+
+</Solution>
+
+### 12.2 · A pipeline plan, locally
+
+<Duration min={10} />
+
+Without GitLab, simulate two jobs: in one directory run `plan -out=plan.tfplan` (the project from exercise 2.1), copy the whole directory elsewhere (like an artifact + checkout), and there run `init` and `apply -input=false plan.tfplan`.
+
+<p class="practises">Practises: handing a plan between jobs, `-input=false`.</p>
+
+<Solution>
+
+```bash
+cd job1 && terraform init && terraform plan -out=plan.tfplan
+cp -r ../job1 ../job2 && cd ../job2 && rm -rf .terraform
+terraform init
+terraform apply -input=false plan.tfplan
+```
+
+A plan is tied to the state. If the state changes between plan and apply (another apply), Terraform reports *Saved plan is stale* and you have to plan again. With a local state you must copy it along with the plan. In the pipeline the state is in S3, so both jobs see the same one.
+
+</Solution>
+
+## 13 · Several projects in CI
+
+<p class="exercise-source">From the chapter [GitLab — several projects in the pipeline](/devops-notes/en/terraform/gitlab-viac-projektov/) · 3 exercises · about 15 min</p>
+
+### 13.1 · A fake commit
+
+<Duration min={5} />
+
+Write how you'd run plan and apply for `manifest/01-simple_instance` without changing the infrastructure, when you only edited `.gitlab-ci.yml`.
+
+<p class="practises">Practises: `only: changes`, a fake commit.</p>
+
+<Solution>
+
+```bash
+echo "# trigger $(date +%F)" >> manifest/01-simple_instance/instance.tf
+git add -A && git commit -m "chore: trigger pipeline for 01"
+git push
+```
+
+In the merge request `plan:01-simple` runs. The plan: no changes except replacing the `null_resource` (because of `timestamp()`; Ansible runs again). An alternative without a commit: *Build → Pipelines → Run pipeline*.
+
+</Solution>
+
+### 13.2 · A diverged branch
+
+<Duration min={5} />
+
+`git push` reports *Updates were rejected because the tip of your current branch is behind*. There's nothing on the branch you want to keep. How do you align it with `main`?
+
+<p class="practises">Practises: `fetch`, `reset --hard`, `push -f`.</p>
+
+<Solution>
+
+```bash
+git fetch origin main
+git reset --hard origin/main
+git status                    # on a clean main
+# make your changes again, commit
+git push -f origin <branch>   # overwrite the remote branch (it's only yours)
+```
+
+If the branch has something you want, put it aside first (`git stash` or a copy of the files), then reset and `git stash pop`.
+
+</Solution>
+
+### 13.3 · Retry in the pipeline
+
+<Duration min={5} />
+
+Add an automatic retry to `.gitlab-ci.yml` for runner failures, but not for Terraform failures.
+
+<p class="practises">Practises: `default`, `retry: when`.</p>
+
+<Solution>
+
+```yaml
+default:
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - scheduler_failure
+      - stuck_or_timeout_failure
+```
+
+A script failure (`script_failure`, e.g. a failed `terraform apply`) isn't retried. You don't want to retry `apply` blindly.
+
+</Solution>
+
+## 14 · Load balancer in CI
+
+<p class="exercise-source">From the chapter [GitLab — the load balancer, job order, and cleanup](/devops-notes/en/terraform/gitlab-elb/) · 3 exercises · about 30 min</p>
+
+### 14.1 · Job order, locally
+
+<Duration min={10} />
+
+Without GitLab: in one directory create two `terraform_data` resources "vm" and "elb" so that "elb" is created only after "vm", although it doesn't refer to "vm" directly.
+
+<p class="practises">Practises: `depends_on` — Terraform's counterpart of `needs`.</p>
+
+<Solution>
+
+```hcl
+resource "terraform_data" "vm" {
+  input = "vm"
+}
+
+resource "terraform_data" "elb" {
+  input      = "elb"
+  depends_on = [terraform_data.vm]
+}
+```
+
+```bash
+terraform apply -auto-approve
+# terraform_data.vm: Creation complete…
+# terraform_data.elb: Creating…
+```
+
+Within one project, `depends_on` (or a reference) handles the order. Between projects (directories with their own state) the pipeline must handle it — `needs`.
+
+</Solution>
+
+### 14.2 · A pipeline with rules
+
+<Duration min={10} />
+
+Rewrite `plan:elb` from `only` to `rules` with the same behaviour (merge request or `main`, only when `manifest/04-elb/` changes).
+
+<p class="practises">Practises: `rules`, `changes`, `needs` with `optional`.</p>
+
+<Solution>
+
+```yaml
+plan:elb:
+  stage: plan_elb
+  script:
+    - cd ./manifest/04-elb
+    - terraform init
+    - terraform plan -out=$PLAN
+  artifacts:
+    paths:
+      - ./manifest/04-elb/$PLAN
+  needs:
+    - job: apply:03-multiple-instances
+      optional: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH == "main"
+      changes:
+        - manifest/04-elb/**/*
+```
+
+</Solution>
+
+### 14.3 · The full cleanup
+
+<Duration min={10} />
+
+Write the exact steps to delete everything from the course at the end (GitLab and the bastion) and what to check along the way.
+
+<p class="practises">Practises: declarative deletion, order, reading the plan.</p>
+
+<Solution>
+
+1. A branch from the current `main`. Comment out everything in `manifest/03-multiple-instances/instances.tf` and `manifest/04-elb/elb.tf`. Commit, push, merge request.
+2. Check the plans in the merge request: `03` → *10 to destroy*, ELB → *6 to destroy*, nothing else.
+3. Merge → on `main` ▶ apply both.
+4. On the bastion: `cd ~/00-tenant-base && terraform plan -destroy` (check: keypair, security group, rules) → `terraform destroy`.
+5. In the OTC console check that nothing with your name is left. The other bastion directories (`01`–`05`) were already deleted on day 3.
+
+</Solution>

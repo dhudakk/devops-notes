@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **GitLab artifacts** are short-lived (hours/days) — for passing data between stages and debugging. **Artifactory** is long-term, versioned package storage consumed by other builds and deployments.
@@ -225,35 +224,4 @@ In the **CI/CD Portal**: Groups → your group → Artifactory repositories tab.
 
 ## Exercises
 
-### 4.1 · Publish only from main
-
-Complete the `publish` job so that it runs in stage `publish` only on `main`, has `ARTIFACTORY_REPO` = `<team>-maven-local`, and doesn't run if the tests fail.
-
-<p class="practises">Practises: `rules`, job `variables`, stage order.</p>
-
-<Solution>
-```yaml
-stages: [build, test, publish]
-
-publish:
-  stage: publish
-  variables:
-    ARTIFACTORY_REPO: <team>-maven-local
-  script:
-    - gradle publish
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-```
-
-The third condition holds by itself: stage `publish` comes after `test` and starts only when the whole `test` stage succeeds.
-</Solution>
-
-### 4.2 · Find the bug
-
-The publish job fails and the Gradle error shows the URL `https://<artifactory>/artifactory/null/…`. What's missing?
-
-<p class="practises">Practises: `System.getenv` in `build.gradle`, job variables.</p>
-
-<Solution>
-The **`ARTIFACTORY_REPO`** variable — `System.getenv('ARTIFACTORY_REPO')` returned `null` and Groovy put it into the string. Set it in the job's `variables:` (or the project's).
-</Solution>
+This chapter's exercises are on the [Exercises → Magenta CI/CD Workshop](/devops-notes/en/cvicenia/magenta-cicd/#4--artifactory) page with the rest of the course: 2 exercises, about 12 min in total.

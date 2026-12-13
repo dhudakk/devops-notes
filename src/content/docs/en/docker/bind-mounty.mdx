@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A **bind mount** attaches **any host folder** to a container: `--volume ./www:/usr/share/nginx/html` (relative path with `./`, or `$(pwd)/www`).
@@ -149,38 +148,4 @@ The user can mount the host's `/` into a container (`--volume /:/mnt`) where the
 
 ## Exercises
 
-### 7.1 · A live homepage
-
-Run `nginx` named `homepage` on port 80 with a bind mount of the `www` folder (the freelancer template) on `/usr/share/nginx/html`. Change the heading in `index.html` and check the change shows up immediately.
-
-<p class="practises">Practises: bind mount, relative path.</p>
-
-<Solution>
-```bash
-docker container run --rm --detach --name homepage \
-  --publish 80:80 \
-  --volume ./www:/usr/share/nginx/html \
-  nginx:alpine
-sed -i 's/Start Bootstrap/Mirek homepage/' www/index.html
-curl -s http://localhost | grep Mirek
-```
-</Solution>
-
-### 7.2 · Files I own
-
-In the current folder, create a file from an `alpine` container once without `--user` and once with it. Compare the owners with `ls -l`.
-
-<p class="practises">Practises: `--user`, `id`.</p>
-
-<Solution>
-```bash
-docker container run --rm --volume .:/mnt alpine touch /mnt/as_root
-docker container run --rm --volume .:/mnt --user $(id -u):$(id -g) alpine touch /mnt/as_me
-ls -l as_root as_me
-# as_root  root  root
-# as_me    mirek mirek
-echo x >> as_root    # Permission denied — you can't edit it
-```
-
-You can delete `as_root` in your own folder (deletion depends on the folder's permissions), but you can't write to the file.
-</Solution>
+This chapter's exercises are on the [Exercises → Docker](/devops-notes/en/cvicenia/docker/#7--bind-mounts) page with the rest of the course: 2 exercises, about 10 min in total.

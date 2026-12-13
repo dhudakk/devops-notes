@@ -1,0 +1,75 @@
+---
+import { courses } from '../courses';
+import { exerciseMinutes, formatMinutes, getExercisesPage, toLang } from '../lib/notes';
+
+/** Minutes each tool gets at the TAC exam; courses not tested there have none. */
+const tacMinutes: Record<string, number> = {
+  git: 20,
+  docker: 45,
+  'gitlab-cicd': 45,
+  kubernetes: 45,
+  ansible: 30,
+  terraform: 45,
+};
+
+const lang = toLang(Astro.locals.starlightRoute.lang);
+const head =
+  lang === 'en'
+    ? ['Course', 'Exercises', 'Total time', 'At the TAC']
+    : ['Kurz', 'Cvičenia', 'Spolu', 'Na TAC'];
+
+const rows = (
+  await Promise.all(
+    courses.map(async (course) => {
+      const page = await getExercisesPage(course.id, lang);
+      if (!page) return undefined;
+      const minutes = exerciseMinutes(page.entry.body);
+      return {
+        label: course.label[lang],
+        href: page.href,
+        count: minutes.length,
+        total: minutes.reduce((a, b) => a + b, 0),
+        tac: tacMinutes[course.id],
+        order: page.entry.data.sidebar.order ?? 0,
+      };
+    }),
+  )
+)
+  .filter((row) => row !== undefined)
+  .sort((a, b) => a.order - b.order);
+
+const count = rows.reduce((a, row) => a + row.count, 0);
+const total = rows.reduce((a, row) => a + row.total, 0);
+---
+
+<table>
+  <thead>
+    <tr>{head.map((cell) => <th>{cell}</th>)}</tr>
+  </thead>
+  <tbody>
+    {
+      rows.map((row) => (
+        <tr>
+          <td>
+            <a href={row.href}>{row.label}</a>
+          </td>
+          <td>{row.count}</td>
+          <td>~{formatMinutes(row.total)}</td>
+          <td>{row.tac ? `${row.tac} min` : '—'}</td>
+        </tr>
+      ))
+    }
+    <tr>
+      <td>
+        <strong>{lang === 'en' ? 'All' : 'Všetky'}</strong>
+      </td>
+      <td>
+        <strong>{count}</strong>
+      </td>
+      <td>
+        <strong>~{formatMinutes(total)}</strong>
+      </td>
+      <td></td>
+    </tr>
+  </tbody>
+</table>

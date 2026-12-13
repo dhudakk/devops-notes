@@ -115,7 +115,6 @@ The **sh** module (from *shell*) is extremely user-friendly. A mechanism the doc
 ```python
 from sh import ping
 
-
 @task(task_display_name="Ping OpenWeatherMap (sh)")
 def is_service_alive_sh() -> None:
     logger.info("Checking status of the service with sh module")
@@ -157,7 +156,6 @@ A service may be unavailable only for a moment. A task can take parameters that 
 
 ```python
 from datetime import timedelta
-
 
 @task(retries=3, retry_delay=timedelta(seconds=10))
 def is_service_alive() -> None:
@@ -255,53 +253,4 @@ It only checks that the machine is reachable, not that the service runs on it. A
 
 ## Exercises
 
-### 15.1 · A healthcheck through an open port
-
-Write a healthcheck variant that only tries to connect to `conn.host` and `conn.port` (TCP) with a 3-second timeout. On failure it raises an exception so that the task is retried.
-
-<Solution variant="hint">
-The standard library's `socket` module has `socket.create_connection((host, port), timeout=3)`. Open the connection with `with` so it closes right away.
-</Solution>
-
-<Solution>
-```python
-import socket
-
-
-@task(task_display_name="Port Healthcheck", retries=3, retry_delay=timedelta(seconds=30))
-def is_service_alive() -> None:
-    conn = BaseHook.get_connection("openweathermap")
-    try:
-        with socket.create_connection((conn.host, conn.port), timeout=3):
-            pass
-    except OSError as error:
-        raise AirflowException(f"Cannot connect to {conn.host}:{conn.port}: {error}") from error
-```
-
-`OSError` covers a refused connection, a timeout, and an unknown host. An ordinary `AirflowException` is raised, so `retries` apply.
-</Solution>
-
-### 15.2 · An HTTP HEAD healthcheck with retries
-
-Write `is_service_alive()` for OpenWeatherMap using `httpx.head` on the service root. On a connection error or a code other than 200, the task should fail **and be retried** 3 times with a 30 s pause.
-
-<Solution>
-```python
-@task(
-    task_display_name="OpenWeatherMap Healthcheck",
-    retries=3,
-    retry_delay=timedelta(seconds=30),
-)
-def is_service_alive() -> None:
-    conn = BaseHook.get_connection("openweathermap")
-    url = f"{conn.schema}://{conn.host}:{conn.port}"
-    try:
-        response = httpx.head(url, follow_redirects=True, timeout=10)
-    except httpx.RequestError as error:
-        raise AirflowException(f"Service unavailable: {error}") from error
-    if response.status_code != HTTPStatus.OK:
-        raise AirflowException(f"Service unavailable. HTTP status: {response.status_code}")
-```
-
-`httpx.RequestError` catches an unreachable server as well as a timeout; `follow_redirects=True` is needed because the service root redirects.
-</Solution>
+This chapter's exercises are on the [Exercises → Python Advanced](/devops-notes/en/cvicenia/python-advanced/#15--healthcheck-and-retries) page with the rest of the course: 2 exercises, about 25 min in total.

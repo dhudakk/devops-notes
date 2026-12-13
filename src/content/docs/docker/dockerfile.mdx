@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Obraz je **nemenný** — čo nainštaluješ v kontajneri, v novom kontajneri nebude. Zmenu urobíš **novým obrazom**.
@@ -248,41 +247,4 @@ Systémové balíky sa menia zriedka, aplikácia často. Zmena aplikácie tak zn
 
 ## Cvičenia
 
-### 10.1 · Mini a nyancat
-
-Stiahni Alpine miniroot filesystem, zostav obraz `mini` od `FROM scratch` a over, že v ňom funguje `sh`. Potom zostav `nyancat` od `alpine:3.24` a spusti ho.
-
-<p class="practises">Precvičíš: `FROM`, `ADD`, `RUN`, `CMD`, `LABEL`, `docker image build`.</p>
-
-<Solution>
-```bash
-mkdir mini && cd mini
-wget https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/x86_64/alpine-minirootfs-3.24.2-x86_64.tar.gz
-printf 'FROM scratch\nADD alpine-minirootfs-3.24.2-x86_64.tar.gz /\nCMD ["/bin/sh"]\n' > Dockerfile
-docker image build --tag mini .
-docker container run --rm -it mini        # / #
-cd ..
-
-mkdir nyancat && cd nyancat
-cat > Dockerfile <<'EOF'
-FROM alpine:3.24
-LABEL description="Nyancat in console."
-RUN apk add nyancat
-CMD ["/usr/bin/nyancat"]
-EOF
-docker image build --tag nyancat .
-docker container run --rm -it nyancat
-```
-</Solution>
-
-### 10.2 · Pozoruj cache
-
-Do Dockerfile `mini` pridaj na koniec `RUN sleep 5` a zbuilduj dvakrát. Potom pridaj ďalší `RUN date` pred `sleep` a zbuilduj znova. Ako dlho trval každý build?
-
-<p class="practises">Precvičíš: vrstvy, `CACHED`, poradie inštrukcií.</p>
-
-<Solution>
-1. build: ~5 s (`ADD` je CACHED, `sleep` nový).
-2. build: ~0 s — všetko CACHED.
-3. build po pridaní `RUN date` pred `sleep`: `date` je nový krok, takže aj `sleep` pod ním sa vykoná znova — ~5 s.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Docker](/devops-notes/cvicenia/docker/#10--dockerfile): 2 cvičenia, spolu ~20 min.

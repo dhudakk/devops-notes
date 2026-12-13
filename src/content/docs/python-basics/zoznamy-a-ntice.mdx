@@ -9,7 +9,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - `list` je usporiadaný a **meniteľný** — `[1, 2, 3]`. `tuple` je usporiadaná a **nemenná** — `(1, 2, 3)`.
@@ -164,70 +163,4 @@ S čiarkou: `(42,)`. Samotné `(42)` je iba číslo v zátvorkách.
 
 ## Cvičenia
 
-### 5.1 · Štatistika bodov
-
-Načítavaj body študentov (celé čísla), kým používateľ nezadá prázdny riadok. Potom vypíš počet, minimum, maximum, priemer, zoradený zoznam a koľko študentov je **nad priemerom**. Ošetri prípad, keď nezadá nič.
-
-<p class="practises">Precvičíš: `append`, `len`, `sum`, `min`/`max`, `sorted`, prechádzanie zoznamu.</p>
-
-<Solution>
-```python title="statistika.py"
-scores = []
-
-while True:
-    raw = input("Body (prázdny riadok = koniec): ").strip()
-    if not raw:
-        break
-    scores.append(int(raw))
-
-if scores:
-    average = sum(scores) / len(scores)
-
-    above_average = 0
-    for score in scores:
-        if score > average:
-            above_average += 1
-
-    print(f"Počet: {len(scores)}")
-    print(f"Minimum / maximum: {min(scores)} / {max(scores)}")
-    print(f"Priemer: {average:.1f}")
-    print(f"Zoradené: {sorted(scores)}")
-    print(f"Nad priemerom: {above_average}")
-else:
-    print("Nezadal si žiadne body.")
-```
-</Solution>
-
-### 5.2 · Rotácia zoznamu
-
-Napíš funkciu `rotate(items, k)`, ktorá vráti **nový** zoznam posunutý o `k` miest doprava. Pôvodný zoznam sa nesmie zmeniť.
-
-```python title="Očakávané správanie"
-rotate([1, 2, 3, 4, 5], 2)   # [4, 5, 1, 2, 3]
-rotate([1, 2, 3, 4, 5], 7)   # [4, 5, 1, 2, 3]  — 7 krokov je to isté ako 2
-rotate([], 3)                # []
-```
-
-<p class="practises">Precvičíš: rezy, záporné indexy, `%`, spájanie zoznamov cez `+`.</p>
-
-<Solution variant="hint">
-Posledných `k` prvkov je `items[-k:]`, zvyšok je `items[:-k]`. Spoj ich operátorom `+`. Počet krokov zmenši cez `k % len(items)` — a pozor na prázdny zoznam.
-</Solution>
-
-<Solution>
-```python title="rotacia.py"
-def rotate(items, k):
-    if not items:
-        return []
-    k = k % len(items)
-    return items[-k:] + items[:-k]
-
-
-numbers = [1, 2, 3, 4, 5]
-print(rotate(numbers, 2))  # [4, 5, 1, 2, 3]
-print(rotate(numbers, 7))  # [4, 5, 1, 2, 3]
-print(numbers)             # [1, 2, 3, 4, 5] — originál ostal nezmenený
-```
-
-Rez vždy vytvorí nový zoznam, takže originál ostane nezmenený. Pri `k == 0` funguje vzorec tiež: `-0` je `0`, takže `items[0:] + items[:0]` je celý zoznam plus prázdny zoznam.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – základy](/devops-notes/cvicenia/python-basics/#5--zoznamy-a-n-tice): 2 cvičenia, spolu ~25 min.

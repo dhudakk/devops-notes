@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **CI/CD Portal**: self-service for everyone (ZAM password, 2FA reset, account unlock, Secret Share) and role-dependent administration (top-level groups, service accounts and tokens, Artifactory repositories, Keysmith Authorised Repositories). Roles: Responsible > Member > Viewer.
@@ -185,58 +184,4 @@ The whole `before_script` that base64-encoded `ARTIFACTORY_USER:ARTIFACTORY_TOKE
 
 ## Exercises
 
-### 12.1 · Keysmith as a template
-
-The `publish` and `containerize` jobs share the same `variables: VAULT_SERVER_URL` and `id_tokens`. Pull them out into a hidden job `.keysmith` and use it in both jobs with `extends`.
-
-<p class="practises">Practises: `extends`, `id_tokens`, `secrets`, key merging.</p>
-
-<Solution>
-```yaml
-.keysmith:
-  variables:
-    VAULT_SERVER_URL: $KEYSMITH_VAULT_URL
-  id_tokens:
-    VAULT_ID_TOKEN:
-      aud: $KEYSMITH_URL
-
-publish:
-  extends: .keysmith
-  stage: publish
-  variables:
-    ARTIFACTORY_REPO: <team>-maven-local
-  secrets:
-    ARTIFACTORY_TOKEN:
-      vault:
-        engine: { name: generic, path: artifactory/issue-ephemeral-token }
-        path: "service_account_<group>_<account>"
-        field: text/plain
-      file: false
-  script:
-    - gradle publish
-
-containerize:
-  extends: .keysmith
-  stage: containerize
-  secrets:
-    DOCKER_AUTH_CONFIG:
-      vault:
-        engine: { name: generic, path: artifactory/issue-ephemeral-token }
-        path: "service_account_<group>_<account>"
-        field: application/vnd.telekom.devops.docker-auth-config+json
-      file: true
-  # image and script as in the chapter
-```
-
-`extends` merges nested keys too — `publish` ends up with `variables` containing both `VAULT_SERVER_URL` **and** `ARTIFACTORY_REPO`. (A YAML anchor `<<: *keysmith` would replace `variables` wholesale.)
-</Solution>
-
-### 12.2 · Why 403
-
-After switching to Keysmith, the image push fails with 403 although it used to work. The job pushes `--destination ${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}` and `--destination ${IMAGE_NAME}:latest`. Explain and fix.
-
-<p class="practises">Practises: Keysmith token permissions, immutable tags.</p>
-
-<Solution>
-Keysmith tokens lack the **Delete** permission Artifactory requires to overwrite an existing tag. `:latest` already exists from an earlier run → 403. The SHA tag is new → it goes through. Fix: push only unique tags (the commit SHA, maybe a version) and drop `:latest`.
-</Solution>
+This chapter's exercises are on the [Exercises → Magenta CI/CD Workshop](/devops-notes/en/cvicenia/magenta-cicd/#12--portal-and-keysmith) page with the rest of the course: 2 exercises, about 20 min in total.

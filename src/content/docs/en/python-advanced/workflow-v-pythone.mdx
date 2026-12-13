@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Run a script from the IDE (`F5`), with `python3 workflow.py`, or as a program: shebang `#!/usr/bin/env python3` + `chmod +x` + `./workflow.py`.
@@ -79,11 +78,9 @@ def scrape_data():
     """Scrapes the data from openweathermap.org."""
     print(">> Scraping Data")
 
-
 def process_data():
     """Processes the downloaded data."""
     print(">> Processing Data")
-
 
 def publish_data():
     """Data persistence."""
@@ -117,7 +114,6 @@ def main():
     process_data()
     publish_data()
 
-
 if __name__ == "__main__":
     main()
 ```
@@ -140,22 +136,18 @@ def scrape_data() -> dict:
     print(">> Scraping Data")
     return {"name": "Košice", "main": {"temp": 15.8}}  # fake data for now
 
-
 def process_data(data: dict) -> str:
     print(">> Processing Data")
     return f"{data['name']};{data['main']['temp']}"
-
 
 def publish_data(entry: str) -> None:
     print(">> Publishing Data")
     print(entry)
 
-
 def main() -> None:
     measurement = scrape_data()
     csv_entry = process_data(measurement)
     publish_data(csv_entry)
-
 
 if __name__ == "__main__":
     main()
@@ -203,7 +195,6 @@ Type hints partly bridge the gap — they **have no effect on execution or perfo
 def process_data(json_data: dict) -> str:   # json_data is a dict, the function returns a string
     ...
 
-
 def scrape_data() -> dict:                   # the result will be a dict
     ...
 ```
@@ -244,24 +235,4 @@ No. Type hints are documentation for people and tools (VS Code, linters, mypy). 
 
 ## Exercises
 
-### 3.1 · A fourth task
-
-Add a task `report_data(entry: str) -> None` that prints `>> Reporting Data` and the length of the CSV line. Run it after `publish_data` and check that importing the module (`python3 -c "import workflow"`) runs nothing.
-
-<Solution>
-```python
-def report_data(entry: str) -> None:
-    """Prints a short report about the stored entry."""
-    print(">> Reporting Data")
-    print(f"Stored {len(entry)} characters")
-
-
-def main() -> None:
-    measurement = scrape_data()
-    csv_entry = process_data(measurement)
-    publish_data(csv_entry)
-    report_data(csv_entry)
-```
-
-`python3 -c "import workflow"` prints nothing, because on import `__name__` is not `"__main__"`.
-</Solution>
+This chapter's exercises are on the [Exercises → Python Advanced](/devops-notes/en/cvicenia/python-advanced/#3--workflow-in-python) page with the rest of the course: 1 exercise, about 10 min in total.

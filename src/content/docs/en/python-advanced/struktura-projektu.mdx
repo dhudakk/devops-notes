@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - Data (the schema, the dataset) goes into **`~/airflow/data/`**, and the path to it is defined **once** — in the **`dags/constants.py`** module.
@@ -214,7 +213,6 @@ from constants import S3_CONN
 
 logger = logging.getLogger(__name__)
 
-
 @task(task_display_name="RustFS Healthcheck")
 def is_rustfs_alive() -> None:
     logger.info("RustFS Healthcheck")
@@ -272,7 +270,6 @@ from airflow.sdk import BaseHook
 
 from constants import S3_CONN
 
-
 def get_storage():
     """Return a boto3 S3 resource for the RustFS connection."""
     conn = BaseHook.get_connection(S3_CONN)
@@ -328,29 +325,4 @@ Airflow adds the `dags/` folder to `sys.path` and loads DAG files as standalone 
 
 ## Exercises
 
-### 13.1 · The data folder creates itself
-
-Change `constants.py` so that on import it creates the `data/` folder if it does not exist yet (and does not fail if it does).
-
-<Solution>
-```python
-DATA_PATH = Path(__file__).parent.parent / "data"
-DATA_PATH.mkdir(parents=True, exist_ok=True)
-```
-
-`exist_ok=True` ensures that loading the module repeatedly (Airflow parses DAGs over and over) does not end with `FileExistsError`.
-</Solution>
-
-### 13.2 · List of datasets
-
-Write a function `list_datasets() -> list[str]` that returns the sorted names of all `.csv` files in `DATA_PATH` without the suffix (e.g. `["dataset", "kosice-sk"]`).
-
-<Solution>
-```python
-from constants import DATA_PATH
-
-
-def list_datasets() -> list[str]:
-    return sorted(path.stem for path in DATA_PATH.glob("*.csv"))
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Python Advanced](/devops-notes/en/cvicenia/python-advanced/#13--project-structure) page with the rest of the course: 2 exercises, about 10 min in total.

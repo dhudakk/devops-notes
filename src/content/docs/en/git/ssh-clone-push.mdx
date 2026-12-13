@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - `ssh-keygen` (Enter to every question) creates a **key pair** in `~/.ssh/`: `id_ed25519` (**private — never share it**) and `id_ed25519.pub` (public).
@@ -185,55 +184,4 @@ Creates a folder, downloads the whole repository history, sets the server as the
 
 ## Exercises
 
-### 8.1 · An SSH key
-
-Create an SSH key, print the public part, add it to your account, and test the connection.
-
-<p class="practises">Practises: `ssh-keygen`, `cat`, `ssh -T`.</p>
-
-<Solution>
-```bash
-ssh-keygen                     # Enter, Enter, Enter
-cat ~/.ssh/id_ed25519.pub      # copy the whole line
-# GitHub: Settings → SSH and GPG keys → New SSH key → paste → Add
-ssh -T git@github.com
-```
-</Solution>
-
-### 8.2 · Clone and push
-
-Create a repository on the web (with a README), clone it over SSH, add two files in two commits, watch `git status`, and push. Check the result on the web.
-
-<p class="practises">Practises: `git clone`, `git push`, "ahead by".</p>
-
-<Solution>
-```bash
-git clone git@github.com:name/git-course.git
-cd git-course
-echo "1" > 1.txt && git add 1.txt && git commit -m "feat: add first file"
-echo "2" > 2.txt && git add 2.txt && git commit -m "feat: add second file"
-git status            # ahead of 'origin/main' by 2 commits
-git push
-git status            # up to date with 'origin/main'
-```
-
-On the web you see `1.txt` and `2.txt`, each with its commit message.
-</Solution>
-
-### 8.3 · Course tasks in your own repository
-
-Download the task files from the instructor's repository [marek-horvath/git](https://github.com/marek-horvath/git) (*Download ZIP* is enough), copy them into your clone, and push them in one commit.
-
-<p class="practises">Practises: `git add .`, committing several files, push.</p>
-
-<Solution>
-```bash
-cd git-course
-cp ~/Downloads/git-main/*.html .
-git status            # the new files are untracked
-git add .
-git status            # all green
-git commit -m "feat: add training tasks"
-git push
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Git](/devops-notes/en/cvicenia/git/#8--ssh-clone-and-push) page with the rest of the course: 3 exercises, about 15 min in total.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **`get_url`** downloads a file from a URL to the host: `url`, `dest` (a directory or full path), optionally `checksum`.
@@ -234,91 +233,4 @@ With the `file` module and `state: absent` — `template` has no `state`.
 
 ## Exercises
 
-### 7.1 · A background
-
-Download the image from `https://cdn.wallpapersafari.com/55/73/ghY4rc.jpg` to `~/Pictures/bg.jpg` of the user on Ubuntu. Keep the URL, directory, and file name in variables and tag the tasks `bg`.
-
-<p class="practises">Practises: `file`, `get_url`, `ansible_facts.user_dir`, `tags`.</p>
-
-<Solution>
-
-```yaml
-  vars:
-    pic_dir: "{{ ansible_facts.user_dir }}/Pictures"
-    bg_url: https://cdn.wallpapersafari.com/55/73/ghY4rc.jpg
-    bg_dest_file: bg.jpg
-  tasks:
-    - name: Create Pictures directory
-      ansible.builtin.file:
-        path: "{{ pic_dir }}"
-        state: directory
-      tags: bg
-
-    - name: Download bg image
-      ansible.builtin.get_url:
-        url: "{{ bg_url }}"
-        dest: "{{ pic_dir }}/{{ bg_dest_file }}"
-      tags: bg
-```
-
-```bash
-ansible-playbook common.yml --tags bg
-ansible ubuntu -a "ls -l Pictures"     # bg.jpg, owner ubuntu
-```
-
-</Solution>
-
-### 7.2 · `cpu.txt`
-
-Use a template to create `/tmp/cpu.txt` with the text `CPU of machine <hostname>: <processor name>`.
-
-<p class="practises">Practises: `template`, facts, list index.</p>
-
-<Solution>
-
-```jinja title="cpu.txt.j2"
-CPU of machine {{ ansible_facts.hostname }}: {{ ansible_facts.processor[2] }}
-```
-
-```yaml
-    - name: Create cpu.txt
-      ansible.builtin.template:
-        src: cpu.txt.j2
-        dest: /tmp/cpu.txt
-      tags: template
-```
-
-Find your index with `ansible ubuntu -m setup -a "filter=ansible_processor"`. On a machine with several cores the list repeats in threes (number, vendor, model).
-
-</Solution>
-
-### 7.3 · Planets
-
-For the planets `galaxy`, `vulcan`, and `ameros` in the `planets` variable, create files `galaxy.txt`… in `/tmp` with the text `This is file for: galaxy`. Name the loop variable `planet`.
-
-<p class="practises">Practises: `template` in a loop, `loop_control`.</p>
-
-<Solution>
-
-```jinja title="planet.txt.j2"
-This is file for: {{ planet }}
-```
-
-```yaml
-  vars:
-    planets:
-      - galaxy
-      - vulcan
-      - ameros
-  tasks:
-    - name: Create files for planets
-      ansible.builtin.template:
-        src: planet.txt.j2
-        dest: "/tmp/{{ planet }}.txt"
-      loop: "{{ planets }}"
-      loop_control:
-        loop_var: planet
-      tags: template
-```
-
-</Solution>
+This chapter's exercises are on the [Exercises → Ansible](/devops-notes/en/cvicenia/ansible/#7--files-and-templates) page with the rest of the course: 3 exercises, about 30 min in total.

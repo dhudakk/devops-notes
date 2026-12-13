@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 import Pipeline from '../../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -226,39 +225,4 @@ About 30 minutes later it opens a *Configure Renovate* MR (`renovate.json`) and 
 
 ## Exercises
 
-### 6.1 · Scans in a separate file
-
-Move the three security templates into `ci/security.yml` and include it from the main `.gitlab-ci.yml`. Turn on Advanced SAST too. Mind the stages.
-
-<p class="practises">Practises: `include: local`, `include: template`, the `test` stage.</p>
-
-<Solution>
-```yaml title="ci/security.yml"
-include:
-  - template: Jobs/Secret-Detection.gitlab-ci.yml
-  - template: Jobs/SAST.gitlab-ci.yml
-  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
-
-variables:
-  GITLAB_ADVANCED_SAST_ENABLED: "true"
-```
-
-```yaml title=".gitlab-ci.yml"
-include:
-  - local: ci/security.yml
-
-stages: [build, test, publish]
-```
-
-A nested `include` in a local file is allowed. The templates put their jobs in the `test` stage, so `stages:` must contain it.
-</Solution>
-
-### 6.2 · Triage
-
-Dependency Scanning reports `snakeyaml:1.33` (CVE-2022-1471, Critical) and `commons-text:1.9` (CVE-2022-42889, Critical). What do you do with each if (a) a patched version exists, (b) none exists and the library is used by a single function nobody calls?
-
-<p class="practises">Practises: fixing CVEs, Dismiss with comment, Renovate.</p>
-
-<Solution>
-(a) Bump the version in `build.gradle` (or merge Renovate's MR), let the pipeline prove the tests still pass, and the finding resolves after the next scan. (b) Assess the risk — best is to remove the library together with the unused function. If it must stay, **Dismiss** the finding with a comment (why the risk is acceptable), never silently.
-</Solution>
+This chapter's exercises are on the [Exercises → Magenta CI/CD Workshop](/devops-notes/en/cvicenia/magenta-cicd/#6--security-scanning) page with the rest of the course: 2 exercises, about 15 min in total.

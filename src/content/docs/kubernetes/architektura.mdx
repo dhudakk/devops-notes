@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Klaster** = aspoň jeden **master** (*control plane*, dirigent) + **worker uzly** (hudobníci), na ktorých bežia kontajnery v **podoch**. Obrazy sa ťahajú z registra.
@@ -143,18 +142,4 @@ Na 6443 (HTTPS). Zistíš to cez `kubectl cluster-info`.
 
 ## Cvičenia
 
-### 2.1 · Spoznaj svoj klaster
-
-Over, že klient aj server odpovedajú, zisti adresu API servera a nájdi v konfigurácii, ako sa volá klaster a aktuálny kontext.
-
-<p class="practises">Precvičíš: `version`, `cluster-info`, `config view`.</p>
-
-<Solution>
-```bash
-kubectl version              # Client Version aj Server Version
-kubectl cluster-info         # https://127.0.0.1:6443
-kubectl config view          # clusters, contexts, current-context (certifikáty skryté)
-```
-
-V K3s sa klaster aj kontext volajú `default`.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Kubernetes](/devops-notes/cvicenia/kubernetes/#2--architektúra): 1 cvičenie, spolu ~3 min.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **GitLab** spravuje projekty a pipeline, **GitLab Runner** vykonáva joby. Na beh pipeline treba aspoň jeden GitLab a jeden runner.
@@ -231,36 +230,4 @@ Koľko jobov naraz môže runner spracovať.
 
 ## Cvičenia
 
-### 3.1 · Vlastný runner
-
-Na Linuxe s Dockerom (virtuálka, server) nainštaluj `gitlab-runner`, zaregistruj ho k projektu z [cvičenia 2.1](/devops-notes/gitlab-cicd/prva-pipeline/#21--ahoj-svet) s Docker executorom a tagom podľa seba a pošli naň job `welcome`. Over v logu jobu, že bežal na tvojom runneri.
-
-<p class="practises">Precvičíš: `gitlab-runner register`, `verify`, `tags`.</p>
-
-<Solution variant="hint">
-Poradie: Docker → repozitár GitLabu a `apt install gitlab-runner` → *Create project runner* → `gitlab-runner register` ako root → `verify` → `tags` v jobe.
-</Solution>
-
-<Solution>
-```bash
-sudo -s
-docker run hello-world
-wget -qO - https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh | bash
-apt install -y gitlab-runner
-gitlab-runner register --url https://gitlab.com --token <RUNNER_TOKEN>
-#   URL: Enter, meno: skolenie, executor: docker, image: busybox
-gitlab-runner verify
-```
-
-```yaml title=".gitlab-ci.yml"
-image: busybox
-
-welcome:
-  script:
-    - echo "Ahoj svet"
-  tags:
-    - skolenie
-```
-
-V logu jobu: `Running with gitlab-runner … on skolenie …`. Ak job visí v *pending*, skontroluj, či je runner online a či má tag `skolenie`.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#3--runnery): 1 cvičenie, spolu ~20 min.

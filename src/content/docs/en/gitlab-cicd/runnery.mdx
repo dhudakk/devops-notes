@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **GitLab** manages projects and pipelines, **GitLab Runner** executes jobs. Running a pipeline needs at least one GitLab and one runner.
@@ -231,36 +230,4 @@ How many jobs the runner can process at once.
 
 ## Exercises
 
-### 3.1 · Your own runner
-
-On Linux with Docker (a VM, a server), install `gitlab-runner`, register it to the project from [exercise 2.1](/devops-notes/en/gitlab-cicd/prva-pipeline/#21--hello-world) with the Docker executor and a tag of your choice, and send the `welcome` job to it. Check in the job log that it ran on your runner.
-
-<p class="practises">Practises: `gitlab-runner register`, `verify`, `tags`.</p>
-
-<Solution variant="hint">
-The order: Docker → GitLab's repository and `apt install gitlab-runner` → *Create project runner* → `gitlab-runner register` as root → `verify` → `tags` in the job.
-</Solution>
-
-<Solution>
-```bash
-sudo -s
-docker run hello-world
-wget -qO - https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh | bash
-apt install -y gitlab-runner
-gitlab-runner register --url https://gitlab.com --token <RUNNER_TOKEN>
-#   URL: Enter, name: skolenie, executor: docker, image: busybox
-gitlab-runner verify
-```
-
-```yaml title=".gitlab-ci.yml"
-image: busybox
-
-welcome:
-  script:
-    - echo "Ahoj svet"
-  tags:
-    - skolenie
-```
-
-The job log shows `Running with gitlab-runner … on skolenie …`. If the job hangs in *pending*, check that the runner is online and has the tag `skolenie`.
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#3--runners) page with the rest of the course: 1 exercise, about 20 min in total.

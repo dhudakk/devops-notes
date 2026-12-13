@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A container packs the code, runtime (JRE 17), libraries, OS packages, and configuration into one portable unit — it runs the same on a laptop, in CI, on a test server, and in production. Unlike a VM it has no OS of its own, it **shares the kernel**.
@@ -268,55 +267,4 @@ From least to most frequently changing — e.g. the base, installing dependencie
 
 ## Exercises
 
-### 7.1 · Multi-stage for another app
-
-Write a multi-stage `Dockerfile` for a Node.js app: the build stage from `node:20` (via the mirror) runs `npm ci` and `npm run build` (output in `dist/`); the production stage from `node:20-alpine` copies `dist/` and `package*.json`, installs production dependencies only, runs as non-root, and starts `node dist/server.js` on port 3000.
-
-<p class="practises">Practises: multi-stage, `COPY --from`, non-root, layer order.</p>
-
-<Solution>
-```dockerfile
-FROM <mirror>/hub.docker.com/node:20 AS builder
-WORKDIR /build
-COPY package*.json ./
-RUN npm ci
-COPY . .
-RUN npm run build
-
-FROM <mirror>/hub.docker.com/node:20-alpine
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci --omit=dev
-COPY --from=builder /build/dist ./dist
-USER node
-EXPOSE 3000
-CMD ["node", "dist/server.js"]
-```
-
-`package*.json` and `npm ci` come before `COPY . .` — dependencies change rarely, so their layer stays cached when the code changes. The `node` image ships a ready `node` user. On Magenta CICD you'd rather take `nodejs` from the MCC community catalogue.
-</Solution>
-
-### 7.2 · A Kaniko job
-
-Write a `containerize` job that builds the image from the `Dockerfile` in the repository root, tags it with the commit SHA **and** the branch name, and doesn't upload it yet.
-
-<p class="practises">Practises: Kaniko, `--destination`, `--no-push`, predefined variables.</p>
-
-<Solution>
-```yaml
-containerize:
-  stage: containerize
-  image:
-    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
-    entrypoint: [""]
-  script:
-    - /kaniko/executor
-      --context "${CI_PROJECT_DIR}"
-      --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
-      --destination "${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
-      --destination "${IMAGE_NAME}:${CI_COMMIT_REF_SLUG}"
-      --no-push
-```
-
-`--destination` can be repeated. For the branch name `CI_COMMIT_REF_SLUG` (no slashes, lowercase) is better than `CI_COMMIT_REF_NAME`. Careful: the branch tag gets overwritten on the next push — with Keysmith tokens that push would fail (403).
-</Solution>
+This chapter's exercises are on the [Exercises → Magenta CI/CD Workshop](/devops-notes/en/cvicenia/magenta-cicd/#7--containers-and-kaniko) page with the rest of the course: 2 exercises, about 25 min in total.

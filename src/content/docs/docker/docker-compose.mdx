@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Compose** = kompozícia viacerých kontajnerov v jednom súbore **`compose.yaml`** (alebo `docker-compose.yaml`). Dlhé `docker container run` prepíšeš do YAML — dá sa verzovať v Gite.
@@ -255,59 +254,4 @@ Compose pridal predponu projektu a vytvoril nový zväzok (napr. `wordpress_wp_d
 
 ## Cvičenia
 
-### 9.1 · RustFS ako kompozícia
-
-Prepíš RustFS (zväzok `storage`, porty 9000 a 9001, premenné zo súboru `rustfs.env`) do `compose.yaml`. Spusti ho na pozadí, pozri logy služby, vstúp do nej a nakoniec kompozíciu zastav. Over, že zväzok ostal.
-
-<p class="practises">Precvičíš: `services`, `volumes`, `env_file`, `ports`, `up -d`, `logs`, `exec`, `down`.</p>
-
-<Solution>
-```yaml title="rustfs/compose.yaml"
-services:
-  rustfs:
-    image: rustfs/rustfs
-    volumes:
-      - storage:/data
-    env_file:
-      - rustfs.env
-    ports:
-      - 9000:9000
-      - 9001:9001
-
-volumes:
-  storage: {}
-```
-
-```bash
-cd rustfs
-docker compose up --detach
-docker compose ps
-docker compose logs -f rustfs
-docker compose exec rustfs sh
-docker compose down
-docker volume ls          # rustfs_storage ostal
-```
-</Solution>
-
-### 9.2 · WordPress s poradím
-
-Vytvor kompozíciu WordPress z labu a doplň `depends_on`, aby `wp` aj `ui` štartovali až po `db`. Over perzistenciu cez `down` a `up`.
-
-<p class="practises">Precvičíš: kompozícia troch služieb, `depends_on`, perzistencia.</p>
-
-<Solution>
-Kompozícia z labu vyššie, pri službách `ui` a `wp` pridaj:
-
-```yaml
-    depends_on:
-      - db
-```
-
-```bash
-docker compose up -d
-# inštalácia na http://localhost, napíš článok
-docker compose down
-docker compose up -d
-# článok je tam — dáta sú v zväzkoch wordpress_wp_db a wordpress_wp_wordpress
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Docker](/devops-notes/cvicenia/docker/#9--docker-compose): 2 cvičenia, spolu ~30 min.

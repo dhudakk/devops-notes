@@ -9,7 +9,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A string (`str`) is an **immutable** sequence of characters — index and slice it like a list, but you cannot overwrite a character.
@@ -189,59 +188,4 @@ Still `"eva"`. `upper()` returns a new string that was not stored anywhere. The 
 
 ## Exercises
 
-### 6.1 · Initials and username
-
-Read a full name (it may have extra spaces and wrong capitalisation, e.g. `"  jana  MÁRIA   nováková "`). Print:
-
-- the cleaned name: `Jana Mária Nováková`,
-- the initials: `J. M. N.`,
-- a username from the first letter of the first name and the whole surname in lower case: `jnováková`.
-
-<p class="practises">You practise: `split()`, `join()`, indexing, `.title()`, `.lower()`, comprehensions.</p>
-
-<Solution>
-```python title="initials.py"
-raw_name = input("Full name: ")
-parts = raw_name.split()
-
-if parts:
-    full_name = " ".join(parts).title()
-    initials = " ".join(part[0].upper() + "." for part in parts)
-    username = (parts[0][0] + parts[-1]).lower()
-
-    print(f"Name: {full_name}")
-    print(f"Initials: {initials}")
-    print(f"User: {username}")
-else:
-    print("The name is empty.")
-```
-</Solution>
-
-### 6.2 · Palindrome
-
-Write a function `is_palindrome(text)` that returns `True` if the text reads the same forwards and backwards. Ignore case, spaces, and punctuation.
-
-```python title="Expected behaviour"
-is_palindrome("Never odd or even.")    # True
-is_palindrome("Python")                # False
-```
-
-<p class="practises">You practise: `.casefold()`, `.isalnum()`, `join`, the `[::-1]` slice.</p>
-
-<Solution variant="hint">
-First build a “clean” text from letters and digits only. Then compare it with its reversed version `clean[::-1]`.
-</Solution>
-
-<Solution>
-```python title="palindrome.py"
-def is_palindrome(text):
-    clean = "".join(char for char in text.casefold() if char.isalnum())
-    return clean == clean[::-1]
-
-
-print(is_palindrome("Never odd or even."))  # True
-print(is_palindrome("Python"))              # False
-```
-
-`char for char in ... if ...` without square brackets is a **generator expression** — it works like a list comprehension but feeds values straight into `join` without building a list.
-</Solution>
+This chapter's exercises are on the [Exercises → Python Basics](/devops-notes/en/cvicenia/python-basics/#6--strings) page with the rest of the course: 2 exercises, about 25 min in total.

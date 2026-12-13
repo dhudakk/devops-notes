@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 import Pipeline from '../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -207,45 +206,4 @@ V projekte **Deploy → Container Registry → terraform**. Pipeline používa `
 
 ## Cvičenia
 
-### 11.1 · Obraz lokálne
-
-Ak máš Docker, postav obraz z `Dockerfile` lokálne a over verzie nástrojov.
-
-<p class="practises">Precvičíš: `Dockerfile`, `docker build`.</p>
-
-<Solution>
-
-```bash
-docker build -t terraform:1.5.7-alpine .
-docker run --rm terraform:1.5.7-alpine terraform version
-# Terraform v1.5.7
-docker run --rm terraform:1.5.7-alpine ansible --version
-```
-
-Na Macu s Apple Silicon pridaj `--platform linux/amd64` — `Dockerfile` sťahuje `linux_amd64` binárky.
-
-</Solution>
-
-### 11.2 · Pravidlá pre build
-
-Uprav `rules` tak, aby sa obraz staval aj pri zmene súboru `requirements.yml` a nikdy na `main`.
-
-<p class="practises">Precvičíš: `rules`, `changes`, `$CI_COMMIT_BRANCH`.</p>
-
-<Solution>
-
-```yaml
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-      when: never
-    - if: $CI_COMMIT_BRANCH == "docker_image_alpine" && $CI_PIPELINE_SOURCE == "web"
-    - if: $CI_COMMIT_BRANCH == "docker_image_alpine"
-      changes:
-        - Dockerfile
-        - .gitlab-ci.yml
-        - requirements.yml
-```
-
-Pravidlá sa vyhodnocujú zhora — prvé, ktoré sedí, rozhodne. `when: never` job vylúči.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Terraform](/devops-notes/cvicenia/terraform/#11--gitlab-a-docker-obraz): 2 cvičenia, spolu ~20 min.

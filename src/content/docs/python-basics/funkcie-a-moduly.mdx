@@ -9,7 +9,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Funkcia = pomenovaný blok kódu s **jednou** jasnou úlohou. Definuješ ju cez `def`.
@@ -29,7 +28,6 @@ def print_header():
     print("      PYTHON WORKSHOP")
     print("=" * 30)
 
-
 print_header()
 ```
 
@@ -44,7 +42,6 @@ def greet(name, language="sk"):
     if language == "sk":
         return f"Ahoj, {name}!"
     return f"Hello, {name}!"
-
 
 print(greet("Mária"))                 # pozičný argument
 print(greet("John", language="en"))   # pomenovaný (keyword) argument
@@ -61,7 +58,6 @@ def total_price(unit_price, quantity, discount=0.0):
     subtotal = unit_price * quantity
     return subtotal * (1 - discount)
 
-
 price = total_price(49.90, 3, discount=0.10)
 print(f"Spolu: {price:.2f} €")
 ```
@@ -71,7 +67,6 @@ Funkcia bez `return` vráti `None`. Niekedy sa jej neformálne hovorí „void f
 ```python
 def show_status(message):
     print(f"Stav: {message}")
-
 
 result = show_status("hotovo")
 print(result)  # None
@@ -84,7 +79,6 @@ Funkcia, ktorá vracia `True`/`False`, pomenúva pravidlo. Názov začni `is_`, 
 ```python
 def is_valid_age(age):
     return 0 <= age <= 120
-
 
 if is_valid_age(28):
     print("Vek je platný")
@@ -100,7 +94,6 @@ def convert_minutes(total_minutes):
     minutes = total_minutes % 60
     return hours, minutes
 
-
 hours, minutes = convert_minutes(135)
 print(f"{hours} h {minutes} min")  # 2 h 15 min
 ```
@@ -112,11 +105,9 @@ Premenná vytvorená vo funkcii je **lokálna** — mimo funkcie neexistuje (`Na
 ```python
 VAT_RATE = 0.20  # globálna konštanta je v poriadku
 
-
 def price_with_vat(net_price):
     gross_price = net_price * (1 + VAT_RATE)  # lokálna premenná
     return gross_price
-
 
 print(price_with_vat(100))  # 120.0
 # print(gross_price)        # NameError — mimo funkcie neexistuje
@@ -162,7 +153,6 @@ Funkcie môžeš uložiť do samostatného `.py` súboru a importovať ich. Pri 
 def format_price(value):
     return f"{value:.2f} €"
 
-
 def calculate_discount(price, percent):
     return price * percent / 100
 ```
@@ -183,18 +173,15 @@ print(format_price(price - discount))  # 102.00 €
 ```python title="registration.py"
 MINIMUM_AGE = 15
 
-
 def can_register(age, has_guardian_consent):
     if age >= 18:
         return True
     return age >= MINIMUM_AGE and has_guardian_consent
 
-
 def registration_message(name, allowed):
     if allowed:
         return f"{name}: registrácia úspešná"
     return f"{name}: registrácia zamietnutá"
-
 
 name = input("Meno: ").strip()
 age = int(input("Vek: "))
@@ -228,82 +215,4 @@ Pri `import math` voláš `math.sqrt(...)` — meno modulu je súčasťou volani
 
 ## Cvičenia
 
-### 4.1 · Kalkulačka z funkcií
-
-Vytvor funkcie `add`, `subtract`, `multiply` a `divide`. Hlavná časť programu načíta dve čísla a operáciu (`+ - * /`) a vypíše výsledok. Delenie nulou musí vypísať zrozumiteľnú správu, nie chybu.
-
-**Bonus:** presuň funkcie do `calculator.py` a importuj ich v `main.py`.
-
-<p class="practises">Precvičíš: `def`, `return`, `if`/`elif`, vlastný modul.</p>
-
-<Solution>
-```python title="calculator.py"
-def add(a, b):
-    return a + b
-
-
-def subtract(a, b):
-    return a - b
-
-
-def multiply(a, b):
-    return a * b
-
-
-def divide(a, b):
-    return a / b
-```
-
-```python title="main.py"
-from calculator import add, divide, multiply, subtract
-
-first = float(input("Prvé číslo: "))
-operator = input("Operácia (+, -, *, /): ").strip()
-second = float(input("Druhé číslo: "))
-
-result = None
-
-if operator == "+":
-    result = add(first, second)
-elif operator == "-":
-    result = subtract(first, second)
-elif operator == "*":
-    result = multiply(first, second)
-elif operator == "/" and second == 0:
-    print("Nulou nemožno deliť.")
-elif operator == "/":
-    result = divide(first, second)
-else:
-    print("Neznáma operácia.")
-
-if result is not None:
-    print(f"Výsledok: {result:g}")
-```
-
-`result is not None` testuje, či sa výsledok podarilo vypočítať. Po kapitolách 7 a 8 môžeš `if` reťazec nahradiť slovníkom `{"+": add, ...}` a delenie nulou ošetriť výnimkou.
-</Solution>
-
-### 4.2 · Formátovanie trvania
-
-Napíš funkciu `format_duration(seconds)`, ktorá vráti reťazec v tvare `1 h 02 min 05 s`. Funkcia nič nevypisuje — iba **vracia** text. Over ju na hodnotách `3725`, `59` a `0`.
-
-<p class="practises">Precvičíš: parametre, `return`, `//` a `%`, formát `:02`.</p>
-
-<Solution variant="hint">
-Hodiny = `seconds // 3600`. Zvyšok po hodinách = `seconds % 3600`, z neho minúty cez `// 60` a sekundy cez `% 60`. `f"{5:02}"` vypíše `05`.
-</Solution>
-
-<Solution>
-```python title="trvanie.py"
-def format_duration(seconds):
-    hours = seconds // 3600
-    minutes = seconds % 3600 // 60
-    rest = seconds % 60
-    return f"{hours} h {minutes:02} min {rest:02} s"
-
-
-print(format_duration(3725))  # 1 h 02 min 05 s
-print(format_duration(59))    # 0 h 00 min 59 s
-print(format_duration(0))     # 0 h 00 min 00 s
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – základy](/devops-notes/cvicenia/python-basics/#4--funkcie-a-moduly): 2 cvičenia, spolu ~25 min.

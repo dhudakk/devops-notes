@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 import Pipeline from '../../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -81,7 +80,6 @@ WEATHER_DATA = Asset(
 ```python
 from assets import WEATHER_DATA
 
-
 @dag(
     "report_builder",
     dag_display_name="Report Builder",
@@ -104,7 +102,6 @@ The asset is updated by the task that writes the dataset — `publish_data`:
 
 ```python
 from assets import WEATHER_DATA
-
 
 @task(task_display_name="Publish Data", outlets=[WEATHER_DATA])
 def publish_data(line: str) -> None:
@@ -151,7 +148,6 @@ from tasks import is_rustfs_alive
 
 logger = logging.getLogger(__name__)
 
-
 @task(task_display_name="Build Report")
 def build_report() -> None:
     # download
@@ -172,7 +168,6 @@ def build_report() -> None:
         # cleanup
         path.unlink(missing_ok=True)
 
-
 @dag(
     "report_builder",
     dag_display_name="Report Builder",
@@ -184,7 +179,6 @@ def build_report() -> None:
 )
 def main():
     is_rustfs_alive() >> build_report()
-
 
 main()
 ```
@@ -237,7 +231,6 @@ from airflow.sdk import BaseHook
 
 from constants import S3_CONN
 
-
 def get_storage():
     """Return a boto3 S3 resource for the RustFS connection."""
     conn = BaseHook.get_connection(S3_CONN)
@@ -276,7 +269,6 @@ from constants import S3_CONN
 
 logger = logging.getLogger(__name__)
 
-
 @task(task_display_name="RustFS Healthcheck")
 def is_rustfs_alive() -> None:
     logger.info("RustFS Healthcheck")
@@ -310,12 +302,10 @@ from tasks import is_rustfs_alive
 
 logger = logging.getLogger(__name__)
 
-
 @task.bash(task_display_name="Ping OpenWeatherMap")
 def is_service_alive_in_bash() -> str:
     conn = BaseHook.get_connection(WEATHER_CONN)
     return f"ping -c 1 -w 2 {conn.host}"
-
 
 @task(
     task_display_name="OpenWeatherMap Healthcheck",
@@ -328,7 +318,6 @@ def is_service_alive() -> None:
     response = httpx.head(url, follow_redirects=True, timeout=10)
     if response.status_code != HTTPStatus.OK:
         raise AirflowException(f"OpenWeatherMap unavailable: HTTP {response.status_code}")
-
 
 @task(task_display_name="Scrape Data")
 def scrape_data(query: str) -> dict:
@@ -346,7 +335,6 @@ def scrape_data(query: str) -> dict:
         raise AirflowFailException(f"Cannot get weather for {query}: {response.text}")
     return response.json()
 
-
 @task(task_display_name="Validate Data")
 def validate_data(payload: dict) -> dict:
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
@@ -356,7 +344,6 @@ def validate_data(payload: dict) -> dict:
         logger.error("Unexpected data from the service: %s", error.message)
         raise AirflowFailException("The data does not match the schema.") from error
     return payload
-
 
 @task(task_display_name="Process Data")
 def process_data(data: dict) -> str:
@@ -371,7 +358,6 @@ def process_data(data: dict) -> str:
         data["wind"]["deg"],
     ]
     return ",".join(str(value) for value in values)
-
 
 @task(task_display_name="Publish Data", outlets=[WEATHER_DATA])
 def publish_data(line: str) -> None:
@@ -395,7 +381,6 @@ def publish_data(line: str) -> None:
     finally:
         path.unlink(missing_ok=True)  # runs even when something above fails
 
-
 @task_group(
     group_id="tg_healthcheck",
     group_display_name="Healthcheck",
@@ -403,7 +388,6 @@ def publish_data(line: str) -> None:
 )
 def tg_healthcheck():
     return [is_service_alive_in_bash(), is_service_alive(), is_rustfs_alive()]
-
 
 @task_group(
     group_display_name="Weather Ingestion",
@@ -414,7 +398,6 @@ def tg_weather_ingestion(query: str):
     valid_data = validate_data(data)
     line = process_data(valid_data)
     publish_data(line)
-
 
 @dag(
     "weather_scraper",
@@ -427,7 +410,6 @@ def tg_weather_ingestion(query: str):
 )
 def main(query: str = Variable.get("weather_city", default="kosice,sk")):
     tg_healthcheck() >> tg_weather_ingestion(query)
-
 
 if __name__ == "__main__":
     main().test()
@@ -469,43 +451,4 @@ By the icon in the run grid and a run ID with the `asset_triggered__` prefix; th
 
 ## Exercises
 
-### 18.1 · The midnight report
-
-Add a `daily_report` DAG that runs every day 5 minutes after midnight (UTC), without catchup, made of the tasks `is_rustfs_alive` → `extract_yesterday_data` → `create_report` (empty for now). Why does cron make sense here and an asset does not?
-
-<Solution>
-```python
-from airflow.sdk import dag, task
-from pendulum import datetime
-
-from tasks import is_rustfs_alive
-
-
-@task(task_display_name="Extract data from yesterday")
-def extract_yesterday_data() -> None:
-    pass
-
-
-@task(task_display_name="Create Report")
-def create_report() -> None:
-    pass
-
-
-@dag(
-    "daily_report",
-    dag_display_name="Daily Report",
-    description="Creates daily weather report.",
-    schedule="5 0 * * *",
-    start_date=datetime(2026, 1, 1, tz="UTC"),
-    tags=["weather", "devops", "daily"],
-    catchup=False,
-)
-def main():
-    is_rustfs_alive() >> extract_yesterday_data() >> create_report()
-
-
-main()
-```
-
-The daily report depends on **time** (the end of the day), not on a single data update — on every asset event it would be built 72 times a day. The skeleton comes from the day 4 slides; the data processing (pandas) was not covered in the lecture. The finished midnight report (without pandas) is in the [Midnight report](/devops-notes/en/python-advanced/polnocny-report/) chapter.
-</Solution>
+This chapter's exercises are on the [Exercises → Python Advanced](/devops-notes/en/cvicenia/python-advanced/#18--assets) page with the rest of the course: 1 exercise, about 15 min in total.

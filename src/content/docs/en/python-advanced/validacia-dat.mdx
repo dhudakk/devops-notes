@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 import Pipeline from '../../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -198,22 +197,4 @@ At the object level — next to `type` and `properties`, not inside `properties`
 
 ## Exercises
 
-### 12.1 · Ranges for wind and time
-
-Add to the schema that `wind.deg` is in the range 0–360, `wind.speed` cannot be negative, and `dt` is a positive integer. Check that a document with `"deg": 400` fails validation.
-
-<Solution>
-```json
-"dt": { "type": "integer", "exclusiveMinimum": 0 },
-"wind": {
-  "type": "object",
-  "required": ["speed", "deg"],
-  "properties": {
-    "speed": { "type": "number", "minimum": 0 },
-    "deg": { "type": "number", "minimum": 0, "maximum": 360 }
-  }
-}
-```
-
-For `"deg": 400`, `jsonschema -i weather.json openweathermap.schema.json` prints `400 is greater than the maximum of 360`, and `echo $?` returns `1`.
-</Solution>
+This chapter's exercises are on the [Exercises → Python Advanced](/devops-notes/en/cvicenia/python-advanced/#12--data-validation) page with the rest of the course: 1 exercise, about 10 min in total.

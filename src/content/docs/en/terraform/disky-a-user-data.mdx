@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **Update in-place** doesn't mean "no outage" — changing `flavor_name` **rebooted** the VM (a file in `/tmp` disappeared). The docs say what a change does (*Changing this resizes / rebuilds / creates a new server*).
@@ -242,72 +241,4 @@ Terraform writes the state as it goes. Interrupted mid-creation, the state may n
 
 ## Exercises
 
-### 5.1 · A 50 GB disk
-
-Add a second disk `data1` of 50 GB to the VM directory and attach it. What does the plan show? What will the disk be called in the VM?
-
-<p class="practises">Practises: `openstack_blockstorage_volume_v3`, `openstack_compute_volume_attach_v2`, reading a plan.</p>
-
-<Solution>
-
-```hcl
-resource "openstack_blockstorage_volume_v3" "data1" {
-  name                 = "data1"
-  size                 = 50
-  enable_online_resize = true
-  volume_type          = "SSD"
-  availability_zone    = openstack_compute_instance_v2.student-vm.availability_zone
-}
-
-resource "openstack_compute_volume_attach_v2" "data1" {
-  instance_id = openstack_compute_instance_v2.student-vm.id
-  volume_id   = openstack_blockstorage_volume_v3.data1.id
-}
-```
-
-`Plan: 2 to add, 0 to change, 0 to destroy.` — the VM doesn't change. In the VM the disk will be the next one, usually `/dev/vdc` (check with `lsblk`). `mount_VM.sh` won't mount it; it only knows `vdb`.
-
-</Solution>
-
-### 5.2 · What will the change do?
-
-For each change guess what the plan shows (`~` or `-/+`), then check the `openstack_compute_instance_v2` and `openstack_blockstorage_volume_v3` docs:
-
-1. `size = 20` → `size = 30` on a disk with `enable_online_resize = true`
-2. changing the text in `mount_VM.sh`
-3. `image_name` to another image
-4. the VM's `name`
-
-<p class="practises">Practises: reading the docs, update in-place vs. replace.</p>
-
-<Solution>
-
-1. `~` update in-place — the disk grows online (the file system inside the VM must be grown separately, e.g. `resize2fs`).
-2. `-/+` — the `user_data` content changes → a new VM (and a new disk attachment).
-3. `~` update in-place, but the VM is **reinstalled** (rebuild) — you lose everything on the system disk.
-4. `~` update in-place — a rename.
-
-The exact behaviour may vary with the provider version — the plan and the docs for your version decide.
-
-</Solution>
-
-### 5.3 · A user_data script
-
-Change `mount_VM.sh` so it mounts the disk at `/data` and sets the owner to `ubuntu`, so you can write without `sudo`.
-
-<p class="practises">Practises: `user_data`, a cloud-init script.</p>
-
-<Solution>
-
-```bash title="mount_VM.sh"
-#!/bin/bash
-mkfs -t ext4 /dev/vdb
-mkdir -p /data
-mount /dev/vdb /data
-chown ubuntu:ubuntu /data
-echo /dev/vdb /data ext4 defaults,nofail 0 2 >> /etc/fstab
-```
-
-The script runs as root, so no `sudo` is needed. Changing the content means a new VM — the plan shows `user_data … # forces replacement`.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Terraform](/devops-notes/en/cvicenia/terraform/#5--disk-and-user_data) page with the rest of the course: 3 exercises, about 25 min in total.

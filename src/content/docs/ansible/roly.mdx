@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Rola** zabalí úlohy, handlery, šablóny, súbory a premenné do jedného **nezávislého celku**. Playbook určuje *kde* (hosty), rola *čo*. Rolu použiješ v rôznych playbookoch a môžeš ju zdieľať (napr. cez **Ansible Galaxy**).
@@ -296,67 +295,4 @@ Väčšinou ich nevydáva výrobca softvéru, ale jednotlivci. Kvalita sa líši
 
 ## Cvičenia
 
-### 9.1 · Rola common
-
-Presuň všetky úlohy a šablóny z `common.yml` (kapitoly 5–8) do roly `common` a premenné do jej `defaults`. Playbook `common.yml` má po zmene obsahovať iba `hosts`, `vars_files` a `roles`.
-
-<p class="practises">Precvičíš: `ansible-galaxy init`, štruktúra roly, `defaults`.</p>
-
-<Solution>
-
-```bash
-ansible-galaxy init common
-mv cpu.txt.j2 planet.txt.j2 common/templates/
-```
-
-```yaml title="common.yml"
----
-- name: Common playbook
-  hosts:
-    - ubuntu
-  vars_files:
-    - secrets.yml
-  roles:
-    - common
-```
-
-Do `common/tasks/main.yml` skopíruj zoznam úloh (bez `tasks:` a so zarovnaním na začiatok riadku), do `common/defaults/main.yml` celý blok `vars`. `ansible-playbook common.yml` má prejsť bez `changed` (stroj už je nastavený).
-
-</Solution>
-
-### 9.2 · Administratíva
-
-Vytvor rolu `office` (balíky `libreoffice`, `pidgin`), skupinu `administrative_machines` v inventári a playbook `administrative.yml` s rolami `common` a `office` a vlastným obrázkom uloženým ako `administrative_bg.jpg`.
-
-<p class="practises">Precvičíš: kombinovanie rolí, prepísanie `defaults` z playbooku.</p>
-
-<Solution>
-
-Riešenie je v časti [Labák: common a office](#labák-common-a-office). Po spustení:
-
-```bash
-ansible-playbook administrative.yml
-ansible administrative_machines -a "ls Pictures"   # bg.jpg aj administrative_bg.jpg
-```
-
-Na jednom hoste uvidíš oba obrázky, lebo ho nastavujeme viacerými playbookmi.
-
-</Solution>
-
-### 9.3 · `defaults` vs. `vars`
-
-Do `roles/common/vars/main.yml` daj `tempdir: /tmp` a do `defaults` `php_version: "8.3"`. V úlohe roly ich vypíš (`debug`). V playbooku nastav vo `vars` `tempdir: /home` a `php_version: "8.5"`. Čo sa vypíše?
-
-<p class="practises">Precvičíš: priorita premenných roly.</p>
-
-<Solution>
-
-```yaml
-- name: Show role variables
-  ansible.builtin.debug:
-    msg: "php={{ php_version }} tempdir={{ tempdir }}"
-```
-
-Výstup: `php=8.5 tempdir=/tmp`. Default roly prepísal playbook, premennú z `vars/` roly nie. Prepísať by ju šlo iba silnejším zdrojom, napr. `-e tempdir=/home`.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Ansible](/devops-notes/cvicenia/ansible/#9--roly): 3 cvičenia, spolu ~40 min.

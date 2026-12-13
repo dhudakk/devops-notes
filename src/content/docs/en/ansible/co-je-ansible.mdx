@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **Ansible** is an open-source tool for **provisioning**, **configuration management**, and **application deployment**. It is written in **Python** and has been around since 2012.
@@ -163,42 +162,4 @@ Not the control node — Ansible runs only on Unix-like systems (Linux, macOS; o
 
 ## Exercises
 
-### 1.1 · Three servers, one version
-
-Servers A, B, and C run the application in versions 3.0, 3.2, and 3.1. The playbook says "version 3.1". What does Ansible do on each server and what does it report? What does it report on a second run right after?
-
-<p class="practises">Practises: desired state, idempotence.</p>
-
-<Solution>
-
-| Server | Before | 1st run | 2nd run |
-| --- | --- | --- | --- |
-| A | 3.0 | upgrade to 3.1 — **changed** | nothing — **ok** |
-| B | 3.2 | downgrade to 3.1 — **changed** | nothing — **ok** |
-| C | 3.1 | nothing — **ok** | nothing — **ok** |
-
-The second run changes nothing because all machines are in the desired state. This property is called **idempotence** — you can run the same script repeatedly.
-
-</Solution>
-
-### 1.2 · Steps vs. state
-
-Rewrite these steps from a shell script as a list of desired states:
-
-```bash
-apt-get install -y htop
-mkdir /opt/app
-cp app.conf /opt/app/
-```
-
-<p class="practises">Practises: declarative style.</p>
-
-<Solution>
-
-- the `htop` package is **installed**,
-- the `/opt/app` directory **exists**,
-- the file `/opt/app/app.conf` **has the same content** as the local `app.conf`.
-
-The difference: on a second run the shell script calls `mkdir` again (and fails, because the directory exists) and copies again. Ansible checks the state first and acts only when it doesn't match. In Ansible these will be three tasks with the `apt`, `file`, and `copy` modules ([chapter 4](/devops-notes/en/ansible/ad-hoc-prikazy/)).
-
-</Solution>
+This chapter's exercises are on the [Exercises → Ansible](/devops-notes/en/cvicenia/ansible/#1--what-is-ansible) page with the rest of the course: 2 exercises, about 6 min in total.

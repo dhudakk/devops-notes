@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A new machine = a new directory (`manifest/02-simple_instance`) copied from `01`: a **new UUID** in `backend.tf`, a different IP in `locals.tf`, a different VM name, and two new jobs in `.gitlab-ci.yml`. The jobs for `01` and `02` run **in parallel**.
@@ -193,62 +192,4 @@ You don't know which version of the image it is or when it was built, and it cha
 
 ## Exercises
 
-### 13.1 · A fake commit
-
-Write how you'd run plan and apply for `manifest/01-simple_instance` without changing the infrastructure, when you only edited `.gitlab-ci.yml`.
-
-<p class="practises">Practises: `only: changes`, a fake commit.</p>
-
-<Solution>
-
-```bash
-echo "# trigger $(date +%F)" >> manifest/01-simple_instance/instance.tf
-git add -A && git commit -m "chore: trigger pipeline for 01"
-git push
-```
-
-In the merge request `plan:01-simple` runs. The plan: no changes except replacing the `null_resource` (because of `timestamp()`; Ansible runs again). An alternative without a commit: *Build → Pipelines → Run pipeline*.
-
-</Solution>
-
-### 13.2 · A diverged branch
-
-`git push` reports *Updates were rejected because the tip of your current branch is behind*. There's nothing on the branch you want to keep. How do you align it with `main`?
-
-<p class="practises">Practises: `fetch`, `reset --hard`, `push -f`.</p>
-
-<Solution>
-
-```bash
-git fetch origin main
-git reset --hard origin/main
-git status                    # on a clean main
-# make your changes again, commit
-git push -f origin <branch>   # overwrite the remote branch (it's only yours)
-```
-
-If the branch has something you want, put it aside first (`git stash` or a copy of the files), then reset and `git stash pop`.
-
-</Solution>
-
-### 13.3 · Retry in the pipeline
-
-Add an automatic retry to `.gitlab-ci.yml` for runner failures, but not for Terraform failures.
-
-<p class="practises">Practises: `default`, `retry: when`.</p>
-
-<Solution>
-
-```yaml
-default:
-  retry:
-    max: 2
-    when:
-      - runner_system_failure
-      - scheduler_failure
-      - stuck_or_timeout_failure
-```
-
-A script failure (`script_failure`, e.g. a failed `terraform apply`) isn't retried. You don't want to retry `apply` blindly.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Terraform](/devops-notes/en/cvicenia/terraform/#13--several-projects-in-ci) page with the rest of the course: 3 exercises, about 15 min in total.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - `helm install www bitnami/nginx` — **meno releasu**, potom **repozitár/chart**. Bez `--version` sa inštaluje najnovšia verzia (ako `latest` v Dockeri).
@@ -215,47 +214,4 @@ Helm by mal stále záznam, že release je nainštalovaný (Secret `sh.helm.rele
 
 ## Cvičenia
 
-### 4.1 · Nginx od inštalácie po odinštalovanie
-
-Nainštaluj `bitnami/nginx` pod menom `www`, otvor ho v prehliadači cez NodePort, pozri si manifest, ktorý Helm použil, a nakoniec ho odinštaluj. Po každom kroku over stav cez `helm list` aj `kubectl get all`.
-
-<p class="practises">Precvičíš: `helm install`, `status`, `list`, `get manifest`, `uninstall`, `kubectl get all`.</p>
-
-<Solution>
-
-```bash
-helm install www bitnami/nginx
-helm status www
-helm list
-kubectl get all                         # NodePort vo stĺpci PORT(S), napr. 80:30497/TCP
-curl http://localhost:30497             # alebo v prehliadači http://<IP>:30497
-helm get manifest www | grep '^kind:'
-helm uninstall www
-helm list
-kubectl get all                         # ostala iba service/kubernetes
-```
-
-</Solution>
-
-### 4.2 · Dva releasy z jedného chartu
-
-Nainštaluj ten istý chart dvakrát — ako `web1` a `web2`. Aké mená budú mať deploymenty? Čo urobí `helm install web1 bitnami/nginx` tretíkrát?
-
-<p class="practises">Precvičíš: release vs. chart, mená objektov.</p>
-
-<Solution>
-
-```bash
-helm install web1 bitnami/nginx
-helm install web2 bitnami/nginx
-kubectl get deployments
-# web1-nginx   1/1 …
-# web2-nginx   1/1 …
-helm install web1 bitnami/nginx
-# Error: INSTALLATION FAILED: release name check failed: cannot reuse a name that is still in use
-helm uninstall web1 web2
-```
-
-Z jedného chartu môže byť ľubovoľne veľa releasov, ale meno releasu musí byť v mennom priestore jedinečné — ako meno kontajnera v Dockeri alebo súbor v priečinku. Na zmenu existujúceho releasu je `helm upgrade` ([kapitola 5](/devops-notes/helm/upgrade-a-rollback/)).
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Helm](/devops-notes/cvicenia/helm/#4--inštalácia-a-releasy): 2 cvičenia, spolu ~20 min.

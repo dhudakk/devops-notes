@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - An image is **immutable** — what you install in a container won't be in a new container. You make a change with a **new image**.
@@ -248,41 +247,4 @@ System packages change rarely, the application often. A change to the applicatio
 
 ## Exercises
 
-### 10.1 · Mini and nyancat
-
-Download the Alpine miniroot filesystem, build `mini` from `FROM scratch`, and check that `sh` works in it. Then build `nyancat` from `alpine:3.24` and run it.
-
-<p class="practises">Practises: `FROM`, `ADD`, `RUN`, `CMD`, `LABEL`, `docker image build`.</p>
-
-<Solution>
-```bash
-mkdir mini && cd mini
-wget https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/x86_64/alpine-minirootfs-3.24.2-x86_64.tar.gz
-printf 'FROM scratch\nADD alpine-minirootfs-3.24.2-x86_64.tar.gz /\nCMD ["/bin/sh"]\n' > Dockerfile
-docker image build --tag mini .
-docker container run --rm -it mini        # / #
-cd ..
-
-mkdir nyancat && cd nyancat
-cat > Dockerfile <<'EOF'
-FROM alpine:3.24
-LABEL description="Nyancat in console."
-RUN apk add nyancat
-CMD ["/usr/bin/nyancat"]
-EOF
-docker image build --tag nyancat .
-docker container run --rm -it nyancat
-```
-</Solution>
-
-### 10.2 · Watch the cache
-
-Add `RUN sleep 5` to the end of the `mini` Dockerfile and build twice. Then add another `RUN date` before the `sleep` and build again. How long did each build take?
-
-<p class="practises">Practises: layers, `CACHED`, instruction order.</p>
-
-<Solution>
-1. build: ~5 s (`ADD` is CACHED, `sleep` is new).
-2. build: ~0 s — everything CACHED.
-3. build after adding `RUN date` before `sleep`: `date` is a new step, so the `sleep` below it runs again too — ~5 s.
-</Solution>
+This chapter's exercises are on the [Exercises → Docker](/devops-notes/en/cvicenia/docker/#10--dockerfile) page with the rest of the course: 2 exercises, about 20 min in total.

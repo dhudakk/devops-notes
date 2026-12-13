@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Traefik** = reverzné proxy: jeden vstup (porty 80/443) a podľa **pravidiel** (doména, cesta) posiela požiadavky ďalej na správne kontajnery. Rieši aj HTTPS a certifikáty, pravidlá číta z **labelov** kontajnerov.
@@ -185,22 +184,4 @@ Obsah a správanie kontajnera — súbory, práva, balíky, procesy, porty, HTTP
 
 ## Cvičenia
 
-### 16.1 · Vlastný register
-
-Spusti `registry:2`, pošli doň obraz nyancat s tagmi `latest`, `2026`, `2026.10` a `2026.10.1` naraz, vypíš katalóg a tagy cez API, lokálne obrazy zmaž a stiahni ich z registra.
-
-<p class="practises">Precvičíš: `registry:2`, `image tag`, `push --all-tags`, `/v2/_catalog`.</p>
-
-<Solution>
-```bash
-docker container run -d --name registry -p 5000:5000 registry:2
-for t in latest 2026 2026.10 2026.10.1; do
-  docker image tag nyancat localhost:5000/bletvaska/nyancat:$t
-done
-docker image push --all-tags localhost:5000/bletvaska/nyancat
-curl http://localhost:5000/v2/_catalog
-curl http://localhost:5000/v2/bletvaska/nyancat/tags/list
-docker image rm $(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep localhost:5000)
-docker image pull localhost:5000/bletvaska/nyancat:2026.10
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Docker](/devops-notes/cvicenia/docker/#16--register-a-automatizácia): 1 cvičenie, spolu ~10 min.

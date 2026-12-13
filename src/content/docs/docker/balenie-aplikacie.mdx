@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Postup: **0.** linter, **1.** najprv niečo funkčné, **2.** správny základný obraz, **3.** skenovanie zraniteľností, **4.** nespúšťať ako root, **5.** bezpečnostné aktualizácie.
@@ -221,40 +220,4 @@ Príkaz sa nespúšťa cez shell — nič sa neinterpretuje (žiadne podstrčen�
 
 ## Cvičenia
 
-### 12.1 · Lint
-
-Spusti hadolint nad Dockerfile pre nyancat (`FROM alpine:latest`, `RUN apk add nyancat`). Oprav všetky upozornenia.
-
-<p class="practises">Precvičíš: hadolint, pripnutie verzií, `--no-cache`.</p>
-
-<Solution>
-```bash
-hadolint Dockerfile
-# DL3007 latest, DL3018 pin versions, DL3019 --no-cache
-apk search nyancat        # v kontajneri alpine:3.24 zistíš verziu
-```
-
-```dockerfile
-FROM alpine:3.24
-RUN apk add --no-cache nyancat=1.5.2-r1
-CMD ["/usr/bin/nyancat"]
-```
-
-Presnú verziu balíka over v kontajneri cez `apk search nyancat` — tu je iba príklad.
-</Solution>
-
-### 12.2 · Weather na Debiane
-
-Z wheelu `weather-2024.4-py3-none-any.whl` zostav obraz `weather:debian` na `python:3.13-slim`. Over, že web beží na porte 8000, a pozri veľkosť obrazu.
-
-<p class="practises">Precvičíš: `COPY`, `apt-get`, venv cez `ENV PATH`, `EXPOSE`, `CMD`.</p>
-
-<Solution>
-Dockerfile z časti *Debian slim* vyššie, potom:
-
-```bash
-docker image build --tag weather:debian .
-docker container run --rm -it --publish 8000:8000 weather:debian
-docker image ls weather       # ~1,9 GB — zmenšíme v ďalšej kapitole
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Docker](/devops-notes/cvicenia/docker/#12--balenie-aplikácie): 2 cvičenia, spolu ~15 min.

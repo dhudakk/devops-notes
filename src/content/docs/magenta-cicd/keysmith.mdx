@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **CI/CD Portal**: samoobsluha pre každého (heslo ZAM, reset 2FA, odomknutie účtu, Secret Share) a administrácia podľa roly (top-level skupiny, service accounty a tokeny, Artifactory repozitáre, Keysmith Authorised Repositories). Roly: Responsible > Member > Viewer.
@@ -185,58 +184,4 @@ Celý `before_script`, ktorý base64-kódoval `ARTIFACTORY_USER:ARTIFACTORY_TOKE
 
 ## Cvičenia
 
-### 12.1 · Keysmith do šablóny
-
-Joby `publish` a `containerize` majú rovnaké `variables: VAULT_SERVER_URL` a `id_tokens`. Vytiahni to do skrytého jobu `.keysmith` a oba joby ho použijú cez `extends`.
-
-<p class="practises">Precvičíš: `extends`, `id_tokens`, `secrets`, zlučovanie kľúčov.</p>
-
-<Solution>
-```yaml
-.keysmith:
-  variables:
-    VAULT_SERVER_URL: $KEYSMITH_VAULT_URL
-  id_tokens:
-    VAULT_ID_TOKEN:
-      aud: $KEYSMITH_URL
-
-publish:
-  extends: .keysmith
-  stage: publish
-  variables:
-    ARTIFACTORY_REPO: <team>-maven-local
-  secrets:
-    ARTIFACTORY_TOKEN:
-      vault:
-        engine: { name: generic, path: artifactory/issue-ephemeral-token }
-        path: "service_account_<group>_<account>"
-        field: text/plain
-      file: false
-  script:
-    - gradle publish
-
-containerize:
-  extends: .keysmith
-  stage: containerize
-  secrets:
-    DOCKER_AUTH_CONFIG:
-      vault:
-        engine: { name: generic, path: artifactory/issue-ephemeral-token }
-        path: "service_account_<group>_<account>"
-        field: application/vnd.telekom.devops.docker-auth-config+json
-      file: true
-  # image a script ako v kapitole
-```
-
-`extends` zlúči aj vnorené kľúče — `publish` má výsledné `variables` s `VAULT_SERVER_URL` **aj** `ARTIFACTORY_REPO`. (YAML kotva `<<: *keysmith` by `variables` prepísala celé.)
-</Solution>
-
-### 12.2 · Prečo 403
-
-Po prechode na Keysmith padá push obrazu s 403, kým predtým prechádzal. Job pushuje `--destination ${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}` aj `--destination ${IMAGE_NAME}:latest`. Vysvetli a oprav.
-
-<p class="practises">Precvičíš: práva tokenov Keysmith, nemenné tagy.</p>
-
-<Solution>
-Tokeny Keysmith nemajú právo **Delete**, ktoré Artifactory vyžaduje na prepísanie existujúceho tagu. `:latest` už existuje z minulého behu → 403. SHA tag je nový → prejde. Oprava: pushuj len jedinečné tagy (SHA commitu, prípadne verziu) a `:latest` vynechaj.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Magenta CI/CD workshop](/devops-notes/cvicenia/magenta-cicd/#12--portal-a-keysmith): 2 cvičenia, spolu ~20 min.

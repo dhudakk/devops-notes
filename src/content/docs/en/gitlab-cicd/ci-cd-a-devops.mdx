@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - **SDLC** (*software development life cycle*) — planning, analysis, design, development, testing, deployment. Development, testing, and deployment are now **automated** and form a **pipeline**.
@@ -125,19 +124,4 @@ It is versioned together with the code — you can see its history and differenc
 
 ## Exercises
 
-### 1.1 · Your project's pipeline
-
-Pick a project you work on (or make up a simple web application). Write what each part of the pipeline would do: source, build, test, deploy. Which steps would be CI and which CD? Would it be delivery or deployment?
-
-<p class="practises">Practises: `SDLC`, `CI`, `CD`.</p>
-
-<Solution>
-An example for a Python web application:
-
-- **source** — a Git repository in GitLab, branch `main`,
-- **build** — `pip install`, packaging into a Docker image,
-- **test** — unit tests (`pytest`), a linter,
-- **deploy** — deploying the image to staging, then to production.
-
-Build and tests are **CI**, deployment is **CD**. If a person sends it to production with a button, it's continuous **delivery**; if everything happens by itself, continuous **deployment**.
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#1--cicd-and-devops) page with the rest of the course: 1 exercise, about 10 min in total.

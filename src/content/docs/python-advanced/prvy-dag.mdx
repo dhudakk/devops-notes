@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - DAG-y žijú v priečinku **`~/airflow/dags/`**. DAG je funkcia s dekorátorom **`@dag`** z `airflow.sdk` — a na konci súboru ju musíš **zavolať**.
@@ -44,7 +43,6 @@ V ňom vytvor `weather_scraper.py` a postupuj po krokoch — po každom ulož s�
    ```python
    from airflow.sdk import dag
 
-
    @dag()
    def main():
        pass
@@ -70,7 +68,6 @@ DAG sa dá zapísať viacerými spôsobmi — napríklad cez kontextový manaž�
 from airflow.sdk import dag
 from pendulum import datetime
 
-
 @dag(
     "weather_scraper",
     dag_display_name="Weather Scraper",
@@ -83,7 +80,6 @@ from pendulum import datetime
 )
 def main():
     pass
-
 
 main()
 ```
@@ -177,10 +173,4 @@ Keď sa úloha musí udiať presne v danom čase alebo zdroj nevie vrátiť hist
 
 ## Cvičenia
 
-### 9.1 · Cron výrazy
-
-Napíš `schedule` pre: (a) každú hodinu o 15. minúte, (b) pracovné dni o 7:30, (c) každých 10 minút, (d) prvého v mesiaci o 6:00.
-
-<Solution>
-(a) `15 * * * *`, (b) `30 7 * * 1-5`, (c) `*/10 * * * *`, (d) `0 6 1 * *`. Pozor — Airflow ich vyhodnocuje v UTC.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Python – pokročilé](/devops-notes/cvicenia/python-advanced/#9--prvý-dag): 1 cvičenie, spolu ~5 min.

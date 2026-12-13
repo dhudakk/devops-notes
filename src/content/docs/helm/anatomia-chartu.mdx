@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - `helm pull bitnami/nginx` stiahne chart ako archív **`nginx-25.2.13.tgz`** (61 kB — **žiadna binárka**, iba texty).
@@ -215,47 +214,4 @@ Nič. Príkaz vypisuje Custom Resource Definitions — rozšírenia Kubernetesu,
 
 ## Cvičenia
 
-### 3.1 · Rozober chart
-
-Stiahni chart `bitnami/nginx` vo verzii 22.0.7 a rozbaľ ho. Zisti z neho verziu aplikácie a predvolený počet replík. Over oba údaje cez `helm show`.
-
-<p class="practises">Precvičíš: `helm pull --version`, `tar`, `Chart.yaml`, `values.yaml`, `helm show`.</p>
-
-<Solution>
-
-```bash
-helm pull bitnami/nginx --version 22.0.7
-tar xvf nginx-22.0.7.tgz           # alebo rovno: helm pull … --untar
-grep appVersion nginx/Chart.yaml
-# appVersion: 1.29.1
-grep '^replicaCount' nginx/values.yaml
-# replicaCount: 1
-
-helm show chart bitnami/nginx --version 22.0.7 | grep appVersion
-helm show values bitnami/nginx --version 22.0.7 | grep '^replicaCount'
-```
-
-</Solution>
-
-### 3.2 · Ktoré objekty?
-
-Podľa priečinka `templates/` odhadni, aké Kubernetes objekty chart Nginxu vytvorí. Potom si ich nechaj vypísať bez klastra cez `helm template` (príkaz sme na 1. deň nepoužili — iba vyrenderuje šablóny na výstup).
-
-<p class="practises">Precvičíš: `templates/`, `helm template`.</p>
-
-<Solution>
-
-```bash
-ls nginx/templates/
-helm template nginx bitnami/nginx --version 25.2.13 | grep '^kind:' | sort | uniq -c
-#   1 kind: Deployment
-#   1 kind: NetworkPolicy
-#   1 kind: PodDisruptionBudget
-#   1 kind: Secret
-#   1 kind: Service
-#   1 kind: ServiceAccount
-```
-
-Šablón je viac ako objektov: `hpa.yaml`, `ingress.yaml` a ďalšie sa vyrenderujú iba vtedy, keď ich zapneš v hodnotách (napr. `ingress.enabled: true`). Šablóna môže obsahovať podmienku `{{ if … }}`.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Helm](/devops-notes/cvicenia/helm/#3--anatómia-chartu): 2 cvičenia, spolu ~15 min.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Deployment** opisuje **požadovaný stav** (deklaratívne) — napr. „5 replík z obrazu X“. Kontrolér v **riadiacej slučke** porovnáva aktuálny stav s požadovaným a dorovnáva ho.
@@ -180,38 +179,4 @@ Logy generujú aplikácie v kontajneroch. `kubectl` vyberie jeden pod a vypíše
 
 ## Cvičenia
 
-### 4.1 · Deploy Rambo
-
-Nasaď aplikáciu z obrazu `bletvaska/rambo`: deployment sa bude volať `rambo`, obraz `bletvaska/rambo:1`, päť replík. Over, že funguje, presmerovaním portov (aplikácia v kontajneri beží na porte 8000).
-
-<p class="practises">Precvičíš: `create deployment`, `--replicas`, `port-forward` na deployment.</p>
-
-<Solution>
-```bash
-kubectl create deployment rambo --image bletvaska/rambo:1 --replicas 5
-kubectl get all
-kubectl port-forward --address 0.0.0.0 deployment/rambo 8000:8000
-# prehliadač: http://<IP>:8000
-```
-
-Stránka sa sama obnovuje každú sekundu a ukazuje IP adresu a hostname podu. Hostname sa ale nemení — `port-forward` posiela všetko iba na **jeden** pod, aj keď ich beží päť. Rovnomerné rozhadzovanie a prístup bez `port-forward` vyrieši [služba](/devops-notes/kubernetes/sluzby/).
-</Solution>
-
-### 4.2 · Samoobnova naživo
-
-V jednom okne sleduj pody deploymentu `rambo`. V druhom zmaž všetky pody, potom deployment naškáluj na 0 a späť na 3.
-
-<p class="practises">Precvičíš: `get --watch`, `delete pods --all`, `scale`.</p>
-
-<Solution>
-```bash
-# okno 1
-kubectl get pods --watch
-
-# okno 2
-kubectl delete pods --all                     # staré Terminating, nové ContainerCreating → Running
-kubectl scale deployment/rambo --replicas 0   # všetky pody zmiznú
-kubectl get deployment,replicaset             # deployment 0/0, ReplicaSet ostal
-kubectl scale deployment/rambo --replicas 3
-```
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Kubernetes](/devops-notes/cvicenia/kubernetes/#4--deploymenty): 2 cvičenia, spolu ~10 min.

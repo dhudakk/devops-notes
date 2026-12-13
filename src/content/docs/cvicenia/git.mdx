@@ -1,0 +1,934 @@
+---
+title: "Git"
+description: "40 cvičení z kurzu Git, spolu približne 3 h 9 min."
+kind: exercises
+sidebar:
+  order: 1
+  label: "Git"
+  badge:
+    text: TAC
+    variant: tip
+---
+
+import Solution from '../../../components/Solution.astro';
+import Duration from '../../../components/Duration.astro';
+
+Všetky cvičenia z kapitol kurzu [Git](/devops-notes/git/) na jednom mieste. Pri každom je odhad, koľko by malo trvať, keď ho robíš sám a látku už poznáš. Na TAC má Git **20 minút**.
+
+| Kapitola | Cvičenia | Čas |
+| --- | --- | --- |
+| [1 · Verzionovanie](#1--verzionovanie) | 2 | ~7 min |
+| [2 · Inštalácia a nastavenie](#2--inštalácia-a-nastavenie) | 2 | ~5 min |
+| [3 · Staging a commit](#3--staging-a-commit) | 3 | ~11 min |
+| [4 · Diff a história](#4--diff-a-história) | 3 | ~11 min |
+| [5 · .gitignore](#5--gitignore) | 3 | ~13 min |
+| [6 · Vrátenie zmien](#6--vrátenie-zmien) | 5 | ~15 min |
+| [7 · GitHub a GitLab](#7--github-a-gitlab) | 2 | ~8 min |
+| [8 · SSH, clone a push](#8--ssh-clone-a-push) | 3 | ~15 min |
+| [9 · Vetvy](#9--vetvy) | 3 | ~11 min |
+| [10 · Merge a konflikty](#10--merge-a-konflikty) | 3 | ~18 min |
+| [11 · Remote, push a pull](#11--remote-push-a-pull) | 4 | ~30 min |
+| [12 · Stash, tagy a rebase](#12--stash-tagy-a-rebase) | 4 | ~30 min |
+| [13 · Detached HEAD a návyky](#13--detached-head-a-návyky) | 3 | ~15 min |
+
+## 1 · Verzionovanie
+
+<p class="exercise-source">Z kapitoly [Verzionovacie systémy](/devops-notes/git/verzionovanie/) · 2 cvičenia · ~7 min</p>
+
+### 1.1 · Ručné verzie súboru
+
+<Duration min={5} />
+
+Vytvor priečinok `bez-gitu` a v ňom `navrh.txt` s krátkym opisom malej aplikácie. Potom vytvor tri kópie s názvami `navrh-final.txt`, `navrh-final2.txt` a `navrh-oprava.txt` a do každej urob malú zmenu. Zisti, ktorá je najnovšia a čo sa v nej zmenilo. Prečo by to pri reálnom projekte bol problém?
+
+<p class="practises">Precvičíš: motivácia pre version control.</p>
+
+<Solution>
+Z názvov súborov sa poradie verzií nedá spoľahlivo určiť (je `oprava` novšia ako `final2`?). Chýba čas zmeny, autor, dôvod a spoľahlivý diff — rozdiely musíš hľadať očami. Git to rieši commitmi: každý ukladá stav projektu spolu s metadátami a `git diff` / `git log` ukážu presne, čo, kto a kedy zmenil.
+</Solution>
+
+### 1.2 · Ukladať, či nie?
+
+<Duration min={2} />
+
+Rozhodni pri každom súbore Java projektu, či patrí do repozitára: `Main.java`, `Main.class`, `pom.xml`, `README.md`, `target/app.jar`, `logo.png`, `debug.log`.
+
+<p class="practises">Precvičíš: čo patrí do repozitára.</p>
+
+<Solution>
+Áno: `Main.java` (zdroják), `pom.xml` (build skript), `README.md` (dokumentácia), `logo.png` (zdroj). Nie: `Main.class` a `target/app.jar` (výstup kompilácie), `debug.log` (generuje ho bežiaca aplikácia).
+</Solution>
+
+## 2 · Inštalácia a nastavenie
+
+<p class="exercise-source">Z kapitoly [Inštalácia a nastavenie](/devops-notes/git/instalacia/) · 2 cvičenia · ~5 min</p>
+
+### 2.1 · Overenie a konfigurácia
+
+<Duration min={2} />
+
+Over, že máš Git nainštalovaný, nastav meno a e-mail a skontroluj, že sa uložili.
+
+<p class="practises">Precvičíš: `git --version`, `git config`.</p>
+
+<Solution>
+```bash
+git --version
+git config --global user.name "Meno Priezvisko"
+git config --global user.email "meno@example.com"
+git config --global --list
+```
+
+Vo výstupe má byť `user.name=…` a `user.email=…`. Tie isté riadky nájdeš v súbore `~/.gitconfig` (`cat ~/.gitconfig`).
+</Solution>
+
+### 2.2 · Prechádzka terminálom
+
+<Duration min={3} />
+
+Zisti, kde sa nachádzaš, vytvor priečinok `git-kurz`, vojdi doň, vytvor v ňom súbor `poznamky.txt` s dvoma riadkami a vypíš ho. Potom sa vráť o úroveň vyššie.
+
+<p class="practises">Precvičíš: `pwd`, `mkdir`, `cd`, `echo >`, `echo >>`, `cat`.</p>
+
+<Solution>
+```bash
+pwd
+mkdir git-kurz
+cd git-kurz
+echo "prvý riadok" > poznamky.txt
+echo "druhý riadok" >> poznamky.txt
+cat poznamky.txt
+cd ..
+```
+
+Pozor na rozdiel: `>` súbor prepíše, `>>` pridá na koniec.
+</Solution>
+
+## 3 · Staging a commit
+
+<p class="exercise-source">Z kapitoly [Repozitár, staging a commit](/devops-notes/git/prvy-commit/) · 3 cvičenia · ~11 min</p>
+
+### 3.1 · Prvý repozitár
+
+<Duration min={3} />
+
+Vytvor repozitár `git-den1`, v ňom `README.md` s nadpisom a krátkym opisom projektu a sprav prvý commit. Over, že história má jeden commit a working tree je čistý.
+
+<p class="practises">Precvičíš: `git init`, `git add`, `git commit`, `git log --oneline`.</p>
+
+<Solution>
+```bash
+git init git-den1
+cd git-den1
+echo "# Môj projekt" > README.md
+echo "Skúšobný repozitár z kurzu Git." >> README.md
+git status
+git add README.md
+git commit -m "docs: add README"
+git log --oneline
+git status
+```
+
+`git log --oneline` ukáže jeden riadok, `git status` hlási *working tree clean*.
+</Solution>
+
+### 3.2 · Commit iba vybraného súboru
+
+<Duration min={3} />
+
+Vytvor `plan.txt` a `poznamky.txt`. Prvý commit má obsahovať iba `plan.txt`, druhý iba `poznamky.txt`.
+
+<p class="practises">Precvičíš: staging area, `git status`.</p>
+
+<Solution>
+```bash
+echo "plán" > plan.txt
+echo "poznámky" > poznamky.txt
+git add plan.txt
+git status            # plan.txt zelený, poznamky.txt červený
+git commit -m "docs: add plan"
+git add poznamky.txt
+git commit -m "docs: add notes"
+git log --oneline
+```
+
+Commit berie iba to, čo je v stagingu.
+</Solution>
+
+### 3.3 · Tri commity, premenovanie a zmazanie
+
+<Duration min={5} />
+
+V tom istom repozitári sprav tri samostatné commity: pridaj súbor `a.txt`, premenuj ho na `b.txt` cez `git mv` a nakoniec ho zmaž cez `git rm`. Po každom kroku sa pozri na `git status`.
+
+<p class="practises">Precvičíš: `git mv`, `git rm`, `git status`.</p>
+
+<Solution>
+```bash
+echo "obsah" > a.txt
+git add a.txt
+git commit -m "feat: add a.txt"
+
+git mv a.txt b.txt
+git status            # renamed: a.txt -> b.txt
+git commit -m "refactor: rename a.txt to b.txt"
+
+git rm b.txt
+git status            # deleted: b.txt
+git commit -m "chore: remove b.txt"
+git log --oneline
+```
+</Solution>
+
+## 4 · Diff a história
+
+<p class="exercise-source">Z kapitoly [Rozdiely a história](/devops-notes/git/diff-a-historia/) · 3 cvičenia · ~11 min</p>
+
+### 4.1 · diff vs. diff --staged
+
+<Duration min={3} />
+
+Uprav `README.md`. Pozri si zmenu cez `git diff`, potom ju daj do stagingu a porovnaj výstupy `git diff` a `git diff --staged`. Nakoniec commitni.
+
+<p class="practises">Precvičíš: `git diff`, `git diff --staged`.</p>
+
+<Solution>
+```bash
+echo "Nový riadok" >> README.md
+git diff                # ukáže + Nový riadok
+git add README.md
+git diff                # prázdne
+git diff --staged       # ukáže + Nový riadok
+git commit -m "docs: extend README"
+```
+</Solution>
+
+### 4.2 · Staged aj unstaged naraz
+
+<Duration min={5} />
+
+Pridaj do `README.md` riadok a daj ho do stagingu. Potom pridaj druhý riadok a už ho nepridávaj. Zisti, čo ukážu `git status`, `git diff`, `git diff --staged` a `git diff HEAD`.
+
+<p class="practises">Precvičíš: tri varianty diffu, stav súboru v dvoch oblastiach naraz.</p>
+
+<Solution>
+```bash
+echo "Staged zmena" >> README.md
+git add README.md
+echo "Nestaged zmena" >> README.md
+git status          # README.md je v "Changes to be committed" AJ v "Changes not staged"
+git diff            # iba "Nestaged zmena"
+git diff --staged   # iba "Staged zmena"
+git diff HEAD       # obe
+```
+
+Ten istý súbor môže mať časť zmien v indexe a časť iba vo working tree.
+</Solution>
+
+### 4.3 · Hľadanie v histórii
+
+<Duration min={3} />
+
+Vypíš históriu v krátkom tvare, vyber si starší commit a zobraz jeho detail aj iba zoznam zmenených súborov.
+
+<p class="practises">Precvičíš: `git log --oneline`, `git show`, `--stat`.</p>
+
+<Solution>
+```bash
+git log --oneline
+git show 3f2a1c9            # hash z výpisu vyššie
+git show --stat 3f2a1c9
+git show HEAD~2
+```
+</Solution>
+
+## 5 · .gitignore
+
+<p class="exercise-source">Z kapitoly [.gitignore](/devops-notes/git/gitignore/) · 3 cvičenia · ~13 min</p>
+
+### 5.1 · Ignorovanie logov a buildu
+
+<Duration min={3} />
+
+Vytvor súbor `debug.log` a priečinok `build` so súborom `app.bin`. Nastav repozitár tak, aby ich Git neponúkal na commit, a `.gitignore` commitni.
+
+<p class="practises">Precvičíš: `.gitignore`, vzory `*.log` a `build/`.</p>
+
+<Solution>
+```bash
+echo "log" > debug.log
+mkdir build && echo "bin" > build/app.bin
+git status                # debug.log a build/ sú untracked
+printf 'build/\n*.log\n' > .gitignore
+git status                # ponúka už iba .gitignore
+git add .gitignore
+git commit -m "chore: add gitignore"
+```
+</Solution>
+
+### 5.2 · Všetko okrem
+
+<Duration min={5} />
+
+V priečinku `assets/` máš `a.png`, `b.png` a `logo.png`. Nastav `.gitignore` tak, aby sa z `assets/` commitoval iba `logo.png`. Over cez `git status` a `git check-ignore -v`.
+
+<p class="practises">Precvičíš: negácia `!`, rozdiel `dir/` vs. `dir/*`.</p>
+
+<Solution>
+```text title=".gitignore"
+assets/*
+!assets/logo.png
+```
+
+```bash
+git status --short -uall      # ?? assets/logo.png
+git check-ignore -v assets/a.png
+# .gitignore:1:assets/*	assets/a.png
+```
+</Solution>
+
+### 5.3 · Omylom commitnutý súbor
+
+<Duration min={5} />
+
+Commitni súbor `secret.env`, potom ho dodatočne začni ignorovať tak, aby ostal na disku, ale zmizol z repozitára.
+
+<p class="practises">Precvičíš: `git rm --cached`, `.gitignore` a sledované súbory.</p>
+
+<Solution>
+```bash
+echo "PASSWORD=<PASSWORD>" > secret.env
+git add secret.env && git commit -m "add env"   # omyl
+echo "*.env" >> .gitignore
+git rm --cached secret.env
+git add .gitignore
+git commit -m "chore: stop tracking secret.env"
+ls                     # secret.env stále na disku
+git status             # a Git ho nevidí
+```
+
+Pozor: v **starších commitoch** súbor ostáva. Ak išlo o skutočné heslo a už bolo pushnuté, treba ho zmeniť.
+</Solution>
+
+## 6 · Vrátenie zmien
+
+<p class="exercise-source">Z kapitoly [Vrátenie zmien](/devops-notes/git/vratenie-zmien/) · 5 cvičení · ~15 min</p>
+
+### 6.1 · Zahodenie zmeny
+
+<Duration min={2} />
+
+Do `README.md` pridaj zámerne zlý text, pozri si diff a zmenu zahoď.
+
+<p class="practises">Precvičíš: `git diff`, `git restore`.</p>
+
+<Solution>
+```bash
+echo "TOTO JE OMYL" >> README.md
+git diff
+git restore README.md      # alebo: git checkout -- README.md
+git status                 # čisté
+```
+</Solution>
+
+### 6.2 · Vybratie zo stagingu
+
+<Duration min={3} />
+
+Uprav dva súbory a pridaj oba cez `git add .`. Jeden vyber zo stagingu tak, aby zmena v ňom ostala. Commit má obsahovať iba druhý súbor.
+
+<p class="practises">Precvičíš: `git restore --staged`.</p>
+
+<Solution>
+```bash
+echo "a" >> README.md
+echo "b" >> plan.txt
+git add .
+git restore --staged README.md   # alebo: git reset -- README.md
+git status                       # plan.txt staged, README.md modified
+git commit -m "docs: update plan"
+```
+</Solution>
+
+### 6.3 · Zmena správy posledného commitu
+
+<Duration min={2} />
+
+Sprav commit s preklepom v správe a oprav ju.
+
+<p class="practises">Precvičíš: `git commit --amend`.</p>
+
+<Solution>
+```bash
+echo "x" > x.txt
+git add x.txt
+git commit -m "feat: ad x fiel"
+git commit --amend -m "feat: add x file"
+git log --oneline -2       # iba jeden commit so správnou správou
+```
+</Solution>
+
+### 6.4 · Revert omylu
+
+<Duration min={3} />
+
+Vytvor `omyl.txt`, commitni ho a commit vráť cez `git revert`. História sa nemá prepísať.
+
+<p class="practises">Precvičíš: `git revert`, `git log`.</p>
+
+<Solution>
+```bash
+echo "omyl" > omyl.txt
+git add omyl.txt
+git commit -m "feat: add file by mistake"
+git log --oneline
+git revert HEAD            # v editore Esc, :wq
+git log --oneline          # pôvodný commit aj Revert "…"
+ls                         # omyl.txt už nie je
+```
+</Solution>
+
+### 6.5 · Tri režimy resetu
+
+<Duration min={5} />
+
+Sprav tri commity (`r1.txt`, `r2.txt`, `r3.txt`). Postupne vyskúšaj `git reset --soft HEAD~1`, `git reset HEAD~1` a `git reset --hard HEAD~1` a po každom pozri `git status` a `ls`.
+
+<p class="practises">Precvičíš: `--soft`, `--mixed`, `--hard`.</p>
+
+<Solution>
+```bash
+for i in 1 2 3; do echo $i > r$i.txt; git add r$i.txt; git commit -qm "feat: add r$i"; done
+
+git reset --soft HEAD~1    # r3.txt: "Changes to be committed"
+git commit -qm "feat: add r3 again"
+
+git reset HEAD~1           # r3.txt: untracked (zmena ostala na disku, nie je staged)
+git add r3.txt && git commit -qm "feat: add r3 once more"
+
+git reset --hard HEAD~1    # r3.txt zmizol aj z disku
+ls
+```
+</Solution>
+
+## 7 · GitHub a GitLab
+
+<p class="exercise-source">Z kapitoly [GitHub a GitLab](/devops-notes/git/github-a-gitlab/) · 2 cvičenia · ~8 min</p>
+
+### 7.1 · Repozitár cez web
+
+<Duration min={5} />
+
+Na GitHube (alebo GitLabe) vytvor nový repozitár `git-kurz` s README a `.gitignore` šablónou pre Python. Prezri si históriu commitov a nájdi, kde sa nastavuje viditeľnosť a členovia.
+
+<p class="practises">Precvičíš: orientácia vo webovom rozhraní.</p>
+
+<Solution>
+GitHub: **New repository** → názov `git-kurz`, *Public/Private*, zaškrtni *Add a README file*, *.gitignore template: Python* → **Create repository**. Prvý commit *Initial commit* vytvoril web. Viditeľnosť: **Settings → General → Danger Zone → Change visibility**. Členovia: **Settings → Collaborators**. Na GitLabe: **New project → Create blank project**, členovia v **Manage → Members**.
+</Solution>
+
+### 7.2 · Prostredia
+
+<Duration min={3} />
+
+Tím má vetvy `dev`, `test` a `main`. Opíš, ako sa nová funkcia dostane k zákazníkom a ktorú vetvu by si nastavil ako protected.
+
+<p class="practises">Precvičíš: vetvy podľa prostredí, merge request, protected branch.</p>
+
+<Solution>
+Vývojár funkciu pushne (cez feature vetvu a merge request) do `dev` a overí ju na vývojovom serveri. Potom merge request `dev` → `test` — testeri ju otestujú. Keď je všetko v poriadku, merge request `test` → `main` a nasadenie na produkciu v čase, keď systém používa najmenej ľudí. Protected má byť minimálne `main` (a často aj `test`), aby sa do nich nedalo pushnúť priamo.
+</Solution>
+
+## 8 · SSH, clone a push
+
+<p class="exercise-source">Z kapitoly [SSH, clone a push](/devops-notes/git/ssh-clone-push/) · 3 cvičenia · ~15 min</p>
+
+### 8.1 · SSH kľúč
+
+<Duration min={5} />
+
+Vytvor SSH kľúč, vypíš verejnú časť, pridaj ju do svojho účtu a over spojenie.
+
+<p class="practises">Precvičíš: `ssh-keygen`, `cat`, `ssh -T`.</p>
+
+<Solution>
+```bash
+ssh-keygen                     # Enter, Enter, Enter
+cat ~/.ssh/id_ed25519.pub      # skopíruj celý riadok
+# GitHub: Settings → SSH and GPG keys → New SSH key → vlož → Add
+ssh -T git@github.com
+```
+</Solution>
+
+### 8.2 · Clone a push
+
+<Duration min={5} />
+
+Vytvor na webe repozitár (s README), naklonuj ho cez SSH, pridaj dva súbory v dvoch commitoch, sleduj `git status` a pushni. Over výsledok na webe.
+
+<p class="practises">Precvičíš: `git clone`, `git push`, „ahead by“.</p>
+
+<Solution>
+```bash
+git clone git@github.com:meno/git-kurz.git
+cd git-kurz
+echo "1" > 1.txt && git add 1.txt && git commit -m "feat: add first file"
+echo "2" > 2.txt && git add 2.txt && git commit -m "feat: add second file"
+git status            # ahead of 'origin/main' by 2 commits
+git push
+git status            # up to date with 'origin/main'
+```
+
+Na webe sú `1.txt` a `2.txt`, každý so správou svojho commitu.
+</Solution>
+
+### 8.3 · Úlohy z kurzu do vlastného repozitára
+
+<Duration min={5} />
+
+Stiahni si z lektorovho repozitára [marek-horvath/git](https://github.com/marek-horvath/git) súbory s úlohami (stačí *Download ZIP*), skopíruj ich do svojho klonu a pushni ich jedným commitom.
+
+<p class="practises">Precvičíš: `git add .`, commit viacerých súborov, push.</p>
+
+<Solution>
+```bash
+cd git-kurz
+cp ~/Downloads/git-main/*.html .
+git status            # nové súbory sú untracked
+git add .
+git status            # všetko zelené
+git commit -m "feat: add training tasks"
+git push
+```
+</Solution>
+
+## 9 · Vetvy
+
+<p class="exercise-source">Z kapitoly [Vetvy](/devops-notes/git/vetvy/) · 3 cvičenia · ~11 min</p>
+
+### 9.1 · Prvá feature vetva
+
+<Duration min={3} />
+
+V repozitári z 1. dňa vytvor vetvu `feature/profil`, pridaj na nej `profil.txt`, commitni a vráť sa na hlavnú vetvu. Pozri si graf histórie.
+
+<p class="practises">Precvičíš: `git checkout -b`, `git branch`, `git log --graph`.</p>
+
+<Solution>
+```bash
+git branch
+git checkout -b feature/profil
+echo "Meno: …" > profil.txt
+git add profil.txt
+git commit -m "feat: add profile"
+git checkout main
+ls                                   # profil.txt tu nie je
+git log --oneline --graph --all
+```
+</Solution>
+
+### 9.2 · Prepínanie bez chaosu
+
+<Duration min={5} />
+
+Vytvor vetvu `feature/day2-program` so súborom `den2/program.md`, pushni ju na server a sleduj, ako sa mení obsah priečinka pri prepínaní medzi vetvami.
+
+<p class="practises">Precvičíš: `git switch`, `git push -u`, working tree podľa vetvy.</p>
+
+<Solution>
+```bash
+git switch -c feature/day2-program
+mkdir -p den2
+printf '# Program dňa 2\n\n- Branches\n- Merge\n- Stash\n' > den2/program.md
+git add den2/program.md
+git commit -m "feat: add day 2 program"
+git push -u origin feature/day2-program
+git switch main
+ls den2                  # program.md tu nie je (alebo priečinok neexistuje)
+git switch feature/day2-program
+cat den2/program.md
+```
+</Solution>
+
+### 9.3 · Bezpečné mazanie
+
+<Duration min={3} />
+
+Vytvor vetvu `experiment` s jedným commitom, vráť sa na hlavnú vetvu a skús ju zmazať cez `-d`. Prečítaj si chybu a vetvu zmaž násilne.
+
+<p class="practises">Precvičíš: `git branch -d`, `git branch -D`.</p>
+
+<Solution>
+```bash
+git checkout -b experiment
+echo "pokus" > experiment.txt
+git add experiment.txt
+git commit -m "feat: add experiment"
+git checkout main
+git branch -d experiment     # error: not fully merged
+git branch -D experiment     # Deleted branch experiment
+```
+</Solution>
+
+## 10 · Merge a konflikty
+
+<p class="exercise-source">Z kapitoly [Merge a konflikty](/devops-notes/git/merge-a-konflikty/) · 3 cvičenia · ~18 min</p>
+
+### 10.1 · Merge bez konfliktu
+
+<Duration min={3} />
+
+Zlúč `feature/profil` z predošlej kapitoly do hlavnej vetvy a pozri si graf. Bol to fast-forward?
+
+<p class="practises">Precvičíš: `git merge`, fast-forward.</p>
+
+<Solution>
+```bash
+git checkout main
+git merge feature/profil
+git log --oneline --graph --all
+git branch -d feature/profil
+```
+
+Ak na `main` od vytvorenia vetvy nepribudol commit, výstup obsahuje *Fast-forward* a graf je rovný. Inak vznikol merge commit.
+</Solution>
+
+### 10.2 · Merge commit
+
+<Duration min={5} />
+
+Na novej vetve sprav dva commity, na `main` jeden iný commit a vetvu zlúč. Pozri si graf — merge commit má dvoch rodičov.
+
+<p class="practises">Precvičíš: rozídené vetvy, merge commit, `--no-edit`.</p>
+
+<Solution>
+```bash
+git switch -c feature/day2-intro
+echo "# Deň 2 demo" > day2-flow.md
+git add day2-flow.md && git commit -m "feat: add day 2 flow file"
+echo "Riadok z feature vetvy." >> day2-flow.md
+git commit -am "feat: extend day 2 flow"
+
+git switch main
+echo "Zmena priamo na hlavnom branchi." > main-note.txt
+git add main-note.txt && git commit -m "feat: add main branch note"
+
+git log --oneline --graph --all     # dve línie
+git merge feature/day2-intro --no-edit
+git log --oneline --graph --all     # spojené merge commitom
+git show --stat HEAD                # Merge: <rodič1> <rodič2>
+git branch -d feature/day2-intro
+```
+</Solution>
+
+### 10.3 · Vytvor a vyrieš konflikt
+
+<Duration min={10} />
+
+V súbore `menu.txt` zmeň ten istý riadok inak na `main` a inak na `feature/menu`. Zlúč, vyrieš konflikt (výsledok `farba: červená a zelená`) a dokonči merge.
+
+<p class="practises">Precvičíš: konflikt, conflict markers, `git add` po vyriešení.</p>
+
+<Solution>
+```bash
+git checkout main
+echo "farba: modrá" > menu.txt
+git add menu.txt && git commit -m "feat: add menu"
+git checkout -b feature/menu
+echo "farba: zelená" > menu.txt
+git commit -am "feat: change menu color in feature"
+git checkout main
+echo "farba: červená" > menu.txt
+git commit -am "feat: change menu color in main"
+git merge feature/menu              # CONFLICT
+cat menu.txt                        # markery
+echo "farba: červená a zelená" > menu.txt
+git add menu.txt
+git commit -m "merge: resolve menu color conflict"
+git log --oneline --graph --all
+git branch -d feature/menu
+```
+</Solution>
+
+## 11 · Remote, push a pull
+
+<p class="exercise-source">Z kapitoly [Spolupráca cez remote](/devops-notes/git/remote/) · 4 cvičenia · ~30 min</p>
+
+### 11.1 · Lokálny repozitár na server
+
+<Duration min={5} />
+
+Vytvor lokálne repozitár cez `git init`, sprav commit, na GitHube vytvor **prázdny** repozitár a lokálny projekt doň pushni.
+
+<p class="practises">Precvičíš: `git remote add`, `git push -u`.</p>
+
+<Solution>
+```bash
+git init lokalny-projekt
+cd lokalny-projekt
+echo "# Lokálny projekt" > README.md
+git add README.md
+git commit -m "docs: add README"
+git branch -M main
+git remote add origin git@github.com:meno/lokalny-projekt.git
+git remote -v
+git push -u origin main
+```
+</Solution>
+
+### 11.2 · fetch, potom pull
+
+<Duration min={5} />
+
+V druhom clone (alebo cez web) urob zmenu a pushni ju. V pôvodnom clone najprv `git fetch`, pozri históriu a stav, až potom `git pull`.
+
+<p class="practises">Precvičíš: `git fetch`, `origin/main`, `git pull`.</p>
+
+<Solution>
+```bash
+git clone git@github.com:meno/repo.git ../kolega-copy
+cd ../kolega-copy
+echo "Toto pridal druhý clone." > kolega.md
+git add kolega.md && git commit -m "feat: add colleague note"
+git push
+
+cd ../repo
+git fetch origin
+git log --oneline --graph --all --decorate    # origin/main je o commit vpredu
+git status                                    # behind 'origin/main' by 1 commit
+ls                                            # kolega.md ešte nie je
+git pull
+ls                                            # už je
+```
+</Solution>
+
+### 11.3 · Odmietnutý push
+
+<Duration min={10} />
+
+V druhom clone pushni zmenu. V pôvodnom clone bez pullu sprav iný commit a skús push. Vyrieš to cez `git pull --no-rebase` a pushni znova.
+
+<p class="practises">Precvičíš: rejected push, merge commit z pullu.</p>
+
+<Solution>
+```bash
+cd ../kolega-copy
+echo "Remote zmena." > remote-first.md
+git add remote-first.md && git commit -m "feat: add remote first note"
+git push
+
+cd ../repo
+echo "Lokálna zmena bez pullu." > local-after-remote.md
+git add local-after-remote.md && git commit -m "feat: add local note"
+git push                        # rejected
+git pull --no-rebase origin main
+git log --oneline --graph --all --decorate --max-count=10
+git push
+```
+</Solution>
+
+### 11.4 · Vetva od kolegu
+
+<Duration min={10} />
+
+V druhom clone vytvor vetvu `feature/remote-checklist` so súborom `checklist.md` a pushni ju. V pôvodnom clone ju stiahni, zlúč do hlavnej vetvy, pushni a vetvu zmaž lokálne aj na serveri.
+
+<p class="practises">Precvičíš: vzdialená vetva, `git branch -a`, `push --delete`.</p>
+
+<Solution>
+```bash
+cd ../kolega-copy
+git pull
+git checkout -b feature/remote-checklist
+printf '# Checklist\n\n- status\n- diff\n- commit\n- push\n- pull\n' > checklist.md
+git add checklist.md && git commit -m "feat: add remote checklist"
+git push -u origin feature/remote-checklist
+
+cd ../repo
+git fetch origin
+git branch -a
+git checkout feature/remote-checklist
+cat checklist.md
+git checkout main
+git merge feature/remote-checklist --no-edit
+git push origin main
+git push origin --delete feature/remote-checklist
+git branch -d feature/remote-checklist
+```
+</Solution>
+
+## 12 · Stash, tagy a rebase
+
+<p class="exercise-source">Z kapitoly [Stash, tagy a rebase](/devops-notes/git/stash-tagy-rebase/) · 4 cvičenia · ~30 min</p>
+
+### 12.1 · Hotfix počas rozrobenej práce
+
+<Duration min={10} />
+
+Začni upravovať súbor, ale necommituj. Odlož zmenu cez stash, na vetve `hotfix/readme` sprav opravu iného súboru, zlúč ju do hlavnej vetvy a vráť sa k odloženej práci.
+
+<p class="practises">Precvičíš: `git stash push -m`, `git stash list`, `git stash pop`.</p>
+
+<Solution>
+```bash
+echo "Poznámka: po rebase si pozrieme graf." >> program.md
+git status
+git stash push -m "WIP program notes"
+git stash list
+git checkout -b hotfix/readme
+echo "Hotfix: doplnené po prvom dni." >> README.md
+git commit -am "fix: update readme"
+git checkout main
+git merge hotfix/readme --no-edit
+git branch -d hotfix/readme
+git stash pop
+git diff                       # rozrobená zmena je späť
+git commit -am "feat: add rebase note to program"
+```
+</Solution>
+
+### 12.2 · Release tagy
+
+<Duration min={5} />
+
+Označ aktuálny commit jednoduchým tagom `v1.0.0` a anotovaným `v1.0.1` so správou. Porovnaj ich cez `git show` a pushni ich na server.
+
+<p class="practises">Precvičíš: `git tag`, `git tag -a`, `git push origin <tag>`.</p>
+
+<Solution>
+```bash
+git tag v1.0.0
+git tag -a v1.0.1 -m "Release v1.0.1"
+git tag
+git show v1.0.0 --stat      # rovno commit
+git show v1.0.1 --stat      # tag v1.0.1, Tagger, Date, správa, potom commit
+git push origin v1.0.0 v1.0.1
+```
+</Solution>
+
+### 12.3 · Rebase lokálnej vetvy
+
+<Duration min={10} />
+
+Vytvor lokálnu vetvu `feature/rebase-cleanup` s dvoma commitmi. Na hlavnej vetve sprav iný commit. Feature vetvu prenes cez rebase na nový základ, zlúč fast-forwardom a over, že commity ostali dva.
+
+<p class="practises">Precvičíš: `git rebase`, `--ff-only`, lineárna história.</p>
+
+<Solution>
+```bash
+git checkout main
+git checkout -b feature/rebase-cleanup
+echo "rebase krok 1" > rebase-demo.txt
+git add rebase-demo.txt && git commit -m "feat: add rebase demo file"
+echo "rebase krok 2" >> rebase-demo.txt
+git commit -am "feat: extend rebase demo file"
+
+git checkout main
+echo "Nový základ na main." > base-after-feature.txt
+git add base-after-feature.txt && git commit -m "feat: add new base on main"
+git log --oneline --graph --all          # dve línie
+
+git checkout feature/rebase-cleanup
+git rebase main
+git log --oneline --graph --all          # rovná čiara, oba feature commity sú tam
+
+git checkout main
+git merge feature/rebase-cleanup --ff-only
+git branch -d feature/rebase-cleanup
+```
+</Solution>
+
+### 12.4 · Squash cez interaktívny rebase
+
+<Duration min={5} />
+
+Sprav tri malé commity (*wip 1*, *wip 2*, *wip 3*) a spoj ich do jedného commitu so správou `feat: add search`.
+
+<p class="practises">Precvičíš: `git rebase -i`, `squash`/`fixup`, `reword`.</p>
+
+<Solution>
+```bash
+for i in 1 2 3; do echo $i >> search.txt; git add search.txt; git commit -qm "wip $i"; done
+git rebase -i HEAD~3
+```
+
+V editore zmeň riadky na:
+
+```text
+reword 1a2b3c4 wip 1
+fixup  5d6e7f8 wip 2
+fixup  9a0b1c2 wip 3
+```
+
+Ulož a zatvor. V ďalšom editore prepíš správu na `feat: add search`. `git log --oneline` ukáže jeden commit.
+</Solution>
+
+## 13 · Detached HEAD a návyky
+
+<p class="exercise-source">Z kapitoly [Detached HEAD a dobré návyky](/devops-notes/git/detached-head/) · 3 cvičenia · ~15 min</p>
+
+### 13.1 · Výlet do minulosti a záchrana
+
+<Duration min={5} />
+
+Prepni sa na commit `HEAD~3`, pozri `git status`, sprav tam commit a zachráň ho novou vetvou. Potom ho zlúč do hlavnej vetvy.
+
+<p class="practises">Precvičíš: detached HEAD, `git switch -c`, merge.</p>
+
+<Solution>
+```bash
+git checkout main
+git log --oneline --decorate --max-count=10
+git checkout HEAD~3
+git status                          # HEAD detached at …
+echo "Toto vzniklo v detached HEAD." > detached-demo.txt
+git add detached-demo.txt
+git commit -m "demo: commit in detached HEAD"
+git switch -c rescue/detached-demo
+git status                          # On branch rescue/detached-demo
+git checkout main
+git merge rescue/detached-demo --no-edit
+git branch -d rescue/detached-demo
+```
+</Solution>
+
+### 13.2 · Záchrana cez reflog
+
+<Duration min={5} />
+
+Zopakuj predchádzajúce cvičenie, ale z detached HEAD odíď **bez** vytvorenia vetvy. Commit potom nájdi a zachráň.
+
+<p class="practises">Precvičíš: `git reflog`, `git branch <meno> <hash>`.</p>
+
+<Solution>
+```bash
+git checkout HEAD~2
+echo "stratený" > lost.txt
+git add lost.txt && git commit -m "demo: lost commit"
+git switch main                    # Warning: you are leaving 1 commit behind
+git reflog                         # nájdi riadok "commit: demo: lost commit"
+git branch rescue/lost <hash>
+git log --oneline rescue/lost -1
+```
+</Solution>
+
+### 13.3 · Záverečný changelog
+
+<Duration min={5} />
+
+Vytvor `CHANGELOG.md` so zoznamom toho, čo si počas 2. dňa vyskúšal. Pomôž si `git log` a `git show`. Pred commitom skontroluj `git diff --staged`, potom commitni a pushni.
+
+<p class="practises">Precvičíš: celý rytmus `status` → `diff` → `add` → `diff --staged` → `commit` → `push`.</p>
+
+<Solution>
+```bash
+git status
+git log --oneline --graph --all --decorate --max-count=30
+printf '# Changelog\n\n## Deň 2\n\n- vetvy a merge\n- vyriešený konflikt\n- stash\n- remote workflow\n- tagy\n- rebase\n' > CHANGELOG.md
+git add CHANGELOG.md
+git diff --staged
+git commit -m "docs: add day 2 changelog"
+git push
+git show HEAD --stat
+```
+</Solution>

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 import Pipeline from '../../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -298,54 +297,4 @@ A hidden job (its name starts with a dot). GitLab doesn't run it — it's a temp
 
 ## Exercises
 
-### 3.1 · Rewrite the pipeline with extends
-
-Rewrite the minimal pipeline (build + test, both with the mirrored Gradle image and the runner tag) so that `image`, `tags`, and `GRADLE_USER_HOME` are written only once in a hidden job. Build saves `build/libs/` for 1 day, test uploads the JUnit report even on failure.
-
-<p class="practises">Practises: hidden job, `extends`, `artifacts`, `reports: junit`, `when: always`.</p>
-
-<Solution>
-```yaml title=".gitlab-ci.yml"
-stages: [build, test]
-
-.gradle-base:
-  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
-  tags: [<runner-tag>]
-  variables:
-    GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
-
-build:
-  extends: .gradle-base
-  stage: build
-  script:
-    - gradle assemble
-  artifacts:
-    paths: [build/libs/]
-    expire_in: 1 day
-
-test:
-  extends: .gradle-base
-  stage: test
-  script:
-    - gradle test
-  artifacts:
-    reports:
-      junit: build/test-results/test/*.xml
-    when: always
-```
-</Solution>
-
-### 3.2 · Fix a brittle test
-
-A test of `GET /api/v1/machines?status=MAINTENANCE` checks `jsonPath("$", hasSize(2))`. Rewrite the assertions so they test the filter's behaviour, not the number of machines in the database.
-
-<p class="practises">Practises: behavioural assertions, `everyItem`, `greaterThanOrEqualTo`.</p>
-
-<Solution>
-```java
-        .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(1))))
-        .andExpect(jsonPath("$[*].status", everyItem(is("MAINTENANCE"))));
-```
-
-If the test prepares its own data (inserts a machine under maintenance), `greaterThanOrEqualTo(1)` always holds. The second assertion is what matters — the filter must not return a machine in another state.
-</Solution>
+This chapter's exercises are on the [Exercises → Magenta CI/CD Workshop](/devops-notes/en/cvicenia/magenta-cicd/#3--first-pipeline) page with the rest of the course: 2 exercises, about 20 min in total.

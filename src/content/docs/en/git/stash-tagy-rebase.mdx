@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - `git stash` temporarily **shelves** uncommitted changes (locally, not on the server) and leaves the working tree clean. `git stash list` = the list, `git stash pop` = bring back and remove from the list.
@@ -230,96 +229,4 @@ Rebase replaces commits with new ones (different hashes). Colleagues have the or
 
 ## Exercises
 
-### 12.1 · A hotfix during work in progress
-
-Start editing a file but do not commit. Shelve the change with stash, fix a different file on branch `hotfix/readme`, merge it into the main branch, and go back to the shelved work.
-
-<p class="practises">Practises: `git stash push -m`, `git stash list`, `git stash pop`.</p>
-
-<Solution>
-```bash
-echo "Note: after the rebase we look at the graph." >> program.md
-git status
-git stash push -m "WIP program notes"
-git stash list
-git checkout -b hotfix/readme
-echo "Hotfix: added after day one." >> README.md
-git commit -am "fix: update readme"
-git checkout main
-git merge hotfix/readme --no-edit
-git branch -d hotfix/readme
-git stash pop
-git diff                       # the work in progress is back
-git commit -am "feat: add rebase note to program"
-```
-</Solution>
-
-### 12.2 · Release tags
-
-Tag the current commit with a lightweight tag `v1.0.0` and an annotated tag `v1.0.1` with a message. Compare them with `git show` and push them to the server.
-
-<p class="practises">Practises: `git tag`, `git tag -a`, `git push origin <tag>`.</p>
-
-<Solution>
-```bash
-git tag v1.0.0
-git tag -a v1.0.1 -m "Release v1.0.1"
-git tag
-git show v1.0.0 --stat      # straight to the commit
-git show v1.0.1 --stat      # tag v1.0.1, Tagger, Date, message, then the commit
-git push origin v1.0.0 v1.0.1
-```
-</Solution>
-
-### 12.3 · Rebasing a local branch
-
-Create a local branch `feature/rebase-cleanup` with two commits. Make a different commit on the main branch. Rebase the feature branch onto the new base, merge it with a fast-forward, and check that there are still two commits.
-
-<p class="practises">Practises: `git rebase`, `--ff-only`, linear history.</p>
-
-<Solution>
-```bash
-git checkout main
-git checkout -b feature/rebase-cleanup
-echo "rebase step 1" > rebase-demo.txt
-git add rebase-demo.txt && git commit -m "feat: add rebase demo file"
-echo "rebase step 2" >> rebase-demo.txt
-git commit -am "feat: extend rebase demo file"
-
-git checkout main
-echo "A new base on main." > base-after-feature.txt
-git add base-after-feature.txt && git commit -m "feat: add new base on main"
-git log --oneline --graph --all          # two lines
-
-git checkout feature/rebase-cleanup
-git rebase main
-git log --oneline --graph --all          # a straight line, both feature commits are there
-
-git checkout main
-git merge feature/rebase-cleanup --ff-only
-git branch -d feature/rebase-cleanup
-```
-</Solution>
-
-### 12.4 · Squash with interactive rebase
-
-Make three small commits (*wip 1*, *wip 2*, *wip 3*) and combine them into one commit with the message `feat: add search`.
-
-<p class="practises">Practises: `git rebase -i`, `squash`/`fixup`, `reword`.</p>
-
-<Solution>
-```bash
-for i in 1 2 3; do echo $i >> search.txt; git add search.txt; git commit -qm "wip $i"; done
-git rebase -i HEAD~3
-```
-
-In the editor change the lines to:
-
-```text
-reword 1a2b3c4 wip 1
-fixup  5d6e7f8 wip 2
-fixup  9a0b1c2 wip 3
-```
-
-Save and close. In the next editor change the message to `feat: add search`. `git log --oneline` shows one commit.
-</Solution>
+This chapter's exercises are on the [Exercises → Git](/devops-notes/en/cvicenia/git/#12--stash-tags-and-rebase) page with the rest of the course: 4 exercises, about 30 min in total.

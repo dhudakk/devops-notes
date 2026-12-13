@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Alias** na `docker container run --rm -it -v .:/work --user $(id -u):$(id -g) obraz nástroj` = nástroj, ktorý v systéme nemáš (alebo nesmieš inštalovať), pracuje s tvojimi súbormi a súbory sú tvoje.
@@ -179,42 +178,4 @@ Na vzdialenom stroji. Lokálne súbory sa neprenášajú.
 
 ## Cvičenia
 
-### 14.1 · Kontext na kolegov stroj
-
-Vytvor SSH kľúč, nahraj ho na iný stroj s Dockerom, pridaj záznam do `~/.ssh/config` a vytvor kontext. Spusti cez neho `alpine date` a vypíš obrazy na vzdialenom stroji.
-
-<p class="practises">Precvičíš: `ssh-copy-id`, `~/.ssh/config`, `docker context`.</p>
-
-<Solution>
-```bash
-ssh-keygen
-ssh-copy-id -i ~/.ssh/id_ed25519 ubuntu@<IP>
-cat >> ~/.ssh/config <<'EOF'
-Host kolega
-    HostName <IP>
-    User ubuntu
-    IdentityFile ~/.ssh/id_ed25519
-EOF
-ssh kolega exit                     # over spojenie
-docker context create kolega --docker "host=ssh://kolega"
-docker context use kolega
-docker container run --rm alpine date
-docker image ls
-docker context use default
-```
-</Solution>
-
-### 14.2 · Limit v praxi
-
-V dvoch termináloch: v jednom `docker container stats`, v druhom kontajner s `--memory 100m --cpus 1`, v ktorom spustíš `stress-ng --cpu 4 --vm 1 --vm-bytes 200M -t 20`. Čo ukáže `stats`?
-
-<p class="practises">Precvičíš: `--memory`, `--cpus`, `stats`.</p>
-
-<Solution>
-```bash
-docker container run --rm -it --memory 100m --cpus 1 bletvaska/toolbox \
-  stress-ng --cpu 4 --vm 1 --vm-bytes 200M -t 20
-```
-
-`stats`: `LIMIT 100MiB`, spotreba pamäte pod limitom, `CPU %` okolo 100 % aj napriek štyrom vláknam.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Docker](/devops-notes/cvicenia/docker/#14--aliasy-kontexty-a-limity): 2 cvičenia, spolu ~20 min.

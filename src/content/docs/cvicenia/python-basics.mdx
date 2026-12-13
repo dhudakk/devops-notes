@@ -1,0 +1,684 @@
+---
+title: "Python – základy"
+description: "16 cvičení z kurzu Python – základy, spolu približne 3 h 55 min."
+kind: exercises
+sidebar:
+  order: 9
+  label: "Python – základy"
+---
+
+import Solution from '../../../components/Solution.astro';
+import Duration from '../../../components/Duration.astro';
+
+Všetky cvičenia z kapitol kurzu [Python – základy](/devops-notes/python-basics/) na jednom mieste. Pri každom je odhad, koľko by malo trvať, keď ho robíš sám a látku už poznáš.
+
+| Kapitola | Cvičenia | Čas |
+| --- | --- | --- |
+| [1 · Premenné a typy](#1--premenné-a-typy) | 2 | ~20 min |
+| [2 · Podmienky](#2--podmienky) | 2 | ~15 min |
+| [3 · Cykly](#3--cykly) | 2 | ~20 min |
+| [4 · Funkcie a moduly](#4--funkcie-a-moduly) | 2 | ~25 min |
+| [5 · Zoznamy a n-tice](#5--zoznamy-a-n-tice) | 2 | ~25 min |
+| [6 · Reťazce](#6--reťazce) | 2 | ~25 min |
+| [7 · Slovníky a množiny](#7--slovníky-a-množiny) | 2 | ~30 min |
+| [8 · Súbory a chyby](#8--súbory-a-chyby) | 2 | ~1 h 15 min |
+
+## 1 · Premenné a typy
+
+<p class="exercise-source">Z kapitoly [Premenné, typy a operátory](/devops-notes/python-basics/zaklady/) · 2 cvičenia · ~20 min</p>
+
+### 1.1 · Vizitka
+
+<Duration min={10} />
+
+Načítaj meno, mesto a obľúbenú technológiu. Vypíš ich ako textovú vizitku v rámčeku.
+
+<p class="practises">Precvičíš: `input`, premenné, f-string, `print`.</p>
+
+```text title="Príklad výstupu"
+┌──────────────────────────┐
+│ Meno: Lucia              │
+│ Mesto: Bratislava        │
+│ Technológia: Python      │
+└──────────────────────────┘
+```
+
+<Solution variant="hint">
+Rámček nemusí meniť šírku podľa textu. Začni s pevnou šírkou a až potom ho vylepši. Vo f-stringu zarovnáš text doľava na šírku 20 znakov zápisom `f"{text:<20}"`.
+</Solution>
+
+<Solution>
+```python title="vizitka.py"
+name = input("Meno: ").strip()
+city = input("Mesto: ").strip()
+technology = input("Obľúbená technológia: ").strip()
+
+rows = [
+    f"Meno: {name}",
+    f"Mesto: {city}",
+    f"Technológia: {technology}",
+]
+width = max(len(row) for row in rows) + 2
+
+print("┌" + "─" * width + "┐")
+for row in rows:
+    print(f"│ {row:<{width - 1}}│")
+print("└" + "─" * width + "┘")
+```
+
+Toto riešenie prispôsobí šírku najdlhšiemu riadku. Používa zoznam a cyklus, ku ktorým sa dostaneš neskôr — jednoduchšia verzia s tromi `print()` a pevnou šírkou je úplne v poriadku.
+</Solution>
+
+### 1.2 · Objednávka s DPH
+
+<Duration min={10} />
+
+Načítaj produkt, cenu za kus a počet kusov. Vypočítaj medzisúčet, 20 % DPH a celkovú cenu. Výsledky zobraz na dve desatinné miesta.
+
+**Bonus** (potrebuje `if` z [kapitoly 2](/devops-notes/python-basics/podmienky/)): pri aspoň piatich kusoch odpočítaj 10 % zľavu ešte pred výpočtom DPH.
+
+<p class="practises">Precvičíš: konverziu vstupu, konštanty, aritmetiku, formát `:.2f`.</p>
+
+<Solution>
+```python title="objednavka_dph.py"
+VAT_RATE = 0.20
+DISCOUNT_RATE = 0.10
+DISCOUNT_FROM_QUANTITY = 5
+
+product = input("Produkt: ").strip()
+unit_price = float(input("Cena za kus (€): "))
+quantity = int(input("Počet kusov: "))
+
+subtotal = unit_price * quantity
+
+discount = 0.0
+if quantity >= DISCOUNT_FROM_QUANTITY:  # bonus
+    discount = subtotal * DISCOUNT_RATE
+
+price_after_discount = subtotal - discount
+vat = price_after_discount * VAT_RATE
+total = price_after_discount + vat
+
+print(f"\n{quantity}× {product}")
+print(f"Medzisúčet: {subtotal:.2f} €")
+print(f"Zľava: {discount:.2f} €")
+print(f"DPH: {vat:.2f} €")
+print(f"Spolu: {total:.2f} €")
+```
+</Solution>
+
+## 2 · Podmienky
+
+<p class="exercise-source">Z kapitoly [Podmienky a logika](/devops-notes/python-basics/podmienky/) · 2 cvičenia · ~15 min</p>
+
+### 2.1 · Teplotný poradca
+
+<Duration min={5} />
+
+Načítaj teplotu a vypíš jednu z možností:
+
+- pod `0`: mráz,
+- od `0` do `14`: chladno,
+- od `15` do `24`: príjemne,
+- od `25`: teplo.
+
+<p class="practises">Precvičíš: `if` / `elif` / `else`, poradie hraníc.</p>
+
+<Solution>
+```python title="teplota.py"
+temperature = float(input("Teplota (°C): "))
+
+if temperature < 0:
+    message = "Mrzne."
+elif temperature < 15:
+    message = "Je chladno."
+elif temperature < 25:
+    message = "Je príjemne."
+else:
+    message = "Je teplo."
+
+print(message)
+```
+
+Keďže sa vetvy testujú postupne, druhá podmienka už nemusí kontrolovať `temperature >= 0` — záporné hodnoty zachytila prvá vetva.
+</Solution>
+
+### 2.2 · Registrácia na workshop
+
+<Duration min={10} />
+
+Používateľ zadá vek a informáciu o súhlase zákonného zástupcu. Účasť je povolená od 18 rokov, alebo od 15 rokov so súhlasom. Program musí vysvetliť **dôvod** zamietnutia.
+
+**Bonus:** pridaj kapacitu a stav otvorenia registrácie.
+
+<p class="practises">Precvičíš: logické operátory, `elif` reťazec, normalizáciu textu.</p>
+
+<Solution>
+```python title="registracia.py"
+age = int(input("Vek: "))
+answer = input("Súhlas zákonného zástupcu? (áno/nie): ")
+has_guardian_consent = answer.strip().lower() == "áno"
+
+registration_open = True
+free_places = 3
+
+if not registration_open:
+    print("Registrácia je zatvorená.")
+elif free_places <= 0:
+    print("Workshop je plný.")
+elif age >= 18:
+    print("Registrácia bola úspešná.")
+elif age >= 15 and has_guardian_consent:
+    print("Registrácia bola úspešná so súhlasom zástupcu.")
+elif age >= 15:
+    print("Neplnoletý účastník potrebuje súhlas zástupcu.")
+else:
+    print("Minimálny vek je 15 rokov.")
+```
+</Solution>
+
+## 3 · Cykly
+
+<p class="exercise-source">Z kapitoly [Cykly](/devops-notes/python-basics/cykly/) · 2 cvičenia · ~20 min</p>
+
+### 3.1 · Súčet až po sentinel
+
+<Duration min={10} />
+
+Opakovane načítavaj čísla. Hodnota `-1` ukončí vstup a do súčtu sa **nezapočíta**. Na konci vypíš počet hodnôt, súčet a priemer. Ošetri situáciu, keď používateľ nezadá ani jednu hodnotu.
+
+<p class="practises">Precvičíš: `while`, sentinel, akumulátor, `break`, delenie nulou.</p>
+
+<Solution>
+```python title="sucet.py"
+total = 0.0
+count = 0
+
+while True:
+    value = float(input("Číslo (-1 = koniec): "))
+    if value == -1:
+        break
+
+    total += value
+    count += 1
+
+print(f"Počet hodnôt: {count}")
+print(f"Súčet: {total:g}")
+
+if count > 0:
+    print(f"Priemer: {total / count:g}")
+else:
+    print("Priemer nemožno vypočítať — nebola zadaná žiadna hodnota.")
+```
+
+Formát `:g` vypíše číslo bez zbytočných núl (`7.0` → `7`).
+</Solution>
+
+### 3.2 · Násobilka
+
+<Duration min={10} />
+
+Pomocou vnorených cyklov vypíš tabuľku násobenia od 1 do 10. Stĺpce zarovnaj.
+
+```text title="Skrátený náhľad"
+  1   2   3   4   5
+  2   4   6   8  10
+  3   6   9  12  15
+```
+
+<p class="practises">Precvičíš: vnorené `for`, `range`, `print(..., end="")`.</p>
+
+<Solution variant="hint">
+Vo f-stringu zadáš minimálnu šírku zarovnanú doprava: `f"{value:>4}"`. Aby `print()` neodriadkoval, použi `end=""`.
+</Solution>
+
+<Solution>
+```python title="nasobilka.py"
+SIZE = 10
+
+print("    ", end="")
+for column in range(1, SIZE + 1):
+    print(f"{column:>4}", end="")
+print()
+print("    " + "────" * SIZE)
+
+for row in range(1, SIZE + 1):
+    print(f"{row:>2} │", end="")
+    for column in range(1, SIZE + 1):
+        print(f"{row * column:>4}", end="")
+    print()
+```
+</Solution>
+
+## 4 · Funkcie a moduly
+
+<p class="exercise-source">Z kapitoly [Funkcie a moduly](/devops-notes/python-basics/funkcie-a-moduly/) · 2 cvičenia · ~25 min</p>
+
+### 4.1 · Kalkulačka z funkcií
+
+<Duration min={15} />
+
+Vytvor funkcie `add`, `subtract`, `multiply` a `divide`. Hlavná časť programu načíta dve čísla a operáciu (`+ - * /`) a vypíše výsledok. Delenie nulou musí vypísať zrozumiteľnú správu, nie chybu.
+
+**Bonus:** presuň funkcie do `calculator.py` a importuj ich v `main.py`.
+
+<p class="practises">Precvičíš: `def`, `return`, `if`/`elif`, vlastný modul.</p>
+
+<Solution>
+```python title="calculator.py"
+def add(a, b):
+    return a + b
+
+def subtract(a, b):
+    return a - b
+
+def multiply(a, b):
+    return a * b
+
+def divide(a, b):
+    return a / b
+```
+
+```python title="main.py"
+from calculator import add, divide, multiply, subtract
+
+first = float(input("Prvé číslo: "))
+operator = input("Operácia (+, -, *, /): ").strip()
+second = float(input("Druhé číslo: "))
+
+result = None
+
+if operator == "+":
+    result = add(first, second)
+elif operator == "-":
+    result = subtract(first, second)
+elif operator == "*":
+    result = multiply(first, second)
+elif operator == "/" and second == 0:
+    print("Nulou nemožno deliť.")
+elif operator == "/":
+    result = divide(first, second)
+else:
+    print("Neznáma operácia.")
+
+if result is not None:
+    print(f"Výsledok: {result:g}")
+```
+
+`result is not None` testuje, či sa výsledok podarilo vypočítať. Po kapitolách 7 a 8 môžeš `if` reťazec nahradiť slovníkom `{"+": add, ...}` a delenie nulou ošetriť výnimkou.
+</Solution>
+
+### 4.2 · Formátovanie trvania
+
+<Duration min={10} />
+
+Napíš funkciu `format_duration(seconds)`, ktorá vráti reťazec v tvare `1 h 02 min 05 s`. Funkcia nič nevypisuje — iba **vracia** text. Over ju na hodnotách `3725`, `59` a `0`.
+
+<p class="practises">Precvičíš: parametre, `return`, `//` a `%`, formát `:02`.</p>
+
+<Solution variant="hint">
+Hodiny = `seconds // 3600`. Zvyšok po hodinách = `seconds % 3600`, z neho minúty cez `// 60` a sekundy cez `% 60`. `f"{5:02}"` vypíše `05`.
+</Solution>
+
+<Solution>
+```python title="trvanie.py"
+def format_duration(seconds):
+    hours = seconds // 3600
+    minutes = seconds % 3600 // 60
+    rest = seconds % 60
+    return f"{hours} h {minutes:02} min {rest:02} s"
+
+print(format_duration(3725))  # 1 h 02 min 05 s
+print(format_duration(59))    # 0 h 00 min 59 s
+print(format_duration(0))     # 0 h 00 min 00 s
+```
+</Solution>
+
+## 5 · Zoznamy a n-tice
+
+<p class="exercise-source">Z kapitoly [Zoznamy a n-tice](/devops-notes/python-basics/zoznamy-a-ntice/) · 2 cvičenia · ~25 min</p>
+
+### 5.1 · Štatistika bodov
+
+<Duration min={15} />
+
+Načítavaj body študentov (celé čísla), kým používateľ nezadá prázdny riadok. Potom vypíš počet, minimum, maximum, priemer, zoradený zoznam a koľko študentov je **nad priemerom**. Ošetri prípad, keď nezadá nič.
+
+<p class="practises">Precvičíš: `append`, `len`, `sum`, `min`/`max`, `sorted`, prechádzanie zoznamu.</p>
+
+<Solution>
+```python title="statistika.py"
+scores = []
+
+while True:
+    raw = input("Body (prázdny riadok = koniec): ").strip()
+    if not raw:
+        break
+    scores.append(int(raw))
+
+if scores:
+    average = sum(scores) / len(scores)
+
+    above_average = 0
+    for score in scores:
+        if score > average:
+            above_average += 1
+
+    print(f"Počet: {len(scores)}")
+    print(f"Minimum / maximum: {min(scores)} / {max(scores)}")
+    print(f"Priemer: {average:.1f}")
+    print(f"Zoradené: {sorted(scores)}")
+    print(f"Nad priemerom: {above_average}")
+else:
+    print("Nezadal si žiadne body.")
+```
+</Solution>
+
+### 5.2 · Rotácia zoznamu
+
+<Duration min={10} />
+
+Napíš funkciu `rotate(items, k)`, ktorá vráti **nový** zoznam posunutý o `k` miest doprava. Pôvodný zoznam sa nesmie zmeniť.
+
+```python title="Očakávané správanie"
+rotate([1, 2, 3, 4, 5], 2)   # [4, 5, 1, 2, 3]
+rotate([1, 2, 3, 4, 5], 7)   # [4, 5, 1, 2, 3]  — 7 krokov je to isté ako 2
+rotate([], 3)                # []
+```
+
+<p class="practises">Precvičíš: rezy, záporné indexy, `%`, spájanie zoznamov cez `+`.</p>
+
+<Solution variant="hint">
+Posledných `k` prvkov je `items[-k:]`, zvyšok je `items[:-k]`. Spoj ich operátorom `+`. Počet krokov zmenši cez `k % len(items)` — a pozor na prázdny zoznam.
+</Solution>
+
+<Solution>
+```python title="rotacia.py"
+def rotate(items, k):
+    if not items:
+        return []
+    k = k % len(items)
+    return items[-k:] + items[:-k]
+
+numbers = [1, 2, 3, 4, 5]
+print(rotate(numbers, 2))  # [4, 5, 1, 2, 3]
+print(rotate(numbers, 7))  # [4, 5, 1, 2, 3]
+print(numbers)             # [1, 2, 3, 4, 5] — originál ostal nezmenený
+```
+
+Rez vždy vytvorí nový zoznam, takže originál ostane nezmenený. Pri `k == 0` funguje vzorec tiež: `-0` je `0`, takže `items[0:] + items[:0]` je celý zoznam plus prázdny zoznam.
+</Solution>
+
+## 6 · Reťazce
+
+<p class="exercise-source">Z kapitoly [Reťazce](/devops-notes/python-basics/retazce/) · 2 cvičenia · ~25 min</p>
+
+### 6.1 · Iniciály a používateľské meno
+
+<Duration min={15} />
+
+Načítaj celé meno (môže obsahovať nadbytočné medzery a zlú veľkosť písmen, napr. `"  jana  MÁRIA   nováková "`). Vypíš:
+
+- upravené meno: `Jana Mária Nováková`,
+- iniciály: `J. M. N.`,
+- používateľské meno z prvého písmena krstného mena a celého priezviska malými písmenami: `jnováková`.
+
+<p class="practises">Precvičíš: `split()`, `join()`, indexovanie, `.title()`, `.lower()`, list comprehension.</p>
+
+<Solution>
+```python title="iniciatly.py"
+raw_name = input("Celé meno: ")
+parts = raw_name.split()
+
+if parts:
+    full_name = " ".join(parts).title()
+    initials = " ".join(part[0].upper() + "." for part in parts)
+    username = (parts[0][0] + parts[-1]).lower()
+
+    print(f"Meno: {full_name}")
+    print(f"Iniciály: {initials}")
+    print(f"Používateľ: {username}")
+else:
+    print("Meno je prázdne.")
+```
+</Solution>
+
+### 6.2 · Palindróm
+
+<Duration min={10} />
+
+Napíš funkciu `is_palindrome(text)`, ktorá vráti `True`, ak sa text číta rovnako odpredu aj odzadu. Ignoruj veľkosť písmen, medzery a interpunkciu.
+
+```python title="Očakávané správanie"
+is_palindrome("Jelenovi pivo nelej!")  # True
+is_palindrome("Python")                # False
+```
+
+<p class="practises">Precvičíš: `.casefold()`, `.isalnum()`, `join`, rez `[::-1]`.</p>
+
+<Solution variant="hint">
+Najprv si vytvor „čistý“ text iba z písmen a číslic. Potom ho porovnaj s jeho obrátenou verziou `clean[::-1]`.
+</Solution>
+
+<Solution>
+```python title="palindrom.py"
+def is_palindrome(text):
+    clean = "".join(char for char in text.casefold() if char.isalnum())
+    return clean == clean[::-1]
+
+print(is_palindrome("Jelenovi pivo nelej!"))  # True
+print(is_palindrome("Python"))               # False
+```
+
+`char for char in ... if ...` bez hranatých zátvoriek je **generátorový výraz** — funguje ako list comprehension, ale hodnoty posiela priamo do `join` bez vytvorenia zoznamu.
+</Solution>
+
+## 7 · Slovníky a množiny
+
+<p class="exercise-source">Z kapitoly [Slovníky a množiny](/devops-notes/python-basics/slovniky-a-mnoziny/) · 2 cvičenia · ~30 min</p>
+
+### 7.1 · Správa účastníkov
+
+<Duration min={15} />
+
+Máš zoznam slovníkov. Každý účastník má meno, e-mail a bodové skóre. Vypíš priemer, najlepší výsledok a mená ľudí so skóre aspoň 75 %. Ošetri prázdny zoznam.
+
+```python title="Štartovacie dáta"
+participants = [
+    {"name": "Eva", "email": "eva@example.com", "score": 92},
+    {"name": "Marek", "email": "marek@example.com", "score": 64},
+    {"name": "Zuzana", "email": "zuzana@example.com", "score": 81},
+]
+```
+
+<p class="practises">Precvičíš: zoznam slovníkov, `max` s `key`, `sum`, list comprehension.</p>
+
+<Solution>
+```python title="ucastnici.py"
+participants = [
+    {"name": "Eva", "email": "eva@example.com", "score": 92},
+    {"name": "Marek", "email": "marek@example.com", "score": 64},
+    {"name": "Zuzana", "email": "zuzana@example.com", "score": 81},
+]
+
+if participants:
+    average = sum(person["score"] for person in participants) / len(participants)
+    best = max(participants, key=lambda person: person["score"])
+    successful = [person for person in participants if person["score"] >= 75]
+
+    print(f"Priemer: {average:.1f} %")
+    print(f"Najlepší výsledok: {best['name']} ({best['score']} %)")
+    print("Úspešní účastníci:")
+    for person in successful:
+        print(f"- {person['name']} ({person['email']})")
+else:
+    print("Zoznam účastníkov je prázdny.")
+```
+</Solution>
+
+### 7.2 · Najčastejšie slová
+
+<Duration min={15} />
+
+Načítaj vetu a vypíš tri najčastejšie slová s počtom výskytov. Veľkosť písmen ignoruj a z okrajov slov odstráň interpunkciu `.,!?`.
+
+```text title="Príklad"
+Veta: Git je rýchly. Git je distribuovaný, a Git je všade!
+git: 3
+je: 3
+rýchly: 1
+```
+
+<p class="practises">Precvičíš: slovník ako počítadlo, `.get()`, `sorted` s `key` a `reverse`, rezy.</p>
+
+<Solution>
+```python title="slova.py"
+sentence = input("Veta: ")
+counts = {}
+
+for raw_word in sentence.casefold().split():
+    word = raw_word.strip(".,!?")
+    if word:
+        counts[word] = counts.get(word, 0) + 1
+
+ranking = sorted(counts.items(), key=lambda pair: pair[1], reverse=True)
+
+for word, count in ranking[:3]:
+    print(f"{word}: {count}")
+```
+
+`strip(".,!?")` odstráni uvedené znaky z oboch okrajov. `sorted` je stabilný — slová s rovnakým počtom ostanú v poradí, v akom sa prvýkrát objavili.
+</Solution>
+
+## 8 · Súbory a chyby
+
+<p class="exercise-source">Z kapitoly [Súbory a chyby](/devops-notes/python-basics/subory-a-chyby/) · 2 cvičenia · ~1 h 15 min</p>
+
+### 8.1 · Analýza textového súboru
+
+<Duration min={15} />
+
+Načítaj cestu k `.txt` súboru a vypíš:
+
+- počet riadkov,
+- počet slov,
+- počet neprázdnych znakov (bez medzier a nových riadkov),
+- najdlhší riadok.
+
+Súbor otvor s UTF-8 a ošetri `FileNotFoundError`.
+
+<p class="practises">Precvičíš: `with open`, `readlines`, `split`, `max` s `key`, `try`/`except`.</p>
+
+<Solution>
+```python title="analyza_suboru.py"
+filename = input("Cesta k textovému súboru: ").strip()
+
+try:
+    with open(filename, "r", encoding="utf-8") as file:
+        lines = file.readlines()
+except FileNotFoundError:
+    print(f"Súbor {filename!r} neexistuje.")
+except PermissionError:
+    print("Súbor nemožno čítať — chýba oprávnenie.")
+else:
+    word_count = sum(len(line.split()) for line in lines)
+    character_count = sum(len("".join(line.split())) for line in lines)
+    longest_line = max((line.rstrip("\n") for line in lines), key=len, default="")
+
+    print(f"Riadky: {len(lines)}")
+    print(f"Slová: {word_count}")
+    print(f"Neprázdne znaky: {character_count}")
+    print(f"Najdlhší riadok: {longest_line}")
+```
+
+`"".join(line.split())` spojí slová bez medzier, takže `len(...)` spočíta iba neprázdne znaky. `default=""` zabráni chybe pri prázdnom súbore.
+</Solution>
+
+### 8.2 · Záverečný projekt: denný tracker
+
+<Duration min={60} />
+
+Spája celý kurz. Vytvor konzolový program, ktorý umožní:
+
+1. pridať dokončenú úlohu,
+2. zobraziť všetky úlohy,
+3. filtrovať ich podľa kategórie,
+4. uložiť ich do súboru a pri ďalšom spustení načítať.
+
+Záznam reprezentuj slovníkom, záznamy drž v zozname a na disk ich ukladaj ako JSON.
+
+```python title="Navrhovaný tvar záznamu"
+task = {
+    "title": "Dokončiť Python cvičenie",
+    "category": "study",
+    "completed": True,
+}
+```
+
+<p class="practises">Precvičíš: funkcie, menu v cykle, zoznam slovníkov, JSON, výnimky.</p>
+
+<Solution variant="hint">
+Rozdeľ program na funkcie `load_tasks()`, `save_tasks(tasks)`, `add_task(tasks)` a `show_tasks(tasks, category=None)`. Hlavná časť je `while True` s menu a `break` pri voľbe „koniec“. Ak súbor ešte neexistuje, `load_tasks()` vráti prázdny zoznam.
+</Solution>
+
+<Solution>
+```python title="tracker.py"
+import json
+from pathlib import Path
+
+DATA_FILE = Path("tasks.json")
+
+def load_tasks():
+    try:
+        with DATA_FILE.open("r", encoding="utf-8") as file:
+            return json.load(file)
+    except FileNotFoundError:
+        return []
+    except json.JSONDecodeError:
+        print("Súbor s dátami je poškodený. Začínam s prázdnym zoznamom.")
+        return []
+
+def save_tasks(tasks):
+    with DATA_FILE.open("w", encoding="utf-8") as file:
+        json.dump(tasks, file, ensure_ascii=False, indent=2)
+
+def add_task(tasks):
+    title = input("Názov úlohy: ").strip()
+    category = input("Kategória: ").strip().casefold()
+    if title:
+        tasks.append({"title": title, "category": category, "completed": True})
+        save_tasks(tasks)
+        print("Úloha bola uložená.")
+
+def show_tasks(tasks, category=None):
+    selected = [
+        task for task in tasks
+        if category is None or task["category"] == category
+    ]
+    if not selected:
+        print("Nenašli sa žiadne úlohy.")
+        return
+    for position, task in enumerate(selected, start=1):
+        print(f"{position}. {task['title']} [{task['category']}]")
+
+tasks = load_tasks()
+
+while True:
+    print("\n1 — pridať | 2 — zobraziť | 3 — filtrovať | 0 — koniec")
+    choice = input("Voľba: ").strip()
+
+    if choice == "1":
+        add_task(tasks)
+    elif choice == "2":
+        show_tasks(tasks)
+    elif choice == "3":
+        category = input("Kategória: ").strip().casefold()
+        show_tasks(tasks, category)
+    elif choice == "0":
+        break
+    else:
+        print("Neznáma voľba.")
+```
+
+`Path` z modulu `pathlib` je moderný spôsob práce s cestami; `DATA_FILE.open(...)` funguje rovnako ako `open(DATA_FILE, ...)`. Riešenie ukladá súbor po každom pridaní. Vo väčšej aplikácii by sme oddelili používateľské rozhranie, dátový model a ukladanie.
+</Solution>

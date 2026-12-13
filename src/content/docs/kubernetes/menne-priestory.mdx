@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **Menný priestor** (*namespace*, `ns`) je logické rozdelenie K8s objektov — ako priečinky v súborovom systéme alebo Docker kompozícia. Typicky pre projekty, tímy alebo prostredia (`dev`, `qa`, `prod`).
@@ -210,42 +209,4 @@ V `~/.kube/config`.
 
 ## Cvičenia
 
-### 7.1 · Projektové menné priestory
-
-Vytvor tri menné priestory pre prostredia: `dev` (vývoj), `qa` (testovanie) a `prod` (produkcia). Dohoda: služby typu LoadBalancer budeme spúšťať iba v `prod`, inde len NodePort alebo `port-forward`. Nastav `dev` ako predvolený.
-
-<p class="practises">Precvičíš: `create namespace`, `set-context`.</p>
-
-<Solution>
-```bash
-kubectl create namespace dev
-kubectl create namespace qa
-kubectl create namespace prod
-kubectl get ns
-kubectl config set-context --current --namespace dev
-kubectl config get-contexts
-```
-</Solution>
-
-### 7.2 · Aliasy kns a kctx
-
-Vytvor aliasy `kns` a `kctx` — najprv bez rozšírení Krew, potom s nimi. Prepni sa aliasom do `qa`, over to a vráť sa do `default`.
-
-<p class="practises">Precvičíš: aliasy, Krew.</p>
-
-<Solution>
-```bash
-alias kns='kubectl config set-context --current --namespace'
-alias kctx='kubectl config use-context'
-kns qa
-kubectl config get-contexts        # NAMESPACE: qa
-kns default
-
-kubectl krew install ns ctx
-alias kns='kubectl ns'
-alias kctx='kubectl ctx'
-kns                                # s fzf vyberieš šípkami
-```
-
-Aby aliasy prežili odhlásenie, zapíš ich do `~/.bashrc` (alebo `~/.zshrc`).
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Kubernetes](/devops-notes/cvicenia/kubernetes/#7--menné-priestory): 2 cvičenia, spolu ~15 min.

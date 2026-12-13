@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - We work on an **Ubuntu server** (one per participant) over **SSH** from **VS Code** — everyone has the same environment.
@@ -200,17 +199,4 @@ With password login, VS Code keeps asking for the password. A key connects witho
 
 ## Exercises
 
-### 2.1 · A project with its own environment
-
-On the server, create a `weather/` folder with a virtual environment and install `httpx`, `ipython`, and `ruff`. Record the dependencies in `requirements.txt` and check that `ipython` runs from the environment.
-
-<Solution>
-```bash
-mkdir weather && cd weather
-python3 -m venv venv
-source venv/bin/activate
-pip install httpx ipython ruff
-pip freeze > requirements.txt
-which ipython        # /home/ubuntu/weather/venv/bin/ipython
-```
-</Solution>
+This chapter's exercises are on the [Exercises → Python Advanced](/devops-notes/en/cvicenia/python-advanced/#2--environment-setup) page with the rest of the course: 1 exercise, about 5 min in total.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Manifesty s **natvrdo zapísanými menami** sa v jednom mennom priestore dajú nainštalovať iba raz — druhý release narazí na objekty s rovnakým menom.
@@ -340,77 +339,4 @@ Používatelia chartu ich poznajú z iných chartov (`replicaCount`, `image.repo
 
 ## Cvičenia
 
-### 9.1 · Rambo od nuly
-
-Zopakuj lektorov postup: chart `rambo` iba s `Chart.yaml`, šablóny deployment a service, potom `values.yaml` s `part` a `service.port` a mená `{{ .Release.Name }}-{{ .Chart.Name }}-{{ .Values.part }}`. Nainštaluj `rambo` (diel 1), `rambo-2` (diel 2) a `rambo-2b` (diel 2, port 9000) do jedného menného priestoru.
-
-<p class="practises">Precvičíš: šablóny, `.Values`, `.Release.Name`, `.Chart.Name`, `helm template --show-only`.</p>
-
-<Solution>
-
-Šablóny sú v sekcii [Meno chartu](#meno-chartu), values:
-
-```yaml
-part: 2
-service:
-  port: 8000
-```
-
-```bash
-helm lint rambo
-helm template xxx rambo --show-only templates/service.yaml
-helm install rambo ./rambo --set part=1
-helm install rambo-2 ./rambo
-helm install rambo-2b ./rambo --set service.port=9000
-kubectl get svc
-# rambo-rambo-1      NodePort … 8000:…
-# rambo-2-rambo-2    NodePort … 8000:…
-# rambo-2b-rambo-2   NodePort … 9000:…
-```
-
-</Solution>
-
-### 9.2 · Predvolený počet replík
-
-Pridaj do chartu `rambo` nastaviteľný počet replík so štandardným menom kľúča a predvolenou hodnotou 1, aj keď kľúč vo values chýba. Over pre hodnoty „nezadané“ a 3.
-
-<Solution>
-
-```yaml title="templates/deployment.yaml (časť)"
-spec:
-  replicas: {{ .Values.replicaCount | default 1 }}
-```
-
-```bash
-helm template x rambo --show-only templates/deployment.yaml | grep replicas
-#   replicas: 1
-helm template x rambo --show-only templates/deployment.yaml --set replicaCount=3 | grep replicas
-#   replicas: 3
-```
-
-Kľúč `replicaCount` je štandardný (kostra z `helm create`, Bitnami). Bez `quote` — je to číslo.
-
-</Solution>
-
-### 9.3 · Rambo cez kostru
-
-Sprav chart `rambo-de` cez `helm create` a bez úpravy šablón ho nasaď tak, aby spúšťal `bletvaska/rambo:1` na porte 8000.
-
-<Solution>
-
-```bash
-helm create rambo-de
-cat > rambo-values.yaml <<'EOF'
-image:
-  repository: bletvaska/rambo
-  tag: "1"
-service:
-  port: 8000
-EOF
-helm template rambo-de ./rambo-de -f rambo-values.yaml | grep -E 'image:|port:|containerPort'
-helm install rambo-de ./rambo-de -f rambo-values.yaml
-```
-
-Tag daj do úvodzoviek — `1` bez nich je v YAML číslo.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Helm](/devops-notes/cvicenia/helm/#9--šablóny): 3 cvičenia, spolu ~45 min.

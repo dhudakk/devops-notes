@@ -1,0 +1,968 @@
+---
+title: "GitLab CI/CD"
+description: "24 cvičení z kurzu GitLab CI/CD, spolu približne 5 h 52 min."
+kind: exercises
+sidebar:
+  order: 3
+  label: "GitLab CI/CD"
+  badge:
+    text: TAC
+    variant: tip
+---
+
+import Solution from '../../../components/Solution.astro';
+import Duration from '../../../components/Duration.astro';
+
+Všetky cvičenia z kapitol kurzu [GitLab CI/CD](/devops-notes/gitlab-cicd/) na jednom mieste. Pri každom je odhad, koľko by malo trvať, keď ho robíš sám a látku už poznáš. Na TAC má GitLab CI/CD **45 minút**.
+
+| Kapitola | Cvičenia | Čas |
+| --- | --- | --- |
+| [1 · CI/CD a DevOps](#1--cicd-a-devops) | 1 | ~10 min |
+| [2 · Prvá pipeline](#2--prvá-pipeline) | 2 | ~7 min |
+| [3 · Runnery](#3--runnery) | 1 | ~20 min |
+| [4 · Cache a artefakty](#4--cache-a-artefakty) | 2 | ~30 min |
+| [5 · Riadenie jobov](#5--riadenie-jobov) | 1 | ~30 min |
+| [6 · Stav a plánovanie](#6--stav-a-plánovanie) | 2 | ~20 min |
+| [7 · Typy pipeline a needs](#7--typy-pipeline-a-needs) | 1 | ~25 min |
+| [8 · Premenné](#8--premenné) | 1 | ~15 min |
+| [9 · SSH z pipeline](#9--ssh-z-pipeline) | 1 | ~20 min |
+| [10 · GitLab Pages](#10--gitlab-pages) | 2 | ~30 min |
+| [11 · Prostredia](#11--prostredia) | 1 | ~25 min |
+| [12 · Ladenie](#12--ladenie) | 1 | ~5 min |
+| [13 · Služby](#13--služby) | 1 | ~25 min |
+| [14 · Spúšťanie cez API](#14--spúšťanie-cez-api) | 2 | ~25 min |
+| [15 · Container Registry](#15--container-registry) | 1 | ~20 min |
+| [16 · Webhooky](#16--webhooky) | 1 | ~10 min |
+| [17 · Tagy a vydania](#17--tagy-a-vydania) | 1 | ~10 min |
+| [18 · Package Registry](#18--package-registry) | 1 | ~20 min |
+| [19 · REST API](#19--rest-api) | 1 | ~5 min |
+
+## 1 · CI/CD a DevOps
+
+<p class="exercise-source">Z kapitoly [CI/CD a DevOps](/devops-notes/gitlab-cicd/ci-cd-a-devops/) · 1 cvičenie · ~10 min</p>
+
+### 1.1 · Pipeline tvojho projektu
+
+<Duration min={10} />
+
+Vyber si projekt, na ktorom robíš (alebo vymysli jednoduchú webovú aplikáciu). Napíš, čo by robila každá časť pipeline: source, build, test, deploy. Ktoré kroky by boli CI a ktoré CD? Bolo by to delivery, alebo deployment?
+
+<p class="practises">Precvičíš: `SDLC`, `CI`, `CD`.</p>
+
+<Solution>
+Príklad pre webovú aplikáciu v Pythone:
+
+- **source** — Git repozitár v GitLabe, vetva `main`,
+- **build** — `pip install`, zbalenie do Docker obrazu,
+- **test** — unit testy (`pytest`), lint,
+- **deploy** — nasadenie obrazu na staging, potom do produkcie.
+
+Build a testy sú **CI**, nasadenie je **CD**. Ak do produkcie posiela človek tlačidlom, je to continuous **delivery**; ak ide všetko samo, continuous **deployment**.
+</Solution>
+
+## 2 · Prvá pipeline
+
+<p class="exercise-source">Z kapitoly [Prvá pipeline](/devops-notes/gitlab-cicd/prva-pipeline/) · 2 cvičenia · ~7 min</p>
+
+### 2.1 · Ahoj svet
+
+<Duration min={5} />
+
+Zo slajdov (Lab): vytvor nový projekt a v ňom `.gitlab-ci.yml`:
+
+- použi Docker obraz `busybox`,
+- job sa volá `welcome`,
+- skript vypíše `echo "Ahoj svet"`.
+
+Commitni a pozri sa na výsledok pipeline a log jobu.
+
+<p class="practises">Precvičíš: `.gitlab-ci.yml`, `image`, `script`, Pipeline editor.</p>
+
+<Solution variant="hint">
+Stačí `image` a jeden job so `script`. `stages` nepotrebuješ.
+</Solution>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+welcome:
+  script:
+    - echo "Ahoj svet"
+```
+
+Job nemá `stage`, takže je v stage `test`. V *Build → Pipelines* klikni na pipeline a na job `welcome` — v logu je `$ echo "Ahoj svet"` a pod ním `Ahoj svet`.
+</Solution>
+
+### 2.2 · Commit bez pipeline
+
+<Duration min={2} />
+
+Uprav `README.md` tak, aby sa pipeline nespustila. Over v *Build → Pipelines*.
+
+<p class="practises">Precvičíš: `[skip ci]`.</p>
+
+<Solution>
+Do commit správy napíš napr. `Update README [skip ci]`. V zozname pipeline pribudne pipeline so stavom *skipped*.
+</Solution>
+
+## 3 · Runnery
+
+<p class="exercise-source">Z kapitoly [Runnery](/devops-notes/gitlab-cicd/runnery/) · 1 cvičenie · ~20 min</p>
+
+### 3.1 · Vlastný runner
+
+<Duration min={20} />
+
+Na Linuxe s Dockerom (virtuálka, server) nainštaluj `gitlab-runner`, zaregistruj ho k projektu z [cvičenia 2.1](/devops-notes/cvicenia/gitlab-cicd/#21--ahoj-svet) s Docker executorom a tagom podľa seba a pošli naň job `welcome`. Over v logu jobu, že bežal na tvojom runneri.
+
+<p class="practises">Precvičíš: `gitlab-runner register`, `verify`, `tags`.</p>
+
+<Solution variant="hint">
+Poradie: Docker → repozitár GitLabu a `apt install gitlab-runner` → *Create project runner* → `gitlab-runner register` ako root → `verify` → `tags` v jobe.
+</Solution>
+
+<Solution>
+```bash
+sudo -s
+docker run hello-world
+wget -qO - https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh | bash
+apt install -y gitlab-runner
+gitlab-runner register --url https://gitlab.com --token <RUNNER_TOKEN>
+#   URL: Enter, meno: skolenie, executor: docker, image: busybox
+gitlab-runner verify
+```
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+welcome:
+  script:
+    - echo "Ahoj svet"
+  tags:
+    - skolenie
+```
+
+V logu jobu: `Running with gitlab-runner … on skolenie …`. Ak job visí v *pending*, skontroluj, či je runner online a či má tag `skolenie`.
+</Solution>
+
+## 4 · Cache a artefakty
+
+<p class="exercise-source">Z kapitoly [Cache a artefakty](/devops-notes/gitlab-cicd/cache-a-artefakty/) · 2 cvičenia · ~30 min</p>
+
+### 4.1 · Kalkulačka
+
+<Duration min={20} />
+
+Vytvor projekt s `calc.c` a `test.sh` a pipeline so stage `syntax`, `build`, `test`, `deploy` tak, aby `testing` prešiel a binárka `calc` sa dala stiahnuť z jobu `testing`.
+
+<p class="practises">Precvičíš: `stages`, `cache`, `artifacts`, `dos2unix`.</p>
+
+<Solution variant="hint">
+`compile` aj `testing` potrebujú `cache` s `./calc`, `testing` navyše `artifacts`. Ak test padá s exit kódom 2, pozri konce riadkov.
+</Solution>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+image: ubuntu
+
+stages:
+  - syntax
+  - build
+  - test
+  - deploy
+
+check:
+  stage: syntax
+  script:
+    - apt update && apt install -y gcc
+    - gcc -fsyntax-only calc.c
+
+compile:
+  stage: build
+  script:
+    - apt update && apt install -y gcc
+    - gcc -o calc calc.c
+  cache:
+    paths:
+      - ./calc
+
+testing:
+  stage: test
+  script:
+    - apt update && apt install -y dos2unix
+    - dos2unix -O test.sh | bash
+  cache:
+    paths:
+      - ./calc
+  artifacts:
+    paths:
+      - ./calc
+
+upload:
+  stage: deploy
+  script:
+    - echo "upload to server...."
+```
+
+Toto je stav z kurzu. `calc.c` a `test.sh` sú odskúšané lokálne (gcc): test vráti 0, verzia s `\r\n` skončí s kódom 2 ako na kurze.
+</Solution>
+
+### 4.2 · Iba artefakty
+
+<Duration min={10} />
+
+Uprav pipeline z 4.1 tak, aby binárku do `testing` neodovzdávala cache, ale artefakt z `compile`.
+
+<p class="practises">Precvičíš: `artifacts`, odovzdávanie medzi stage.</p>
+
+<Solution>
+```yaml
+compile:
+  stage: build
+  script:
+    - apt update && apt install -y gcc
+    - gcc -o calc calc.c
+  artifacts:
+    paths:
+      - ./calc
+
+testing:
+  stage: test
+  script:
+    - apt update && apt install -y dos2unix
+    - dos2unix -O test.sh | bash
+```
+
+Joby v neskorších stage si artefakty z predchádzajúcich stage stiahnu automaticky, `testing` teda `./calc` má. Binárka je navyše na stiahnutie v jobe `compile`.
+</Solution>
+
+## 5 · Riadenie jobov
+
+<p class="exercise-source">Z kapitoly [Riadenie jobov](/devops-notes/gitlab-cicd/riadenie-jobov/) · 1 cvičenie · ~30 min</p>
+
+### 5.1 · Pipelines (labák na konci dňa)
+
+<Duration min={30} />
+
+Zadanie z dokumentu lektora:
+
+1. Vytvor nový projekt.
+2. Vytvor stage `build`, `test`, `deploy`.
+3. Pred všetkým spusti `apt update`.
+4. Použi Docker obraz `ubuntu`.
+5. V stage `build` vytvor job `compiling`, ktorý skompiluje `gcc -o ./binary/demo demo.c`.
+   - Do repozitára daj „vtipný“ program `demo.c`:
+
+     ```c title="demo.c"
+     #include <stdio.h>
+
+     int main(void) {
+         printf("Hello World\n");
+         return 0;
+     }
+     ```
+
+   - Nainštaluj balík `gcc` (`apt update; apt install -y gcc`).
+6. V stage `test` vytvor job `testing_file`, ktorý otestuje, či existuje súbor `./binary/demo`:
+
+   ```bash
+   if test -f ./binary/demo
+   then
+       exit 0
+   else
+       exit 1
+   fi
+   ```
+
+7. V stage `deploy` vytvor job `uploading`, ktorý uloží výsledky buildu do artefaktov.
+8. Vytvor job, ktorý pri akejkoľvek chybe zmaže adresár s binárkou, stage `deploy`.
+
+<p class="practises">Precvičíš: `stages`, `before_script`, `artifacts`, `when: on_failure`.</p>
+
+<Solution variant="hint">
+`gcc -o ./binary/demo` adresár `binary/` nevytvorí — treba `mkdir -p binary`. Binárku do `testing_file` dostaneš artefaktom z `compiling`. Upratovací job má `when: on_failure`.
+</Solution>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+image: ubuntu
+
+stages:
+  - build
+  - test
+  - deploy
+
+before_script:
+  - apt update
+
+compiling:
+  stage: build
+  script:
+    - apt install -y gcc
+    - mkdir -p binary
+    - gcc -o ./binary/demo demo.c
+  artifacts:
+    paths:
+      - binary/
+
+testing_file:
+  stage: test
+  script:
+    - |
+      if test -f ./binary/demo
+      then
+          exit 0
+      else
+          exit 1
+      fi
+
+uploading:
+  stage: deploy
+  script:
+    - echo "uploading ./binary/demo"
+  artifacts:
+    paths:
+      - binary/
+
+cleanup:
+  stage: deploy
+  script:
+    - rm -rf ./binary
+  when: on_failure
+```
+
+- `mkdir -p binary` — bez neho `gcc` skončí chybou, lebo výstupný adresár neexistuje (overené lokálne).
+- `testing_file` a `uploading` dostanú `binary/` automaticky ako artefakt z `compiling`. `uploading` ho znova uloží ako svoj artefakt na stiahnutie.
+- `- |` je viacriadkový príkaz v YAML. Kratšia verzia testu je `- test -f ./binary/demo` — `test` sám vráti 0 alebo 1.
+- `cleanup` beží iba pri chybe. Keď je všetko v poriadku, je *skipped*.
+
+Skript buildu a testu je odskúšaný lokálne, YAML je overený parserom. Na GitLabe pipeline spustená nebola.
+</Solution>
+
+## 6 · Stav a plánovanie
+
+<p class="exercise-source">Z kapitoly [Stav a plánovanie pipeline](/devops-notes/gitlab-cicd/stav-pipeline/) · 2 cvičenia · ~20 min</p>
+
+### 6.1 · Stav a plán
+
+<Duration min={5} />
+
+Zo slajdov (Lab):
+
+- pozri si stav predchádzajúcich zlyhaných pipeline a log jobu, ktorý zlyhal,
+- znova spusti posledný úspešný job,
+- naplánuj pipeline, ktorá pobeží každý deň o 02:00.
+
+<p class="practises">Precvičíš: *Pipelines*, *Retry*, *Pipeline schedules*, cron.</p>
+
+<Solution>
+1. *Build → Pipelines* — pipeline so stavom *failed*, klik na červený job → log (na konci býva chyba a *exit code*).
+2. Na stránke úspešného jobu tlačidlo **Retry**.
+3. *Build → Pipeline schedules → New schedule*: description napr. `nocny build`, *Custom* `0 2 * * *`, časová zóna podľa seba, vetva `main`, *Activated* → *Create pipeline schedule*. V zozname je čas najbližšieho spustenia; tlačidlom ▶ ho vyskúšaš hneď.
+</Solution>
+
+### 6.2 · Java Hello World
+
+<Duration min={15} />
+
+Zo slajdov (Lab):
+
+1. Do nového projektu naklonuj repozitár `https://github.com/kriru/firstJava.git`.
+2. Použi obraz `ubuntu` a nainštaluj balík `default-jdk`.
+3. Pipeline skompiluje a spustí `HelloWorld.java` — `javac HelloWorld.java`, `java HelloWorld`.
+4. Skompilovaný `HelloWorld.class` si stiahni ako artefakt a spusti u seba.
+
+<p class="practises">Precvičíš: *Import project*, `artifacts`, Java v kontajneri.</p>
+
+<Solution variant="hint">
+*Import project → Repository by URL*. V jednom jobe stačí `apt update && apt install -y default-jdk`, `javac`, `java` a `artifacts` s `HelloWorld.class`.
+</Solution>
+
+<Solution>
+Lektorovo riešenie (na kurze ho poslal bez otestovania; študenti v ňom našli preklep `scripts:` namiesto `script:`, tu je opravený):
+
+```yaml title=".gitlab-ci.yml"
+image: ubuntu
+
+run:
+  script:
+    - apt update && apt install -y default-jdk
+    - javac HelloWorld.java
+    - java HelloWorld
+  artifacts:
+    paths:
+      - HelloWorld.class
+```
+
+Stiahnutý `HelloWorld.class` spustíš príkazom `java HelloWorld` v adresári, kde je súbor. Ak máš doma **staršiu Javu**, nespustí triedu skompilovanú novšou — študent to vyriešil `javac --release 8 HelloWorld.java` (bajtkód pre Javu 8 beží aj na novších).
+
+Pipeline nebola pri písaní poznámok spustená (nebola k dispozícii Java ani runner); na kurze študentom prešla.
+</Solution>
+
+## 7 · Typy pipeline a needs
+
+<p class="exercise-source">Z kapitoly [Typy pipeline a needs](/devops-notes/gitlab-cicd/typy-pipeline/) · 1 cvičenie · ~25 min</p>
+
+### 7.1 · Compile a execute na dvoch runneroch
+
+<Duration min={25} />
+
+Zo slajdov (Lab):
+
+- pipeline so stage `compile` a `execute` pre projekt `https://github.com/kriru/firstJava.git`,
+- `compiling` (stage `compile`): `javac HelloWorld.java`; `executing` (stage `execute`): `java HelloWorld`; `HelloWorld.class` odovzdaj ďalej,
+- každá stage má **dva joby** — prvý na zdieľanom runneri, druhý na tvojom,
+- pipeline má byť čo najrýchlejšia. Porovnaj výsledky.
+
+<p class="practises">Precvičíš: `needs`, `tags`, `artifacts`, výber obrazu.</p>
+
+<Solution variant="hint">
+Obraz s JDK (`eclipse-temurin:21-jdk`). Dva joby v každej stage — jeden bez `tags`, druhý s tagom tvojho runnera. `needs` spojí každý `execute` s „jeho“ `compile`, takže vetvy nečakajú na seba.
+</Solution>
+
+<Solution>
+Riešenie študenta z kurzu:
+
+```yaml title=".gitlab-ci.yml"
+image: eclipse-temurin:21-jdk
+
+stages:
+  - compile
+  - execute
+
+compile_shared:
+  stage: compile
+  script:
+    - javac HelloWorld.java
+  artifacts:
+    paths:
+      - HelloWorld.class
+    expire_in: 1 hour
+
+compile_own:
+  stage: compile
+  tags:
+    - skolenie
+  script:
+    - javac HelloWorld.java
+  artifacts:
+    paths:
+      - HelloWorld.class
+    expire_in: 1 hour
+
+execute_shared:
+  stage: execute
+  needs:
+    - job: compile_shared
+      artifacts: true
+  script:
+    - java HelloWorld
+
+execute_own:
+  stage: execute
+  tags:
+    - skolenie
+  needs:
+    - job: compile_own
+      artifacts: true
+  script:
+    - java HelloWorld
+```
+
+- `needs` s `artifacts: true` — `execute_own` čaká iba na `compile_own` a stiahne jeho `HelloWorld.class`,
+- `expire_in: 1 hour` — artefakt sa po hodine zmaže (šetrí miesto),
+- slajd spomína `cache` s `HelloWorld.class`; artefakty s `needs` sú spoľahlivejšie (pozri [Opravy](/devops-notes/gitlab-cicd/zdroje/#opravy)).
+
+Pipeline nebola pri písaní poznámok spustená; YAML je overený parserom.
+</Solution>
+
+## 8 · Premenné
+
+<p class="exercise-source">Z kapitoly [Premenné](/devops-notes/gitlab-cicd/premenne/) · 1 cvičenie · ~15 min</p>
+
+### 8.1 · Premenné na troch miestach
+
+<Duration min={15} />
+
+Vytvor projekt s jobom, ktorý vypíše `$CI_JOB_NAME`, globálnu premennú `APP`, jej prepísanú hodnotu v jobe a projektovú premennú `KEYAPI` (typ Variable, viditeľná) a `SUBOR` (typ File). Potom pipeline spusti ručne s inou hodnotou `KEYAPI`.
+
+<p class="practises">Precvičíš: `variables`, *Settings → CI/CD → Variables*, *New pipeline*.</p>
+
+<Solution>
+*Settings → CI/CD → Variables → Add variable*: `KEYAPI` (Variable, Visible, hodnota napr. `https://example.com`), `SUBOR` (File, Visible, hodnota napr. `skolenie devops`).
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+variables:
+  APP: "super app"
+
+vypis:
+  variables:
+    APP: "ina hodnota"
+  script:
+    - echo "$CI_JOB_NAME"
+    - echo "$APP"
+    - echo "$KEYAPI"
+    - echo "$SUBOR"      # cesta k súboru
+    - cat "$SUBOR"       # obsah
+```
+
+Log: `vypis`, `ina hodnota`, URL, cesta k dočasnému súboru, `skolenie devops`. Potom *Build → Pipelines → New pipeline*, premenná `KEYAPI` s inou hodnotou → log ukáže novú.
+
+Ak necháš *Protect variable* zapnuté, premenné budú iba na chránenej vetve (`main`).
+</Solution>
+
+## 9 · SSH z pipeline
+
+<p class="exercise-source">Z kapitoly [SSH z pipeline](/devops-notes/gitlab-cicd/ssh-z-pipeline/) · 1 cvičenie · ~20 min</p>
+
+### 9.1 · SSH s heslom (sshpass)
+
+<Duration min={20} />
+
+Zo slajdov (Lab — na kurze sa už nerobil):
+
+- nový projekt s `.gitlab-ci.yml` a vlastným runnerom (`tags`, `gitlab-runner register`),
+- premenné v UI: `LOGIN = devops`, `PASS = password`, `SERVER = <IP>` (IP laboratórneho stroja),
+- job, ktorý cez **sshpass** s `LOGIN`, `PASS` a portom `PORT` spustí príkaz na vzdialenom stroji.
+
+<p class="practises">Precvičíš: premenné projektu, maskovanie, `sshpass`.</p>
+
+<Solution variant="hint">
+Na stroji musí byť používateľ `devops` s heslom a povolené prihlásenie heslom (`PasswordAuthentication yes`). `sshpass -p "$PASS" ssh …` podsunie heslo. Bez `ssh-keyscan` pomôže `-o StrictHostKeyChecking=no`.
+</Solution>
+
+<Solution>
+Premenné v *Settings → CI/CD → Variables*: `LOGIN`, `PASS` (Masked), `SERVER`, `PORT` (napr. `22`).
+
+```yaml title=".gitlab-ci.yml"
+image: alpine
+
+remote_date:
+  tags:
+    - skolenie
+  script:
+    - apk add --no-cache openssh-client sshpass
+    - sshpass -p "$PASS" ssh -o StrictHostKeyChecking=no -p "$PORT" "$LOGIN@$SERVER" "date; hostname"
+```
+
+`-o StrictHostKeyChecking=no` preskočí otázku yes/no (pohodlné, ale menej bezpečné ako `ssh-keyscan`). Heslo v premennej je slabšie ako kľúč — na produkciu kľúče. Riešenie nebolo spustené.
+</Solution>
+
+## 10 · GitLab Pages
+
+<p class="exercise-source">Z kapitoly [GitLab Pages](/devops-notes/gitlab-cicd/gitlab-pages/) · 2 cvičenia · ~30 min</p>
+
+### 10.1 · Ahoj svet na Pages
+
+<Duration min={10} />
+
+Vytvor projekt zo šablóny *Pages/Plain HTML*, spusti pipeline, otvor web, potom v `public/index.html` zmeň nadpis na „Ahoj svet“ a over zmenu na webe.
+
+<p class="practises">Precvičíš: šablóny projektov, `pages`, *Deploy → Pages*.</p>
+
+<Solution>
+*New project → Create from template → Pages/Plain HTML*. *Build → Pipelines → New pipeline → Run*. *Deploy → Pages → Visit site*. Potom *Code → Repository → public/index.html → Edit*, zmeň `<h1>`, *Commit changes*. Pipeline sa spustí sama (commit na `main`), po jej dobehnutí obnov web.
+</Solution>
+
+### 10.2 · Dokumentácia z XML (Publican)
+
+<Duration min={20} />
+
+Zo slajdov (Lab XML → HTML) — Publican vytvorí z DocBook XML web (aj PDF, EPUB):
+
+1. Vytvor nový **prázdny** projekt.
+2. `.gitlab-ci.yml`: obraz `fedora:32`, job `pages`, príkazy:
+   - `yum -y install publican-doc publican wget`
+   - `wget <DEVOPS_TAR_URL>` — archív `devops.tar` s ukážkovou knihou (odkaz bol v lektorových materiáloch)
+   - `tar xvf devops.tar`, `cd devops`
+   - `publican build --langs en-US --formats html-single`
+   - `test -d ../public || mkdir ../public`
+   - `cp -r tmp/en-US/html-single/* ../public/`
+3. Artefakt: `public`.
+4. Výsledok: *Deploy → Pages*.
+
+<p class="practises">Precvičíš: `pages`, generovanie webu v pipeline.</p>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+image: fedora:32
+
+pages:
+  script:
+    - yum -y install publican-doc publican wget
+    - wget <DEVOPS_TAR_URL>
+    - tar xvf devops.tar
+    - cd devops
+    - publican build --langs en-US --formats html-single
+    - test -d ../public || mkdir ../public
+    - cp -r tmp/en-US/html-single/* ../public/
+  artifacts:
+    paths:
+      - public
+```
+
+Archív obsahuje XML súbory knihy (`devops.xml`, `Book_Info.xml`, `Chapter.xml`, `Preface.xml`…). Web je hotový z archívu — keby si ho chcel upravovať, rozbaľ ho do repozitára a v pipeline vynechaj `wget` a `tar`. Výsledok je jedna HTML stránka s celou knihou. Namiesto `html-single` môže byť napr. `pdf`.
+
+Pipeline nebola pri písaní poznámok spustená (adresa archívu nie je v poznámkach).
+</Solution>
+
+## 11 · Prostredia
+
+<p class="exercise-source">Z kapitoly [Prostredia](/devops-notes/gitlab-cicd/prostredia/) · 1 cvičenie · ~25 min</p>
+
+### 11.1 · Prostredie pre každú vetvu
+
+<Duration min={25} />
+
+Labák nadväzuje na GitLab Pages z 2. dňa. Do repozitára daj `index.html`. Pipeline ho skopíruje do `public/<vetva>` — každá vetva do vlastného podpriečinka — a nasadí do prostredia:
+
+- na hlavnej vetve prostredie `main`,
+- na ostatných vetvách prostredie `branch`,
+- `url` prostredia vedie na stránku danej vetvy v Pages.
+
+Vytvor druhú vetvu a over oba odkazy v *Operate → Environments*.
+
+<p class="practises">Precvičíš: `environment`, `only`/`except`, `$CI_COMMIT_REF_NAME`, `$CI_PAGES_URL`, globálna `cache`.</p>
+
+<Solution variant="hint">
+`mkdir -p public/$CI_COMMIT_REF_NAME` a `cp index.html public/$CI_COMMIT_REF_NAME`. `url: $CI_PAGES_URL/$CI_COMMIT_REF_NAME`. Aby `pages` videl `public` z deploy jobu, daj globálnu `cache` a `pages` do **poslednej** stage.
+</Solution>
+
+<Solution>
+Riešenie z kurzu (opravené o `stage: page` pri `pages`, ktorú si všimol študent):
+
+```yaml title=".gitlab-ci.yml"
+image: busybox
+
+stages:
+  - test
+  - build
+  - deploy
+  - page
+
+cache:
+  paths:
+    - public
+
+job1:
+  stage: deploy
+  environment:
+    name: branch
+    url: $CI_PAGES_URL/$CI_COMMIT_REF_NAME
+  except:
+    - main
+  script:
+    - mkdir -p public/$CI_COMMIT_REF_NAME
+    - cp index.html public/$CI_COMMIT_REF_NAME
+
+job2:
+  stage: deploy
+  environment:
+    name: main
+    url: $CI_PAGES_URL/$CI_COMMIT_REF_NAME
+  only:
+    - main
+  script:
+    - mkdir -p public/$CI_COMMIT_REF_NAME
+    - cp index.html public/$CI_COMMIT_REF_NAME
+
+pages:
+  stage: page
+  script: echo
+  artifacts:
+    paths:
+      - public
+```
+
+Bez `stage` by `pages` patril do stage `test` a bežal by **pred** deploy jobmi.
+
+Študent dostal pri otvorení adresy z *Deploy → Pages* chybu **404**. Stránka je v podpriečinku, takže na koreňovej adrese nič nie je — treba pridať `/main` (alebo meno vetvy). Odkaz z *Environments* funguje, lebo `url` podpriečinok obsahuje.
+
+Pipeline nebola pri písaní poznámok spustená; YAML je overený parserom.
+</Solution>
+
+## 12 · Ladenie
+
+<p class="exercise-source">Z kapitoly [Ladenie pipeline](/devops-notes/gitlab-cicd/ladenie/) · 1 cvičenie · ~5 min</p>
+
+### 12.1 · Trace
+
+<Duration min={5} />
+
+Zo slajdov (Lab): vyber si svoj obľúbený projekt (iný ako aktuálny) a spusti v ňom pipeline s debug trace — iba pre jeden job.
+
+<p class="practises">Precvičíš: `CI_DEBUG_TRACE`, `variables` v jobe.</p>
+
+<Solution>
+Do jedného jobu pridaj:
+
+```yaml
+  variables:
+    CI_DEBUG_TRACE: "true"
+```
+
+Commitni a porovnaj log tohto jobu s ostatnými — pribudnú riadky s `+`, exporty premenných a príkazy runnera. Ostatné joby majú bežný log, lebo premenná je iba v jednom jobe. Po skúške premennú zmaž.
+</Solution>
+
+## 13 · Služby
+
+<p class="exercise-source">Z kapitoly [Služby (services)](/devops-notes/gitlab-cicd/sluzby/) · 1 cvičenie · ~25 min</p>
+
+### 13.1 · Ukážková databáza
+
+<Duration min={25} />
+
+Zo slajdov (Lab):
+
+- pipeline so službou MySQL,
+- naimportuj ukážkové dáta `mysqlsampledatabase.zip` (databáza **classicmodels** z [mysqltutorial.org ↗](https://www.mysqltutorial.org/mysql-sample-database.aspx); lektor dal odkaz na vlastnú kópiu),
+- vyber všetky údaje z tabuľky `customers` databázy `classicmodels`.
+
+Nápoveda zo slajdu:
+
+```bash
+unzip mysqlsampledatabase.zip
+cat mysqlsampledatabase.sql | mysql --skip-ssl -u root --password=heslo -h mysql
+echo "select * from customers" | mysql --skip-ssl -u root --password=heslo -h mysql classicmodels
+```
+
+<p class="practises">Precvičíš: `services`, premenné obrazu `mysql`, MySQL klient v jobe.</p>
+
+<Solution variant="hint">
+Súbor môžeš stiahnuť u seba a commitnúť `.sql` do repozitára, alebo ho v jobe stiahnuť cez `wget` (bez `-O`, uloží sa pod pôvodným menom) a rozbaliť `unzip`. Nezabudni na `-h "$MYSQL_HOST"` — inak klient hľadá server v tom istom kontajneri.
+</Solution>
+
+<Solution>
+Riešenie študenta z kurzu (`.sql` commitnutý do koreňa repozitára):
+
+```yaml title=".gitlab-ci.yml"
+variables:
+  MYSQL_DATABASE: "classicmodels"
+  MYSQL_ROOT_PASSWORD: "heslo"
+  MYSQL_USER: "username"
+  MYSQL_PASSWORD: "dbpass"
+  MYSQL_HOST: "mysql"
+
+test:
+  image: python:latest
+  services:
+    - name: mysql:5.7
+      alias: mysql
+  script:
+    - apt-get update && apt-get install -y git curl libmcrypt-dev default-mysql-client
+    - mysql --version
+    - sleep 10
+    - cat mysqlsampledatabase.sql | mysql --skip-ssl -u root --password="$MYSQL_ROOT_PASSWORD" -h "$MYSQL_HOST"
+    - echo "SELECT * FROM customers;" | mysql --skip-ssl -u root --password="$MYSQL_ROOT_PASSWORD" -h "$MYSQL_HOST" classicmodels
+```
+
+- `services` v dlhom tvare — `name` a `alias` (meno hostiteľa),
+- skript `.sql` databázu `classicmodels` sám vytvorí a naplní, preto pri importe nie je meno databázy; pri `SELECT` už áno,
+- ak `.sql` sťahuješ v jobe: `wget <URL>` a `unzip mysqlsampledatabase.zip` pred importom (v obraze `python` treba `unzip` doinštalovať).
+
+Chyby, na ktoré študenti narazili:
+
+- **`https` namiesto `http`** pri `wget` lektorovho odkazu — server HTTPS nemal,
+- **chýbajúci `-h "$MYSQL_HOST"`** — klient sa pokúšal pripojiť na lokálny server v kontajneri jobu,
+- **chyba SSL** — pomohlo `--skip-ssl` ako v ukážke,
+- **`create database kurz` z ukážky** — databáza už existovala, riadok stačí zakomentovať `#`,
+- **používateľ bez práv** — pri importe celej databázy je jednoduchšie `-u root` s `$MYSQL_ROOT_PASSWORD`.
+
+Pipeline nebola pri písaní poznámok spustená; na kurze študentom vypísala celú tabuľku `customers`.
+</Solution>
+
+## 14 · Spúšťanie cez API
+
+<p class="exercise-source">Z kapitoly [Spúšťanie cez API](/devops-notes/gitlab-cicd/triggre/) · 2 cvičenia · ~25 min</p>
+
+### 14.1 · Trigger z vlastného počítača
+
+<Duration min={10} />
+
+Zo slajdov (Lab):
+
+- vyber projekt s funkčnou pipeline,
+- pridaj trigger token a spusti pipeline s premennou `DEVOPS` s hodnotou `vikend`,
+- spusti ju zo svojho počítača (curl pre Windows je na [curl.se ↗](https://curl.se/windows/); vo Windows 10/11 už je).
+
+<p class="practises">Precvičíš: *Pipeline trigger tokens*, `curl`, `variables[…]`.</p>
+
+<Solution>
+```bash
+curl -X POST --fail \
+     -F token=<TOKEN> \
+     -F ref=main \
+     -F "variables[DEVOPS]=vikend" \
+     https://gitlab.com/api/v4/projects/<ID>/trigger/pipeline
+```
+
+Aby bolo vidno, že premenná prišla, pridaj do pipeline napr. `- echo "DEVOPS=$DEVOPS"`. V cmd na Windows zapíš príkaz na jeden riadok (alebo nahraď `\` znakom `^`).
+</Solution>
+
+### 14.2 · Pipeline z iného projektu
+
+<Duration min={15} />
+
+Zo slajdov (Lab): spusti pipeline v projekte B z jobu v projekte A. Použi obraz `alpine/curl`.
+
+<p class="practises">Precvičíš: trigger token, premenné projektu, `$CI_API_V4_URL`.</p>
+
+<Solution variant="hint">
+V projekte B vytvor trigger token. V projekte A ho ulož ako maskovanú premennú (napr. `B_TRIGGER_TOKEN`) a job v A zavolá `curl` na `trigger/pipeline` projektu B.
+</Solution>
+
+<Solution>
+Projekt A, `.gitlab-ci.yml`:
+
+```yaml
+trigger_b:
+  image:
+    name: alpine/curl
+    entrypoint: [""]
+  script:
+    - curl -X POST --fail -F token="$B_TRIGGER_TOKEN" -F ref=main "$CI_API_V4_URL/projects/<ID_B>/trigger/pipeline"
+```
+
+- `$CI_API_V4_URL` je preddefinovaná adresa API (`https://gitlab.com/api/v4`),
+- obraz `alpine/curl` má ako ENTRYPOINT `curl`. `entrypoint: [""]` ho vypne, aby runner spustil skript jobu v shelli,
+- token je v maskovanej premennej projektu A (*Settings → CI/CD → Variables*).
+
+Riešenie nebolo spustené; na kurze študentom fungovalo podobné. Iný spôsob bez jobu — webhook — je v kapitole [Webhooky](/devops-notes/gitlab-cicd/webhooky/#pipeline-iného-projektu-cez-webhook).
+</Solution>
+
+## 15 · Container Registry
+
+<p class="exercise-source">Z kapitoly [Container Registry](/devops-notes/gitlab-cicd/container-registry/) · 1 cvičenie · ~20 min</p>
+
+### 15.1 · Dockerfile, ktorý počíta
+
+<Duration min={20} />
+
+Zo slajdov (Lab):
+
+- vytvor Dockerfile, ktorý vypočíta **2 + 3** a vypíše výsledok,
+- pipeline ho zbuildí, nahrá do registra a spustí,
+- vyskúšaj obraz na zdieľanom runneri.
+
+Lektor odporučil najprv odladiť Dockerfile lokálne (napr. na laboratórnom stroji) — v pipeline ladenie trvá dlho.
+
+<p class="practises">Precvičíš: `Dockerfile`, `docker build`/`push`/`run` v pipeline, Container Registry.</p>
+
+<Solution variant="hint">
+Stačí `FROM busybox` a `CMD` so shellovou aritmetikou `$((2+3))`. Pipeline môže byť rovnaká ako v ukážke.
+</Solution>
+
+<Solution>
+```dockerfile title="Dockerfile"
+FROM busybox
+CMD ["sh", "-c", "echo $((2+3))"]
+```
+
+- `sh -c` spustí reťazec v shelli, `$((2+3))` je aritmetika shellu,
+- v tvare `CMD ["echo", "$((2+3))"]` by sa výraz nevyhodnotil — bez shellu sa premenné ani aritmetika nerozvinú.
+
+Pipeline je rovnaká ako v ukážke vyššie. Job `run` vypíše `5`.
+
+Výraz `sh -c 'echo $((2+3))'` je odskúšaný lokálne (vypíše `5`); obraz ani pipeline neboli spustené (nebol k dispozícii Docker).
+</Solution>
+
+## 16 · Webhooky
+
+<p class="exercise-source">Z kapitoly [Webhooky](/devops-notes/gitlab-cicd/webhooky/) · 1 cvičenie · ~10 min</p>
+
+### 16.1 · Webhook spustí iný projekt
+
+<Duration min={10} />
+
+Zo slajdov (Lab): v projekte (1) sprav webhook, ktorý pri pushi alebo commite spustí pipeline v inom projekte (2).
+
+- v projekte 2 pridaj trigger token,
+- URL: `$CI_API_V4_URL/projects/<ID>/ref/main/trigger/pipeline?token=<TOKEN>`.
+
+<p class="practises">Precvičíš: *Webhooks*, *Pipeline trigger tokens*.</p>
+
+<Solution>
+1. Projekt 2: *Settings → CI/CD → Pipeline trigger tokens → Add new token*. Pod tokenom je príklad *Use webhook* — skopíruj URL a doplň token a vetvu (`main`/`master`). Projekt 2 musí mať `.gitlab-ci.yml`.
+2. Projekt 1 (môže byť úplne prázdny, bez pipeline): *Settings → Webhooks → Add new webhook* — URL z kroku 1, *Trigger: Push events* → *Add webhook*.
+3. Pridaj do projektu 1 súbor. V projekte 2 v *Build → Pipelines* pribudne pipeline spustená triggerom.
+
+Token a webhook sú v rôznych menu: token v *CI/CD* cieľového projektu, webhook v *Webhooks* zdrojového.
+</Solution>
+
+## 17 · Tagy a vydania
+
+<p class="exercise-source">Z kapitoly [Tagy a vydania](/devops-notes/gitlab-cicd/vydania/) · 1 cvičenie · ~10 min</p>
+
+### 17.1 · Vydania
+
+<Duration min={10} />
+
+Zo slajdov (Lab):
+
+- vytvor ručné vydanie svojho obľúbeného projektu,
+- vytvor vydanie z CI v inom projekte.
+
+<p class="practises">Precvičíš: *Tags*, *Releases*, `release`, `rules`.</p>
+
+<Solution>
+Ručne: *Code → Tags → New tag* (`v1.0`, popis) → *Deploy → Releases → New release* (tag `v1.0`, názov, poznámky, odkaz) → *Create release*.
+
+Z CI: pridaj do pipeline job `ios-release` z ukážky (s obrazom `release-cli`) a spusti *New pipeline* s premennou `RELEASE` = `true`. V *Deploy → Releases* pribudne vydanie pomenované podľa commitu.
+</Solution>
+
+## 18 · Package Registry
+
+<p class="exercise-source">Z kapitoly [Package Registry](/devops-notes/gitlab-cicd/package-registry/) · 1 cvičenie · ~20 min</p>
+
+### 18.1 · HelloWorld v registri
+
+<Duration min={20} />
+
+Zo slajdov (Lab):
+
+- pipeline s obrazom s JDK (na slajde `openjdk` — ten už neexistuje, pozri [kapitolu 7](/devops-notes/gitlab-cicd/typy-pipeline/#obraz-s-javou)),
+- vytvor súbor `HelloWorld.java`:
+
+  ```java
+  public class HelloWorld {
+      public static void main(String[] args) {
+          return;
+      }
+  }
+  ```
+
+- skompiluj ho (`javac HelloWorld.java`) a `HelloWorld.class` ulož do Package Registry,
+- ďalší job ho stiahne (`curl`) a spustí (`java HelloWorld`).
+
+<p class="practises">Precvičíš: generic packages, `CI_JOB_TOKEN`, `CI_API_V4_URL`.</p>
+
+<Solution>
+Pipeline z ukážky vyššie, s `HelloWorld.java` zo zadania. (Na slajde bolo `return 0;` — v `void` metóde by to neprešlo kompiláciou, preto `return;`.) Program nič nevypíše, ale `java HelloWorld` skončí s návratovou hodnotou 0 a job prejde.
+
+Lektor na kurze toto cvičenie nezadával — postup bol rovnaký ako v ukážke.
+</Solution>
+
+## 19 · REST API
+
+<p class="exercise-source">Z kapitoly [REST API](/devops-notes/gitlab-cicd/rest-api/) · 1 cvičenie · ~5 min</p>
+
+### 19.1 · Stav pipeline cez API
+
+<Duration min={5} />
+
+Vypíš cez API ID a stav posledných pipeline svojho projektu.
+
+<p class="practises">Precvičíš: prístupový token, `curl`, `jq`.</p>
+
+<Solution>
+```bash
+curl -s --header "PRIVATE-TOKEN: <TOKEN>" \
+     "https://gitlab.com/api/v4/projects/<ID>/pipelines?per_page=5" \
+  | jq '.[] | {id, status, ref}'
+```
+
+`per_page=5` obmedzí počet výsledkov, `jq '.[] | {…}'` vyberie z každej pipeline iba tri polia. Filter `jq` je odskúšaný lokálne na ukážkovom JSON, volanie API spustené nebolo.
+</Solution>

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - `docker container ls` = bežiace, `ls --all` (`-a`) = aj zastavené (*Exited*). Kontajner identifikuješ **ID** (stačí jednoznačný začiatok) alebo **menom** (`--name`, inak vymyslí Docker, napr. `charming_ganguli`).
@@ -169,37 +168,4 @@ Spadnutý kontajner sa hneď zmaže — aj s dátami a anonymnými zväzkami, a 
 
 ## Cvičenia
 
-### 3.1 · Životopis jedného kontajnera
-
-Spusti `bletvaska/weather` na pozadí pod menom `weather`. Pozri logy posledných 5 riadkov, zastav ho, nájdi ho medzi zastavenými, znova ho spusti, pripoj sa naň a ukonči ho cez `Ctrl+C`. Nakoniec ho zmaž.
-
-<p class="practises">Precvičíš: `-d`, `logs --tail`, `stop`, `ls --all`, `start`, `attach`, `rm`.</p>
-
-<Solution>
-```bash
-docker container run --detach --name weather bletvaska/weather
-docker container logs --tail 5 weather
-docker container stop weather
-docker container ls --all            # weather  Exited (0)
-docker container start weather
-docker container attach weather      # Ctrl+C → Shutting down
-docker container rm weather
-```
-</Solution>
-
-### 3.2 · Upratanie
-
-Spusti trikrát `hello-world` bez `--rm` a štvrtýkrát s `--rm`. Koľko kontajnerov je v `ls --all`? Uprac všetky zastavené jedným príkazom.
-
-<p class="practises">Precvičíš: `--rm`, `prune`.</p>
-
-<Solution>
-```bash
-for i in 1 2 3; do docker container run hello-world; done
-docker container run --rm hello-world
-docker container ls --all        # tri Exited kontajnery, ten s --rm tam nie je
-docker container prune           # y
-```
-
-Slajdy ukazujú aj ručný spôsob cez cyklus: `for id in $(docker container ls --quiet --all); do docker container rm "${id}"; done`.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Docker](/devops-notes/cvicenia/docker/#3--správa-kontajnerov): 2 cvičenia, spolu ~8 min.

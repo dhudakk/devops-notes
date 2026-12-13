@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 import Pipeline from '../../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -328,51 +327,4 @@ The manifests contain `${NAMESPACE}`, `${IMAGE_NAME}`, and other variables that 
 
 ## Exercises
 
-### 10.1 · Render the manifests locally
-
-No cluster needed: create a `k8s/` folder with `service.yaml` (from the chapter), set `NAMESPACE`, and run the deploy job's render loop. Then rename the variable to `NAMESPCE` (a typo) and see what you get.
-
-<p class="practises">Practises: `envsubst`, the render loop, debugging with `cat`.</p>
-
-<Solution>
-```bash
-export NAMESPACE=anna-telecoffee
-mkdir -p rendered
-for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
-grep namespace rendered/service.yaml
-#   namespace: anna-telecoffee
-
-unset NAMESPACE; export NAMESPCE=anna-telecoffee
-for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
-grep namespace rendered/service.yaml
-#   namespace:
-```
-
-With the typo `namespace` is left empty — `kubectl apply -n` would put the object into the namespace from `-n`, but the mistake is easy to miss. You can restrict `envsubst` to a list of variables: `envsubst '$NAMESPACE $IMAGE_NAME $IMAGE_TAG $INGRESS_HOST'` — it leaves every other `$…` alone.
-</Solution>
-
-### 10.2 · A ConfigMap for the app
-
-Add a ConfigMap `telecoffee-config` with the key `SPRING_PROFILES_ACTIVE: production` to `k8s/` and load it in the deployment through `envFrom` instead of `env`. Does anything change in the deploy job?
-
-<p class="practises">Practises: ConfigMap, `envFrom`, `kubectl apply -f rendered/`.</p>
-
-<Solution>
-```yaml title="k8s/configmap.yaml"
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: telecoffee-config
-  namespace: ${NAMESPACE}
-data:
-  SPRING_PROFILES_ACTIVE: "production"
-```
-
-```yaml title="k8s/deployment.yaml (container excerpt)"
-          envFrom:
-            - configMapRef:
-                name: telecoffee-config
-```
-
-The deploy job **doesn't change** — the render loop takes every `k8s/*.yaml` and `kubectl apply -f rendered/` applies the whole folder.
-</Solution>
+This chapter's exercises are on the [Exercises → Magenta CI/CD Workshop](/devops-notes/en/cvicenia/magenta-cicd/#10--kubernetes-and-caas) page with the rest of the course: 2 exercises, about 20 min in total.

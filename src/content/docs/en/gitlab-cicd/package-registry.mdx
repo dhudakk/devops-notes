@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - The **Package Registry** is a private package registry in the project — for Maven, npm, PyPI, Composer… The overview is in *Deploy → **Package registry***.
@@ -135,28 +134,4 @@ It contains `: ` — without quotes, YAML would read it as a key and value, not 
 
 ## Exercises
 
-### 18.1 · HelloWorld in the registry
-
-From the slides (Lab):
-
-- a pipeline with an image that has a JDK (the slide says `openjdk` — that image no longer exists, see [chapter 7](/devops-notes/en/gitlab-cicd/typy-pipeline/#an-image-with-java)),
-- create a `HelloWorld.java` file:
-
-  ```java
-  public class HelloWorld {
-      public static void main(String[] args) {
-          return;
-      }
-  }
-  ```
-
-- compile it (`javac HelloWorld.java`) and store `HelloWorld.class` in the Package Registry,
-- another job downloads it (`curl`) and runs it (`java HelloWorld`).
-
-<p class="practises">Practises: generic packages, `CI_JOB_TOKEN`, `CI_API_V4_URL`.</p>
-
-<Solution>
-The pipeline from the demo above, with `HelloWorld.java` from the task. (The slide had `return 0;` — that wouldn't compile in a `void` method, hence `return;`.) The program prints nothing, but `java HelloWorld` ends with exit code 0 and the job passes.
-
-The instructor didn't set this exercise on the course — the steps are the same as in the demo.
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#18--package-registry) page with the rest of the course: 1 exercise, about 20 min in total.

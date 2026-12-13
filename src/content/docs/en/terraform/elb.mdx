@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - The **`opentelekomcloud`** provider is tailored to OTC (T Cloud); `openstack` is generic. The login is the same (the same project). Only `opentelekomcloud` has the v3 load balancer. The two can be combined.
@@ -239,81 +238,4 @@ Comment out the content of `elb.tf`, or rename the file so it doesn't end in `.t
 
 ## Exercises
 
-### 10.1 · A third node with a lower weight
-
-Put a third VM `<IP_VM3>` behind the load balancer so it gets half the traffic of each of the others. What does the plan show?
-
-<p class="practises">Practises: `for_each` over a map, weights.</p>
-
-<Solution>
-
-```hcl
-  ip_map = {
-    "node1" = { ip = "<IP_VM1>", weight = 2 }
-    "node2" = { ip = "<IP_VM2>", weight = 2 }
-    "node3" = { ip = "<IP_VM3>", weight = 1 }
-  }
-```
-
-The plan: `node3` *will be created*, `node1` and `node2` *updated in-place* (weight 1 → 2). Weights are relative. At 2 : 2 : 1, `node3` gets a fifth of the requests and the others two fifths each. (The VM on `<IP_VM3>` must exist, with Apache and the rules.)
-
-</Solution>
-
-### 10.2 · A map, locally
-
-Locally: from the map `{ web = { port = 80, popis = "Apache" }, app = { port = 8080, popis = "Tomcat" } }` use `for_each` to create files `web.txt` and `app.txt` with the text "Apache na porte 80"…
-
-<p class="practises">Practises: `for_each` over a map of objects, `each.value.attribute`.</p>
-
-<Solution>
-
-```hcl
-locals {
-  sluzby = {
-    web = { port = 80, popis = "Apache" }
-    app = { port = 8080, popis = "Tomcat" }
-  }
-}
-
-resource "local_file" "sluzba" {
-  for_each = local.sluzby
-  filename = "${path.module}/${each.key}.txt"
-  content  = "${each.value.popis} na porte ${each.value.port}\n"
-}
-```
-
-```bash
-terraform apply && cat web.txt     # Apache na porte 80
-```
-
-</Solution>
-
-### 10.3 · Two providers in one directory
-
-Write a `provider.tf` that lets one directory use both `openstack_compute_instance_v2` and `opentelekomcloud_lb_loadbalancer_v3`, with credentials from environment variables.
-
-<p class="practises">Practises: several providers in `required_providers`.</p>
-
-<Solution>
-
-```hcl
-terraform {
-  required_providers {
-    openstack = {
-      source  = "terraform-provider-openstack/openstack"
-      version = "~> 1.48.0"
-    }
-    opentelekomcloud = {
-      source  = "opentelekomcloud/opentelekomcloud"
-      version = "1.37.15"
-    }
-  }
-}
-
-provider "openstack" {}
-provider "opentelekomcloud" {}
-```
-
-Both read `OS_AUTH_URL`, `OS_USERNAME`, `OS_PASSWORD`, `OS_PROJECT_ID` (or `OS_TENANT_ID`), `OS_USER_DOMAIN_NAME`, `OS_REGION_NAME`. `terraform init` downloads both.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Terraform](/devops-notes/en/cvicenia/terraform/#10--load-balancer) page with the rest of the course: 3 exercises, about 30 min in total.

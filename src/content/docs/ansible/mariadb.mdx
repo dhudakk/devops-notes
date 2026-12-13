@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - **`lineinfile`** zaistí jeden riadok v súbore (`path`, `line`, `state`, `insertafter`/`insertbefore`, `regexp`). Druhý beh riadok nepridá znova. **`blockinfile`** vloží viacriadkový blok medzi značky `# BEGIN/END ANSIBLE MANAGED BLOCK`.
@@ -378,60 +377,4 @@ Skúšobný beh — pripojí sa a vyhodnotí úlohy, ale nič nezmení.
 
 ## Cvičenia
 
-### 15.1 · Rola mariadb_conf
-
-Vytvor rolu `mariadb_conf` podľa zadania: phpMyAdmin + `lineinfile`, PyMySQL, heslo, `.my.cnf`, `mysql_user` pre štyri hosty, anonymní používatelia, databáza `test`, všetko iba raz. Spusti dvakrát a over prihlásenie `sudo mysql` aj `http://<IP>/phpmyadmin`.
-
-<p class="practises">Precvičíš: `lineinfile`, kolekcie, `set_fact` + lookup, `template`, `mysql_user` s `loop`, `stat`, blok s `when`.</p>
-
-<Solution>
-
-Úlohy sú v tejto kapitole (časti *phpMyAdmin a lineinfile* a *Iba raz — stat a blok*). Playbook:
-
-```yaml title="lamp_install.yml"
-- name: Install LAMP
-  hosts:
-    - ubuntu
-  vars_files:
-    - vars/secrets.yml
-  roles:
-    - lamp
-    - mariadb_conf
-```
-
-```bash
-ansible-galaxy collection install community.mysql
-ansible-playbook lamp_install.yml          # Print new root password: …
-ansible-playbook lamp_install.yml          # Print info to user: No change to root password
-ansible ubuntu -b -a "mysql -e 'SELECT user, host FROM mysql.user'"   # root cez /root/.my.cnf
-```
-
-Inštalácia `phpmyadmin` trvá dlhšie. Modul `apt` ju spúšťa neinteraktívne (`DEBIAN_FRONTEND=noninteractive`), takže otázky inštalátora dostanú predvolené odpovede.
-
-</Solution>
-
-### 15.2 · Heslo cez openssl s `creates`
-
-Prepíš generovanie hesla na `openssl rand -base64 12` s `register`, ktorý sa nespustí, ak `/root/.my.cnf` existuje.
-
-<p class="practises">Precvičíš: `command` s `creates`, `args`, `register.stdout`.</p>
-
-<Solution>
-
-```yaml
-- name: Generate new root password
-  become: yes
-  ansible.builtin.command:
-    cmd: openssl rand -base64 12
-    creates: /root/.my.cnf
-  register: root_pass_out
-
-- name: Use it
-  ansible.builtin.set_fact:
-    root_pass: "{{ root_pass_out.stdout }}"
-  when: root_pass_out is changed
-```
-
-Keď súbor existuje, `command` sa preskočí (`ok`, `rc` neexistuje). Preto podmienka `is changed` pri ďalšej úlohe.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Ansible](/devops-notes/cvicenia/ansible/#15--mariadb): 2 cvičenia, spolu ~55 min.

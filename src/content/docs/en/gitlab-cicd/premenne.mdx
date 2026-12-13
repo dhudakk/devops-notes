@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - GitLab gives every job **predefined** variables: `$CI_JOB_NAME`, `$CI_JOB_STAGE`, `$CI_PIPELINE_ID`, `$CI_COMMIT_REF_SLUG`…
@@ -197,33 +196,4 @@ The variable is available only to pipelines on protected branches and tags.
 
 ## Exercises
 
-### 8.1 · Variables in three places
-
-Create a project with a job that prints `$CI_JOB_NAME`, a global variable `APP`, its overridden value in the job, a project variable `KEYAPI` (type Variable, visible), and `SUBOR` (type File). Then run the pipeline by hand with a different `KEYAPI` value.
-
-<p class="practises">Practises: `variables`, *Settings → CI/CD → Variables*, *New pipeline*.</p>
-
-<Solution>
-*Settings → CI/CD → Variables → Add variable*: `KEYAPI` (Variable, Visible, value e.g. `https://example.com`), `SUBOR` (File, Visible, value e.g. `skolenie devops`).
-
-```yaml title=".gitlab-ci.yml"
-image: busybox
-
-variables:
-  APP: "super app"
-
-vypis:
-  variables:
-    APP: "ina hodnota"
-  script:
-    - echo "$CI_JOB_NAME"
-    - echo "$APP"
-    - echo "$KEYAPI"
-    - echo "$SUBOR"      # path to the file
-    - cat "$SUBOR"       # content
-```
-
-The log: `vypis`, `ina hodnota`, the URL, the path to the temporary file, `skolenie devops`. Then *Build → Pipelines → New pipeline*, a `KEYAPI` variable with another value → the log shows the new one.
-
-If you leave *Protect variable* on, the variables exist only on a protected branch (`main`).
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#8--variables) page with the rest of the course: 1 exercise, about 15 min in total.

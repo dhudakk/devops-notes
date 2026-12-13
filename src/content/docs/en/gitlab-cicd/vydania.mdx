@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A **tag** labels the state of all the repository's files with one name (e.g. `v1.0`) instead of commit hashes.
@@ -120,17 +119,4 @@ The link text — any name under which the URL is shown.
 
 ## Exercises
 
-### 17.1 · Releases
-
-From the slides (Lab):
-
-- create a manual release of your favourite project,
-- create a release from CI in another project.
-
-<p class="practises">Practises: *Tags*, *Releases*, `release`, `rules`.</p>
-
-<Solution>
-By hand: *Code → Tags → New tag* (`v1.0`, a message) → *Deploy → Releases → New release* (tag `v1.0`, title, notes, a link) → *Create release*.
-
-From CI: add the `ios-release` job from the demo (with the `release-cli` image) to the pipeline and run *New pipeline* with a `RELEASE` variable = `true`. A release named after the commit appears in *Deploy → Releases*.
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#17--tags-and-releases) page with the rest of the course: 1 exercise, about 10 min in total.

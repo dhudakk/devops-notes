@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - `helm create hello-world` vytvorí **kostru chartu** — `Chart.yaml`, `values.yaml`, `charts/`, `templates/` (s ukážkovým Nginxom), `.helmignore`.
@@ -323,53 +322,4 @@ Zoznam vzorov súborov, ktoré `helm package` do archívu nezahrnie (napr. `.git
 
 ## Cvičenia
 
-### 8.1 · Hello World od kostry po balík
-
-Vytvor chart `hello-world`, skontroluj ho linterom, vyrenderuj službu s menom releasu `demo` a portom 8000, nainštaluj ho ako `hello`, zabaľ ho a sprav upgrade z archívu.
-
-<p class="practises">Precvičíš: `helm create`, `lint`, `template --show-only --set`, `install` z priečinka, `package`, `upgrade` z archívu.</p>
-
-<Solution>
-
-```bash
-helm create hello-world
-helm lint hello-world
-helm template demo hello-world --show-only templates/service.yaml --set service.port=8000
-helm install hello ./hello-world
-helm package hello-world
-helm upgrade hello hello-world-0.1.0.tgz
-helm list                     # hello, REVISION 2
-helm test hello               # spustí test-connection
-```
-
-</Solution>
-
-### 8.2 · Zapni Ingress
-
-V charte `hello-world` zapni Ingress pre hostiteľa `hello.local` tak, aby si to overil bez inštalácie. Pozri sa do `values.yaml`, ako vyzerá sekcia `ingress`.
-
-<Solution variant="hint">
-V `values.yaml` je `ingress.hosts` zoznam s kľúčmi `host` a `paths`. Cez `--set` sa prvok zoznamu zapíše indexom: `ingress.hosts[0].host=…`.
-</Solution>
-
-<Solution>
-
-```bash
-grep -n -A12 '^ingress:' hello-world/values.yaml
-helm template demo hello-world --show-only templates/ingress.yaml \
-  --set ingress.enabled=true --set 'ingress.hosts[0].host=hello.local'
-```
-
-Vo výstupe je `kind: Ingress`, meno `demo-hello-world` a pravidlo pre `hello.local`. Indexy v `--set` daj do úvodzoviek, aby shell nebral `[0]` ako vzor.
-
-</Solution>
-
-### 8.3 · Rozbi chart
-
-V kópii chartu urob dve chyby: v jednej šablóne zmaž `{{`, v druhej napíš `.values` namiesto `.Values`. Čo povie `helm lint`, `helm template` a `helm install --dry-run=client`?
-
-<Solution>
-
-Všetky tri chartu odmietnu. `helm lint` vypíše `[ERROR]` s menom súboru a riadkom (`parse error … unexpected {{end}}`, `nil pointer evaluating interface {}.ingress`). `helm template` aj `install` skončia chybou renderovania — do klastra sa nič nepošle. Preto sa oplatí púšťať `helm lint` a `helm template` pred každou inštaláciou.
-
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Helm](/devops-notes/cvicenia/helm/#8--vlastný-chart): 3 cvičenia, spolu ~25 min.

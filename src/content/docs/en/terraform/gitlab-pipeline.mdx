@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - The manifests live in **`manifest/<directory>/`**, `.gitlab-ci.yml` in the repository **root**. Every directory has its own `backend.tf` with a new UUID.
@@ -335,58 +334,4 @@ The `opentelekomcloud` provider doesn't have it — the disk is `opentelekomclou
 
 ## Exercises
 
-### 12.1 · A second VM in the pipeline
-
-Add `manifest/02-simple_instance` with the second IP to the repository, and jobs for it to `.gitlab-ci.yml`. What do you have to change?
-
-<p class="practises">Practises: copying a project, a new UUID, jobs in `.gitlab-ci.yml`.</p>
-
-<Solution>
-
-```bash
-cp -r manifest/01-simple_instance manifest/02-simple_instance
-uuidgen    # → a new key in manifest/02-simple_instance/backend.tf
-```
-
-In `02`: `locals.tf` → `<IP_VM2>`, `instance.tf` → VM name `student-vm02`. In `.gitlab-ci.yml` copy both jobs and change `01-simple_instance` to `02-simple_instance` everywhere (in `changes`, `artifacts`, and `needs` too):
-
-```yaml
-plan:02-simple:
-  stage: plan_vm
-  script:
-    - cd ./manifest/02-simple_instance
-    - terraform init
-    - terraform plan -out=$PLAN
-  artifacts:
-    paths:
-      - ./manifest/02-simple_instance/$PLAN
-  only:
-    changes:
-      - manifest/02-simple_instance/**/*
-    refs:
-      - merge_requests
-      - main
-```
-
-That's the day 4 task.
-
-</Solution>
-
-### 12.2 · A pipeline plan, locally
-
-Without GitLab, simulate two jobs: in one directory run `plan -out=plan.tfplan` (the project from exercise 2.1), copy the whole directory elsewhere (like an artifact + checkout), and there run `init` and `apply -input=false plan.tfplan`.
-
-<p class="practises">Practises: handing a plan between jobs, `-input=false`.</p>
-
-<Solution>
-
-```bash
-cd job1 && terraform init && terraform plan -out=plan.tfplan
-cp -r ../job1 ../job2 && cd ../job2 && rm -rf .terraform
-terraform init
-terraform apply -input=false plan.tfplan
-```
-
-A plan is tied to the state. If the state changes between plan and apply (another apply), Terraform reports *Saved plan is stale* and you have to plan again. With a local state you must copy it along with the plan. In the pipeline the state is in S3, so both jobs see the same one.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Terraform](/devops-notes/en/cvicenia/terraform/#12--pipeline-for-terraform) page with the rest of the course: 2 exercises, about 30 min in total.

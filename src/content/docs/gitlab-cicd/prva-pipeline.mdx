@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - Pipeline je opísaná v súbore **`.gitlab-ci.yml`** v koreni repozitára. Je to YAML — **záleží na odsadení**.
@@ -187,40 +186,4 @@ Každý job beží v čistom, izolovanom Docker kontajneri.
 
 ## Cvičenia
 
-### 2.1 · Ahoj svet
-
-Zo slajdov (Lab): vytvor nový projekt a v ňom `.gitlab-ci.yml`:
-
-- použi Docker obraz `busybox`,
-- job sa volá `welcome`,
-- skript vypíše `echo "Ahoj svet"`.
-
-Commitni a pozri sa na výsledok pipeline a log jobu.
-
-<p class="practises">Precvičíš: `.gitlab-ci.yml`, `image`, `script`, Pipeline editor.</p>
-
-<Solution variant="hint">
-Stačí `image` a jeden job so `script`. `stages` nepotrebuješ.
-</Solution>
-
-<Solution>
-```yaml title=".gitlab-ci.yml"
-image: busybox
-
-welcome:
-  script:
-    - echo "Ahoj svet"
-```
-
-Job nemá `stage`, takže je v stage `test`. V *Build → Pipelines* klikni na pipeline a na job `welcome` — v logu je `$ echo "Ahoj svet"` a pod ním `Ahoj svet`.
-</Solution>
-
-### 2.2 · Commit bez pipeline
-
-Uprav `README.md` tak, aby sa pipeline nespustila. Over v *Build → Pipelines*.
-
-<p class="practises">Precvičíš: `[skip ci]`.</p>
-
-<Solution>
-Do commit správy napíš napr. `Update README [skip ci]`. V zozname pipeline pribudne pipeline so stavom *skipped*.
-</Solution>
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → GitLab CI/CD](/devops-notes/cvicenia/gitlab-cicd/#2--prvá-pipeline): 2 cvičenia, spolu ~7 min.

@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 import Pipeline from '../../../../components/Pipeline.astro';
 
 <KeyPoints>
@@ -207,45 +206,4 @@ In the project under **Deploy → Container Registry → terraform**. The pipeli
 
 ## Exercises
 
-### 11.1 · The image, locally
-
-If you have Docker, build the image from the `Dockerfile` locally and check the tool versions.
-
-<p class="practises">Practises: `Dockerfile`, `docker build`.</p>
-
-<Solution>
-
-```bash
-docker build -t terraform:1.5.7-alpine .
-docker run --rm terraform:1.5.7-alpine terraform version
-# Terraform v1.5.7
-docker run --rm terraform:1.5.7-alpine ansible --version
-```
-
-On a Mac with Apple Silicon add `--platform linux/amd64` — the `Dockerfile` downloads `linux_amd64` binaries.
-
-</Solution>
-
-### 11.2 · Build rules
-
-Change `rules` so the image is also built when a file `requirements.yml` changes, and never on `main`.
-
-<p class="practises">Practises: `rules`, `changes`, `$CI_COMMIT_BRANCH`.</p>
-
-<Solution>
-
-```yaml
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-      when: never
-    - if: $CI_COMMIT_BRANCH == "docker_image_alpine" && $CI_PIPELINE_SOURCE == "web"
-    - if: $CI_COMMIT_BRANCH == "docker_image_alpine"
-      changes:
-        - Dockerfile
-        - .gitlab-ci.yml
-        - requirements.yml
-```
-
-Rules are evaluated top-down — the first one that matches decides. `when: never` excludes the job.
-
-</Solution>
+This chapter's exercises are on the [Exercises → Terraform](/devops-notes/en/cvicenia/terraform/#11--gitlab-and-docker-image) page with the rest of the course: 2 exercises, about 20 min in total.

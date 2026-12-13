@@ -10,7 +10,6 @@ sidebar:
 
 import KeyPoints from '../../../../components/KeyPoints.astro';
 import Question from '../../../../components/Question.astro';
-import Solution from '../../../../components/Solution.astro';
 
 <KeyPoints>
 - A **webhook** is the opposite direction to a trigger: when something **happens** in the project, GitLab calls an **external URL** (HTTP POST).
@@ -61,7 +60,7 @@ https://gitlab.com/api/v4/projects/<ID_B>/ref/main/trigger/pipeline?token=<TOKEN
 - `main` — the branch in project B,
 - `<TOKEN_B>` — project B's trigger token.
 
-The same result as [a job with curl](/devops-notes/en/gitlab-cicd/triggre/#142--a-pipeline-from-another-project), but without a job — project A doesn't even need a `.gitlab-ci.yml`.
+The same result as [a job with curl](/devops-notes/en/cvicenia/gitlab-cicd/#142--a-pipeline-from-another-project), but without a job — project A doesn't even need a `.gitlab-ci.yml`.
 
 ## Test yourself
 
@@ -87,19 +86,4 @@ Create a trigger token in B. In A, add a webhook on *Push events* with the URL `
 
 ## Exercises
 
-### 16.1 · A webhook runs another project
-
-From the slides (Lab): in project (1), create a webhook that runs the pipeline of another project (2) on a push or commit.
-
-- add a trigger token in project 2,
-- the URL: `$CI_API_V4_URL/projects/<ID>/ref/main/trigger/pipeline?token=<TOKEN>`.
-
-<p class="practises">Practises: *Webhooks*, *Pipeline trigger tokens*.</p>
-
-<Solution>
-1. Project 2: *Settings → CI/CD → Pipeline trigger tokens → Add new token*. Below the token is the *Use webhook* example — copy the URL and fill in the token and branch (`main`/`master`). Project 2 needs a `.gitlab-ci.yml`.
-2. Project 1 (can be completely empty, with no pipeline): *Settings → Webhooks → Add new webhook* — the URL from step 1, *Trigger: Push events* → *Add webhook*.
-3. Add a file to project 1. Project 2's *Build → Pipelines* gains a pipeline started by the trigger.
-
-The token and the webhook are in different menus: the token in the target project's *CI/CD*, the webhook in the source project's *Webhooks*.
-</Solution>
+This chapter's exercises are on the [Exercises → GitLab CI/CD](/devops-notes/en/cvicenia/gitlab-cicd/#16--webhooks) page with the rest of the course: 1 exercise, about 10 min in total.
