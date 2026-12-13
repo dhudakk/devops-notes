@@ -1,0 +1,119 @@
+---
+title: Príprava na tri dni
+description: Výber cvičení na TAC, ktorý zvládneš za približne 11 hodín. Na každý nástroj kostra, sada na čas s rovnakým limitom ako na skúške a krátke precvičovanie. Aj ako si pripraviť prostredie.
+kind: tac
+sidebar:
+  order: 1
+  label: Príprava na tri dni
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import PrepBlock from '../../../components/PrepBlock.astro';
+import PrepSummary from '../../../components/PrepSummary.astro';
+
+<KeyPoints>
+- Zo všetkých cvičení je tu iba výber, ktorý zodpovedá úlohám na TAC — spolu približne **11 hodín** na tri dni.
+- Pri každom nástroji: **kostra** (10 min) → **sada na čas** s rovnakým limitom ako na skúške → **precvičovanie**.
+- Sadu na čas rob **prvú**. Hneď zistíš, kde stojíš, a precvičovanie potom smeruje tam, kde to nešlo.
+- Ak si sadu na čas stihol s rezervou, precvičovanie pri tom nástroji preleť a čas daj slabšiemu nástroju.
+</KeyPoints>
+
+<PrepSummary />
+
+Časy sú odhady pre niekoho, kto látku z kurzu pozná a píše riešenie sám. Odkaz pri cvičení vedie na zadanie aj riešenie na stránke [Cvičenia](/devops-notes/cvicenia/).
+
+## Ako na to
+
+1. **Kostra.** Prečítaj kostru nástroja, aby si vedel, čo kde nájdeš. Nauč sa ju naspamäť iba v hrubých rysoch.
+2. **Na čas.** Zapni stopky na limit zo skúšky a rob sadu bez riešení. Môžeš pozerať do kostry a ťaháka. Keď limit vyprší, dokonči úlohu, ale zapíš si, koľko ti chýbalo a kde si sa zasekol.
+3. **Precvičovanie.** Ide hlavne o to, čo nebolo v sade na čas. Keď sa zasekneš na viac ako päť minút, otvor riešenie, pochop ho a napíš znova sám.
+4. **Zápis chýb.** Každú chybu, ktorá ťa zdržala, si zapíš jedným riadkom. Tretí deň večer si ich prečítaj — to je tvoj osobný ťahák na skúšku.
+
+## Deň 1 · Git a Docker
+
+### Prostredie
+
+<PrepBlock id="setup" />
+
+Všetko pobeží na tvojom počítači. Na GitLab potrebuješ projekt s runnerom — v Magenta CI/CD (obrazy zo zrkadla `<mirror>/hub.docker.com/…`, tag runnera) alebo na gitlab.com.
+
+```bash title="Nástroje (macOS)" wrap
+brew install kubectl k3d ansible hashicorp/tap/terraform
+# Docker Desktop (alebo Colima) musí bežať
+docker run --rm hello-world
+k3d cluster create tac          # Kubernetes (K3s) v Dockeri, ako na kurze
+kubectl get nodes
+terraform version
+```
+
+Na Ansible stačia tri kontajnery Ubuntu namiesto virtuálok. Ansible sa k nim pripája cez Docker, nie cez SSH:
+
+```bash title="Hosty pre Ansible" wrap
+for h in web1 web2 db1; do
+  docker run -d --name $h ubuntu:24.04 sleep infinity
+  docker exec $h sh -c 'apt-get update && apt-get install -y python3 sudo'
+done
+```
+
+```ini title="hosts" wrap
+[web]
+web1
+web2
+
+[db]
+db1
+
+[all:vars]
+ansible_connection=community.docker.docker
+```
+
+`ansible all -m ping` má vrátiť `pong` z troch hostov. Mená skupín v cvičeniach (`webservers`, `dbservers`) si prispôsob. V kontajneri nebeží systemd, takže modul `service` tu nefunguje — cvičenia v tomto pláne ho nepotrebujú.
+
+Pri Git cvičeniach s „druhým clonom“ naklonuj ten istý projekt ešte raz do iného priečinka: `git clone <url> kolega`. Wheel pre Docker 13.1 stiahneš podľa kapitoly [Balenie aplikácie](/devops-notes/docker/balenie-aplikacie/).
+
+### Git
+
+<PrepBlock id="git" />
+
+### Docker
+
+<PrepBlock id="docker" />
+
+## Deň 2 · GitLab a Kubernetes
+
+### GitLab CI/CD
+
+V precvičovaní sú aj cvičenia z kurzu Magenta CI/CD: `rules`, `extends`, Kaniko a prostredia sa v úlohe zídu, lebo pobeží práve tam.
+
+<PrepBlock id="gitlab" />
+
+### Kubernetes
+
+<PrepBlock id="kubernetes" />
+
+## Deň 3 · Ansible, Terraform a záver
+
+### Ansible
+
+<PrepBlock id="ansible" />
+
+### Terraform
+
+Všetko okrem 4.2 beží lokálne s providerom `hashicorp/local`. Pri 4.2 (VM v OTC) stačí `terraform init` a `terraform validate` — bez prístupu do cloudu `plan` neprejde.
+
+<PrepBlock id="terraform" />
+
+### Záver
+
+<PrepBlock id="final" />
+
+Ak ti ostane čas, zopakuj sadu na čas pri nástroji, kde si limit prekročil najviac.
+
+## Čo sa do plánu nedostalo
+
+- **Teória a otázky na premýšľanie** (napr. Docker 1.1, Terraform 1.2) — na skúške sú iba praktické úlohy.
+- **Inštalácia a infraštruktúra** — vlastný runner, SSH kľúče, AWX, Portainer, vlastný register. Na TAC je prostredie pripravené.
+- **Cvičenia, ktoré potrebujú cloud alebo stroje z kurzu** (VM, disky a load balancer v OTC, RHEL). Princíp si precvičíš lokálne.
+- **Dlhé nadstavby** (Ansible rola `mariadb_conf`, perzistencia v Kubernetes, Ingress) — užitočné, ale na základnú úroveň skúšky sa neoplatia v pomere k času.
+
+Všetky sú stále na stránke [Cvičenia](/devops-notes/cvicenia/). Keď chceš rýchlo nájsť riešenie konkrétnej veci, hľadaj tam.

@@ -13,7 +13,7 @@ Each course also has an overview (chapter list), a one-page **cheat sheet**, and
 
 Two sections sit above the courses in the sidebar:
 
-- **TAC** (`tac/`) — prep for the TAC exam: the format, a study plan, a timed dress rehearsal, and one page of copy-ready skeletons per tool (`kind: tac`).
+- **TAC** (`tac/`) — prep for the TAC exam: the format, a three-day prep plan (`priprava.mdx`, exercise picks in `src/lib/prep.ts`, rendered by `PrepBlock` / `PrepSummary` with times read from the Exercises pages), and one page of copy-ready skeletons per tool (`kind: tac`).
 - **Exercises** (`cvicenia/`) — every course's exercises on one page (`cvicenia/<course>.mdx`, `kind: exercises`), grouped by chapter, each with a `<Duration min={N} />` time estimate. Chapters keep only a link to their section there.
 
 ## Local development

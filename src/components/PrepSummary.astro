@@ -1,0 +1,49 @@
+---
+import { formatMinutes, toLang } from '../lib/notes';
+import { loadBlock, prepDays } from '../lib/prep';
+
+const lang = toLang(Astro.locals.starlightRoute.lang);
+const text =
+  lang === 'en'
+    ? { day: 'Day', what: 'What', time: 'Time', total: 'All three days' }
+    : { day: 'Deň', what: 'Čo', time: 'Čas', total: 'Všetky tri dni' };
+
+const days = await Promise.all(
+  prepDays.map(async (d) => {
+    const blocks = await Promise.all(d.blocks.map((id) => loadBlock(id, lang)));
+    return {
+      day: d.day,
+      what: blocks.map((b) => b.block.label[lang]).join(', '),
+      total: blocks.reduce((a, b) => a + b.total, 0),
+    };
+  }),
+);
+const total = days.reduce((a, d) => a + d.total, 0);
+---
+
+<table>
+  <thead>
+    <tr>
+      <th>{text.day}</th>
+      <th>{text.what}</th>
+      <th>{text.time}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {
+      days.map((d) => (
+        <tr>
+          <td>{d.day}</td>
+          <td>{d.what}</td>
+          <td>~{formatMinutes(d.total)}</td>
+        </tr>
+      ))
+    }
+  </tbody>
+  <tfoot>
+    <tr>
+      <td colspan="2"><strong>{text.total}</strong></td>
+      <td><strong>~{formatMinutes(total)}</strong></td>
+    </tr>
+  </tfoot>
+</table>
