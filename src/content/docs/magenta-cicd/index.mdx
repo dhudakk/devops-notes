@@ -1,0 +1,35 @@
+---
+title: Magenta CI/CD workshop
+description: Trojdňový hands-on workshop Magenta CICD (11.–13. 11. 2026). Aplikácia TeleCoffee od prenosu do Gitu cez build, testy, publikovanie do Artifactory, merge requesty, bezpečnostné skeny, Docker obraz cez Kaniko a organizáciu pipeline až po nasadenie na Kubernetes (CaaS@DTIT), prostredia so Stop tlačidlom a Keysmith namiesto uložených tokenov.
+kind: overview
+sidebar:
+  order: 0
+  label: Prehľad kurzu
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+import ChapterList from '../../../components/ChapterList.astro';
+
+Workshop beží na firemnej platforme **Magenta CICD** (GitLab, Artifactory, XRay, CI/CD Portal, Keysmith, CaaS@DTIT). Veľa tém sa prekrýva s kurzom [GitLab CI/CD](/devops-notes/gitlab-cicd/) — tu sú v podaní workshopu a s firemnými nástrojmi. Poznámky sú zo slajdov (záznam prechádzania prezentácií bez zvuku) a z môjho projektu v GitLabe.
+
+:::note[Zástupné mená]
+Interné adresy a mená sú v kóde nahradené: `<mirror>` (dôveryhodné zrkadlo obrazov v Artifactory), `<artifactory>`, `<gitlab>`, `<team>` (predpona repozitárov tímu v Artifactory), `<runner-tag>`, `<meno>` (meno účastníka), `<namespace>`, `<caas-domain>`, `<cluster-issuer>` a `service_account_<group>_<account>`.
+:::
+
+## Kapitoly
+
+<ChapterList course="magenta-cicd" />
+
+## Na opakovanie
+
+<CardGrid>
+  <LinkCard title="Ťahák" description="Zrkadlo, kostra pipeline, Kaniko, Keysmith, deploy so Stop tlačidlom, rules a pasce na jednej stránke." href="/devops-notes/magenta-cicd/tahak/" />
+  <LinkCard title="Zdroje" description="Záznam slajdov, môj projekt v GitLabe, z čoho je ktorá kapitola, čo bolo overené a opravy oproti slajdom." href="/devops-notes/magenta-cicd/zdroje/" />
+</CardGrid>
+
+## Priebeh workshopu
+
+0. **Predštúdium** (samoštúdium, 45–60 min) — DevOps a CI/CD, metriky DORA, nástroje Magenta CICD, pojmy Git, kontajnery a Kubernetes.
+1. **Deň 1 — Foundations** — úvod a príbeh TeleCoffee (1.1), GitLab: skupiny, roly, vetvy, chránená `main`, SSH, prenos kódu do GitLabu, CI/CD premenné (1.2), prvá pipeline: zrkadlo obrazov, stage a joby, runnery, `default`/`extends`, artefakty, JUnit a oprava krehkého testu (1.3), Artifactory: repozitáre, service accounty, publikovanie z Gradle (1.4), merge requesty, review, schvaľovanie a ochrana `main` (1.5). Na záver živé ladenie rozbitej pipeline.
+2. **Deň 2 — Security & Containers** — shift-left, Secret Detection, SAST, Dependency Scanning, Renovate, GitGuardian a Secret Push Protection, politiky (2.2), kontajnery, multi-stage Dockerfile, Kaniko, tagovanie a hardened obrazy (2.3), Docker repozitáre v Artifactory, prihlásenie Kaniko, XRay (2.4), `include`, CI/CD Catalog, `needs`, `rules`, cache (2.5).
+3. **Deň 3 — Deployment & Operations** — Kubernetes a CaaS@DTIT, manifesty pre Gatekeeper, kubeconfig, deploy job s `envsubst` a pull secret (3.2), prostredia, ručná brána, stratégie nasadenia, rollback a Stop tlačidlo (3.3), CI/CD Portal a Keysmith (3.4), kompletná pipeline, optimalizácia, GitOps a roadmapa (3.5).

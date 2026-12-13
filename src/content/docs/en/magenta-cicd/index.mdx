@@ -1,0 +1,35 @@
+---
+title: Magenta CI/CD Workshop
+description: A three-day hands-on Magenta CICD workshop (11–13 Nov 2026). The TeleCoffee app from moving it into Git, through build, tests, publishing to Artifactory, merge requests, security scans, a Docker image with Kaniko, and organising the pipeline, to deploying on Kubernetes (CaaS@DTIT), environments with a Stop button, and Keysmith instead of stored tokens.
+kind: overview
+sidebar:
+  order: 0
+  label: Course overview
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+import ChapterList from '../../../../components/ChapterList.astro';
+
+The workshop runs on the company platform **Magenta CICD** (GitLab, Artifactory, XRay, CI/CD Portal, Keysmith, CaaS@DTIT). Many topics overlap with the [GitLab CI/CD](/devops-notes/en/gitlab-cicd/) course — here they come as the workshop taught them, with the company tools. The notes come from the slides (a silent recording of me paging through the presentations) and from my GitLab project.
+
+:::note[Placeholders]
+Internal addresses and names in the code are replaced: `<mirror>` (the trusted image mirror in Artifactory), `<artifactory>`, `<gitlab>`, `<team>` (the team's Artifactory repository prefix), `<runner-tag>`, `<name>` (the participant's name), `<namespace>`, `<caas-domain>`, `<cluster-issuer>`, and `service_account_<group>_<account>`.
+:::
+
+## Chapters
+
+<ChapterList course="magenta-cicd" />
+
+## For revision
+
+<CardGrid>
+  <LinkCard title="Cheat sheet" description="The mirror, the pipeline skeleton, Kaniko, Keysmith, deploy with a Stop button, rules, and the pitfalls on one page." href="/devops-notes/en/magenta-cicd/tahak/" />
+  <LinkCard title="Sources" description="The slide recording, my GitLab project, where each chapter comes from, what was checked, and corrections to the slides." href="/devops-notes/en/magenta-cicd/zdroje/" />
+</CardGrid>
+
+## How the workshop went
+
+0. **Pre-study** (self-study, 45–60 min) — DevOps and CI/CD, the DORA metrics, the Magenta CICD tools, Git, container, and Kubernetes concepts.
+1. **Day 1 — Foundations** — introduction and the TeleCoffee story (1.1); GitLab: groups, roles, branches, a protected `main`, SSH, moving code into GitLab, CI/CD variables (1.2); the first pipeline: the image mirror, stages and jobs, runners, `default`/`extends`, artifacts, JUnit, and fixing a brittle test (1.3); Artifactory: repositories, service accounts, publishing from Gradle (1.4); merge requests, review, approvals, and protecting `main` (1.5). Finally, live debugging of a broken pipeline.
+2. **Day 2 — Security & Containers** — shift-left, Secret Detection, SAST, Dependency Scanning, Renovate, GitGuardian and Secret Push Protection, policies (2.2); containers, a multi-stage Dockerfile, Kaniko, tagging, and hardened images (2.3); Docker repositories in Artifactory, Kaniko authentication, XRay (2.4); `include`, the CI/CD Catalog, `needs`, `rules`, cache (2.5).
+3. **Day 3 — Deployment & Operations** — Kubernetes and CaaS@DTIT, manifests for Gatekeeper, the kubeconfig, a deploy job with `envsubst` and a pull secret (3.2); environments, a manual gate, deployment strategies, rollback, and the Stop button (3.3); the CI/CD Portal and Keysmith (3.4); the complete pipeline, optimisation, GitOps, and the roadmap (3.5).

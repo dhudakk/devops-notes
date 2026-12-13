@@ -1,0 +1,209 @@
+---
+title: Merge requesty
+description: Modul 1.5 — čo je merge request, vytvorenie z UI aj cez git push -o, MR pipeline a premenné MR, zásady code review, AI review (GitLab Duo, StabilityBot), pravidlá schvaľovania, merge checks a ochrana main.
+kind: chapter
+day: 1
+sidebar:
+  order: 5
+  label: 05 · Merge requesty
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+import Pipeline from '../../../components/Pipeline.astro';
+
+<KeyPoints>
+- **Merge request** = formálna žiadosť o začlenenie vetvy do `main`: code review, CI validácia, diskusia pri riadkoch kódu, audit (kto čo kedy schválil).
+- MR sa dá vytvoriť priamo pri pushi: `git push origin <vetva> -o merge_request.create -o merge_request.target=main`.
+- **MR pipeline** beží pre otvorený MR (`$CI_PIPELINE_SOURCE == "merge_request_event"`). Premenné `CI_MERGE_REQUEST_IID`, `…_SOURCE_BRANCH_NAME`, `…_TARGET_BRANCH_NAME`.
+- Schvaľovanie: aspoň 1 (kritické služby 2) schválenie, Code Owners pre `main`, autor nesmie schváliť sám seba, nový push zruší schválenia. Merge checks: zelená pipeline, vyriešené diskusie, splnené schválenia, žiadne konflikty.
+- Chránená `main`: merge Maintainers, push **No one**, schválenie áno → každá zmena ide cez zrevidovaný MR so zelenou pipeline.
+</KeyPoints>
+
+Modul 1.5 *Merge Requests* (45 min, začiatočník). Ťahá dokopy celý 1. deň: vetva → MR → review → merge.
+
+## Čo je merge request
+
+Formálna žiadosť o začlenenie vetvy (napr. `feature/my-change` s commitmi *add build stage*, *add test stage*) do `main` — po zlúčení vznikne v `main` merge commit. MR umožňuje:
+
+- **code review** — kolegovia prezrú zmeny,
+- **CI validáciu** — na MR beží pipeline,
+- **diskusiu** — komentáre priamo pri riadkoch kódu,
+- **audit** — kto čo schválil a kedy.
+
+## Vytvorenie MR
+
+**Z GitLab UI:** po pushi vetvy GitLab ukáže banner *Create merge request*, alebo **Merge Requests → New merge request**. Vyplň názov, popis, reviewera a cieľovú vetvu (`main`).
+
+**Z príkazového riadku** — push options vytvoria MR rovno pri pushi:
+
+```bash
+git push origin feature/my-change \
+  -o merge_request.create \
+  -o merge_request.title="Add build and test stages" \
+  -o merge_request.target=main
+```
+
+## MR pipeline
+
+Keď je MR otvorený, GitLab spustí **merge request pipeline**, ktorá overí zmeny skôr, než sa dostanú do `main`:
+
+```yaml title="Job pre push na vetvu aj pre MR (zo slajdu)"
+build:
+  stage: build
+  script:
+    - gradle assemble
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+```
+
+:::caution[Dve pipeline pre jeden push]
+S týmito dvoma pravidlami vzniknú pri pushi do vetvy s otvoreným MR **dve** pipeline — *branch pipeline* (platí `$CI_COMMIT_BRANCH`) aj *merge request pipeline*. GitLab dokumentácia to rieši pravidlami pre celú pipeline (`workflow`), ktoré branch pipeline vypnú, keď je pre vetvu otvorený MR:
+
+```yaml
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+```
+
+Toto nie je zo slajdov — je to z [dokumentácie GitLabu ↗](https://docs.gitlab.com/ci/yaml/workflow/#switch-between-branch-pipelines-and-merge-request-pipelines).
+:::
+
+| Premenná | Význam |
+| --- | --- |
+| `CI_MERGE_REQUEST_IID` | číslo MR (napr. `!42`) |
+| `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME` | tvoja feature vetva |
+| `CI_MERGE_REQUEST_TARGET_BRANCH_NAME` | cieľ (napr. `main`) |
+| `CI_PIPELINE_SOURCE` | `merge_request_event` |
+
+## Code review
+
+| Ako reviewer | Ako autor |
+| --- | --- |
+| sústreď sa na logické chyby, bezpečnosť, udržiavateľnosť | drž MR malé a zamerané na jednu vec |
+| neriešiť formátovanie (na to sú lintre) | napíš jasný popis — **prečo** |
+| komentáre pri konkrétnych riadkoch | odpovedz na všetky komentáre pred zlúčením |
+| *suggestions* pre konkrétne opravy | nerob force-push cez už zrevidované commity |
+| neblokujúce veci označ „nit“ alebo „optional“ | |
+
+Dobrý MR má **menej než 400 riadkov**. Väčšia zmena → rozdeľ na viac MR.
+
+### AI review (nepovinné)
+
+AI vie zhrnúť veľký MR a upozorniť na chyby a bezpečnostné problémy — ako prvý prechod pred človekom. Na Magenta CICD môže byť:
+
+- **GitLab Duo** — vstavané AI: zhrnutie MR, návrhy kódu, Duo Chat. Vo firme vo fáze *Proof-of-Value* — Owner ho musí zapnúť pre skupinu (**Settings → General → GitLab Duo features**), dostupnosť nie je zaručená.
+- **StabilityBot** — firemný GitLab bot: `/sb review` (AI review MR s návrhmi pri riadkoch), `/sb summarize` (zhrnutie MR).
+
+AI review pomáha, ale **nenahrádza** ľudské review ani brány pipeline — schválenia, vyriešené diskusie a zelená pipeline platia ďalej.
+
+## Pravidlá schvaľovania
+
+**Settings → Merge Requests → Approval rules**:
+
+| Nastavenie | Odporúčanie |
+| --- | --- |
+| Minimum approvals | 1 (malé tímy) alebo 2 (kritické služby) |
+| Code Owners approval | zapnúť pre `main` |
+| Prevent self-approval | áno — autor nemôže schváliť vlastný MR |
+| Reset approvals on push | áno — nové commity zrušia predošlé schválenia |
+
+**Merge checks** (podmienky zlúčenia):
+
+| Kontrola | Prečo |
+| --- | --- |
+| Pipeline must succeed | nezlučovať rozbitý kód |
+| All discussions resolved | neignorovať pripomienky |
+| Approvals met | vynútiť review |
+| No merge conflicts | vetva musí byť aktuálna |
+
+### Ochrana main
+
+**Settings → Repository → Protected branches** pre `main`: *Allowed to merge* Maintainers, *Allowed to push* **No one** (len cez MR), *Require approval* áno. Výsledok: každá zmena v `main` ide cez zrevidovaný MR so zelenou pipeline. Bez ochrany môže ktokoľvek pushnúť priamo do `main` a obísť review aj CI.
+
+## Tok MR
+
+<Pipeline steps={['vetva', 'push', 'otvor MR', 'pipeline', 'review', 'oprava + push', 'schválenie', 'merge']} caption="MR workflow zo slajdov: feature/add-build-stage → git push → Create merge request → build, test, scan → komentáre → opravy → approve → merge do main." />
+
+## Úloha z workshopu (Exercise 1.5)
+
+1. Vytvor MR zo svojej feature vetvy do `main`.
+2. Priraď kolegu z tímu ako reviewera.
+3. Zrevíduj MR kolegu (aspoň jeden komentár).
+4. Schváľ a zlúč.
+
+Hotovo, keď si zažil rolu autora aj reviewera a každý tím má aspoň jeden zlúčený MR so zelenou pipeline. V mojom projekte je zlúčený MR z vetvy `fix/test-run` (oprava testu z [03](/devops-notes/magenta-cicd/prva-pipeline/#exercise-13--test-stage)).
+
+Deň 1 končil živou ukážkou: tréner zámerne rozbil pipeline a ladil ju naživo (v zázname slajdov len ohlásené, obsah ukážky nemám).
+
+## Otestuj sa
+
+<Question q="Aké štyri veci prináša merge request oproti priamemu pushu do main?">
+Code review, CI validáciu (pipeline na MR), diskusiu pri riadkoch kódu a audit (kto čo kedy schválil).
+</Question>
+
+<Question q="Ako vytvoríš MR bez otvorenia prehliadača?">
+Push options: `git push origin <vetva> -o merge_request.create -o merge_request.target=main` (voliteľne `-o merge_request.title="…"`).
+</Question>
+
+<Question q="Akú hodnotu má `CI_PIPELINE_SOURCE` v pipeline pre merge request?">
+`merge_request_event`.
+</Question>
+
+<Question q="Prečo zapnúť „Reset approvals on push“?">
+Schválenie platí pre kód, ktorý reviewer videl. Nový commit po schválení by sa inak dostal do `main` bez review.
+</Question>
+
+<Question q='Job má pravidlá `if: $CI_PIPELINE_SOURCE == "merge_request_event"` a `if: $CI_COMMIT_BRANCH`. Čo sa stane pri pushi do vetvy s otvoreným MR?'>
+Spustia sa **dve** pipeline — branch pipeline a merge request pipeline. Riešením sú `workflow: rules`, ktoré vypnú branch pipeline, keď existuje otvorený MR (`$CI_OPEN_MERGE_REQUESTS`).
+</Question>
+
+<Question q="Aké nastavenie chránenej vetvy zaručí, že každá zmena v main prejde MR?">
+*Allowed to push: No one* (merge môžu Maintainers). Spolu s *Pipeline must succeed* a povinným schválením ide každá zmena cez zrevidovaný MR so zelenou pipeline.
+</Question>
+
+## Cvičenia
+
+### 5.1 · Test len v MR
+
+Pridaj job `integration-test` (stage `test`, skript `gradle integrationTest`), ktorý beží **len** v merge request pipeline. Job `build` nech beží pri pushi na `main` aj v MR, ale nie pri pushi na feature vetvu bez MR.
+
+<p class="practises">Precvičíš: `rules`, `$CI_PIPELINE_SOURCE`, `$CI_COMMIT_BRANCH`.</p>
+
+<Solution>
+```yaml
+build:
+  stage: build
+  script:
+    - gradle assemble
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
+
+integration-test:
+  stage: test
+  script:
+    - gradle integrationTest
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+```
+
+Push na feature vetvu bez MR: žiadne pravidlo neplatí, joby sa nevytvoria (a pipeline bez jobov sa nespustí).
+</Solution>
+
+### 5.2 · Nastav projekt
+
+Napíš zoznam nastavení (kde v GitLabe a aká hodnota), aby: do `main` nikto nepushoval priamo, MR sa nedal zlúčiť s červenou pipeline ani s nevyriešenou diskusiou, autor nemohol schváliť sám seba a schválenie prepadlo po novom commite.
+
+<p class="practises">Precvičíš: protected branches, approval rules, merge checks.</p>
+
+<Solution>
+- **Settings → Repository → Protected branches**: `main` — Allowed to merge: Maintainers, Allowed to push: No one.
+- **Settings → Merge Requests → Merge checks**: Pipelines must succeed, All threads must be resolved.
+- **Settings → Merge Requests → Approval rules / settings**: Minimum approvals 1, Prevent approval by author, Remove all approvals when commits are added.
+</Solution>

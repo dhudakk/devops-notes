@@ -1,0 +1,209 @@
+---
+title: Merge Requests
+description: Module 1.5 — what a merge request is, creating one from the UI or with git push -o, the MR pipeline and MR variables, code review practices, AI review (GitLab Duo, StabilityBot), approval rules, merge checks, and protecting main.
+kind: chapter
+day: 1
+sidebar:
+  order: 5
+  label: 05 · Merge requests
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+import Pipeline from '../../../../components/Pipeline.astro';
+
+<KeyPoints>
+- A **merge request** = a formal request to integrate a branch into `main`: code review, CI validation, inline discussion, and an audit trail (who approved what, when).
+- You can create an MR straight from the push: `git push origin <branch> -o merge_request.create -o merge_request.target=main`.
+- An **MR pipeline** runs for an open MR (`$CI_PIPELINE_SOURCE == "merge_request_event"`). Variables `CI_MERGE_REQUEST_IID`, `…_SOURCE_BRANCH_NAME`, `…_TARGET_BRANCH_NAME`.
+- Approvals: at least 1 (critical services 2), Code Owners for `main`, authors can't approve their own MR, a new push resets approvals. Merge checks: green pipeline, resolved discussions, approvals met, no conflicts.
+- Protected `main`: merge Maintainers, push **No one**, approval yes → every change goes through a reviewed MR with a green pipeline.
+</KeyPoints>
+
+Module 1.5 *Merge Requests* (45 min, beginner). It pulls day 1 together: branch → MR → review → merge.
+
+## What is a merge request
+
+A formal request to integrate a branch (e.g. `feature/my-change` with the commits *add build stage*, *add test stage*) into `main` — merging creates a merge commit in `main`. An MR gives you:
+
+- **code review** — teammates inspect the changes,
+- **CI validation** — a pipeline runs on the MR,
+- **discussion** — comments right on the lines of code,
+- **audit trail** — who approved what, when.
+
+## Creating an MR
+
+**From the GitLab UI:** after pushing a branch GitLab shows a *Create merge request* banner, or use **Merge Requests → New merge request**. Fill in the title, description, reviewer, and target branch (`main`).
+
+**From the command line** — push options create the MR during the push:
+
+```bash
+git push origin feature/my-change \
+  -o merge_request.create \
+  -o merge_request.title="Add build and test stages" \
+  -o merge_request.target=main
+```
+
+## MR pipeline
+
+When an MR is open, GitLab runs a **merge request pipeline** that validates the changes before they reach `main`:
+
+```yaml title="A job for branch pushes and MRs (from the slide)"
+build:
+  stage: build
+  script:
+    - gradle assemble
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+```
+
+:::caution[Two pipelines for one push]
+With these two rules a push to a branch with an open MR creates **two** pipelines — a *branch pipeline* (`$CI_COMMIT_BRANCH` matches) and a *merge request pipeline*. The GitLab documentation solves this with pipeline-level rules (`workflow`) that skip the branch pipeline when the branch has an open MR:
+
+```yaml
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+```
+
+This isn't from the slides — it's from the [GitLab documentation ↗](https://docs.gitlab.com/ci/yaml/workflow/#switch-between-branch-pipelines-and-merge-request-pipelines).
+:::
+
+| Variable | Meaning |
+| --- | --- |
+| `CI_MERGE_REQUEST_IID` | MR number (e.g. `!42`) |
+| `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME` | your feature branch |
+| `CI_MERGE_REQUEST_TARGET_BRANCH_NAME` | target (e.g. `main`) |
+| `CI_PIPELINE_SOURCE` | `merge_request_event` |
+
+## Code review
+
+| As a reviewer | As an author |
+| --- | --- |
+| focus on logic errors, security, maintainability | keep MRs small and focused |
+| don't focus on formatting (use linters) | write a clear description — the **why** |
+| use inline comments on specific lines | respond to all comments before merging |
+| use *suggestions* for concrete fixes | don't force-push over reviewed commits |
+| mark non-blocking points "nit" or "optional" | |
+
+A good MR is **under 400 lines**. Bigger changes → split them into smaller MRs.
+
+### AI-assisted review (optional)
+
+AI can summarise a large MR and flag bugs and security issues — a first pass before a human reviews. On Magenta CICD you may have:
+
+- **GitLab Duo** — built-in AI: MR summary, code suggestions, Duo Chat. A *Proof-of-Value* in the company — an Owner must enable it for the group (**Settings → General → GitLab Duo features**); availability isn't guaranteed.
+- **StabilityBot** — a company GitLab bot: `/sb review` (AI MR review with inline suggestions), `/sb summarize` (MR summary).
+
+AI review assists, it **doesn't replace** human review or your pipeline gates — approvals, resolved discussions, and a green pipeline still apply.
+
+## Approval rules
+
+**Settings → Merge Requests → Approval rules**:
+
+| Setting | Recommendation |
+| --- | --- |
+| Minimum approvals | 1 (small teams) or 2 (critical services) |
+| Code Owners approval | enable for `main` |
+| Prevent self-approval | yes — the author can't approve their own MR |
+| Reset approvals on push | yes — new commits invalidate previous approvals |
+
+**Merge checks:**
+
+| Check | Purpose |
+| --- | --- |
+| Pipeline must succeed | no merging broken code |
+| All discussions resolved | no ignoring feedback |
+| Approvals met | enforce the review requirement |
+| No merge conflicts | the branch must be up to date |
+
+### Protecting main
+
+**Settings → Repository → Protected branches** for `main`: *Allowed to merge* Maintainers, *Allowed to push* **No one** (MR only), *Require approval* yes. Result: every change to `main` goes through a reviewed MR with a green pipeline. Without protection anyone can push straight to `main` and bypass both review and CI.
+
+## The MR workflow
+
+<Pipeline steps={['branch', 'push', 'open MR', 'pipeline', 'review', 'fix + push', 'approve', 'merge']} caption="The MR workflow from the slides: feature/add-build-stage → git push → Create merge request → build, test, scan → comments → fixes → approve → merge into main." />
+
+## Workshop task (Exercise 1.5)
+
+1. Create an MR from your feature branch to `main`.
+2. Assign a teammate as reviewer.
+3. Review your teammate's MR (at least one comment).
+4. Approve and merge.
+
+Done when you've been both author and reviewer and every team has at least one merged MR with a green pipeline. My project has a merged MR from branch `fix/test-run` (the test fix from [03](/devops-notes/en/magenta-cicd/prva-pipeline/#exercise-13--test-stage)).
+
+Day 1 ended with a live demo: the trainer broke a pipeline on purpose and debugged it live (the slides only announce it; I don't have the content of the demo).
+
+## Test yourself
+
+<Question q="What four things does a merge request give you compared with pushing straight to main?">
+Code review, CI validation (a pipeline on the MR), inline discussion, and an audit trail (who approved what, when).
+</Question>
+
+<Question q="How do you create an MR without opening a browser?">
+Push options: `git push origin <branch> -o merge_request.create -o merge_request.target=main` (optionally `-o merge_request.title="…"`).
+</Question>
+
+<Question q="What is the value of `CI_PIPELINE_SOURCE` in a merge request pipeline?">
+`merge_request_event`.
+</Question>
+
+<Question q="Why turn on “Reset approvals on push”?">
+An approval is for the code the reviewer saw. Otherwise a commit added after approval would reach `main` unreviewed.
+</Question>
+
+<Question q='A job has the rules `if: $CI_PIPELINE_SOURCE == "merge_request_event"` and `if: $CI_COMMIT_BRANCH`. What happens on a push to a branch with an open MR?'>
+**Two** pipelines run — a branch pipeline and a merge request pipeline. The fix is `workflow: rules` that skip the branch pipeline when an open MR exists (`$CI_OPEN_MERGE_REQUESTS`).
+</Question>
+
+<Question q="Which protected-branch setting guarantees every change to main goes through an MR?">
+*Allowed to push: No one* (Maintainers can merge). Together with *Pipeline must succeed* and required approval, every change goes through a reviewed MR with a green pipeline.
+</Question>
+
+## Exercises
+
+### 5.1 · A test only in MRs
+
+Add a job `integration-test` (stage `test`, script `gradle integrationTest`) that runs **only** in merge request pipelines. The `build` job should run on a push to `main` and in MRs, but not on a push to a feature branch without an MR.
+
+<p class="practises">Practises: `rules`, `$CI_PIPELINE_SOURCE`, `$CI_COMMIT_BRANCH`.</p>
+
+<Solution>
+```yaml
+build:
+  stage: build
+  script:
+    - gradle assemble
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
+
+integration-test:
+  stage: test
+  script:
+    - gradle integrationTest
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+```
+
+On a push to a feature branch without an MR no rule matches, the jobs aren't created (and a pipeline without jobs doesn't start).
+</Solution>
+
+### 5.2 · Configure the project
+
+List the settings (where in GitLab and what value) so that nobody pushes to `main` directly, an MR can't be merged with a red pipeline or an unresolved discussion, authors can't approve themselves, and an approval lapses after a new commit.
+
+<p class="practises">Practises: protected branches, approval rules, merge checks.</p>
+
+<Solution>
+- **Settings → Repository → Protected branches**: `main` — Allowed to merge: Maintainers, Allowed to push: No one.
+- **Settings → Merge Requests → Merge checks**: Pipelines must succeed, All threads must be resolved.
+- **Settings → Merge Requests → Approval rules / settings**: Minimum approvals 1, Prevent approval by author, Remove all approvals when commits are added.
+</Solution>

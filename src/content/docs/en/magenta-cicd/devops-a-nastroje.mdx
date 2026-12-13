@@ -1,0 +1,184 @@
+---
+title: DevOps, CI/CD and the Magenta CICD Tools
+description: Pre-study and the opening module — what DevOps and CI/CD are, the DORA metrics, the tools of the Magenta CICD platform, the TeleCoffee story, and the plan for the three days.
+kind: chapter
+day: 1
+sidebar:
+  order: 1
+  label: 01 · DevOps and tools
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+import Pipeline from '../../../../components/Pipeline.astro';
+
+<KeyPoints>
+- **DevOps** = a culture, practices, and tools that unify development (Dev) and operations (Ops). Goal: deliver software **faster, more reliably, and with fast feedback**.
+- **CI** = integrate often with an automated build and test. **Continuous Delivery** = always deployable, production goes through a **manual gate**. **Continuous Deployment** = every green change goes to production **with no manual gate**.
+- **DORA** measures four things: deployment frequency, lead time for changes, change failure rate, and time to restore.
+- The **Magenta CICD** platform: GitLab (code, CI/CD, scans), Artifactory (JARs, images), XRay (artifact scanning), CI/CD Portal (self-service), Keysmith (short-lived tokens), GitGuardian (leaked secrets), CaaS@DTIT (Kubernetes), Secret Share (one-time links).
+- During the workshop the legacy app **TeleCoffee** (no Git, no tests, a password in `application.properties`, deployed by hand over SSH) becomes a project with a **commit → production** pipeline and **no stored secrets**.
+</KeyPoints>
+
+The **Magenta CICD Hands-on** workshop ran for three days (11–13 Nov 2026). The presentations were built with Slidev and split into a pre-study part and modules 1.1–3.5. This chapter covers the pre-study *DevOps Basics* (45–60 minutes of self-study) and the opening module 1.1 *Welcome & Platform Overview*. All chapters of this course come from the slide text and my GitLab project — I have no audio commentary for the slides.
+
+## What is DevOps
+
+*A culture, set of practices, and toolchain that unifies Development and Operations* (from the slides). Compared with the traditional approach:
+
+| | Traditional | DevOps |
+| --- | --- | --- |
+| releases | long cycles, **months** | small and frequent, **days to hours** |
+| responsibility | development "hands over" to operations | Dev and Ops share responsibility for the product |
+
+Four principles from the slides:
+
+- **Collaboration** — Dev and Ops are jointly responsible for the product.
+- **Automation** — automate everything repeatable: build, test, deploy, monitoring.
+- **Continuous Improvement** — short feedback loops, learn from failures.
+- **Measurement** — track deployment frequency, lead time, failure rate, and recovery time.
+
+### Lifecycle and tools
+
+<Pipeline steps={['Plan', 'Code', 'Build', 'Test', 'Release', 'Deploy', 'Operate', 'Monitor']} caption="The DevOps lifecycle from the slides — after Monitor the cycle returns to Plan." />
+
+| Phase | Tools (from the slides) | Phase | Tools |
+| --- | --- | --- | --- |
+| Plan | Jira, GitLab Issues | Release | Artifactory, GitLab |
+| Code | GitLab, IDE | Deploy | kubectl, Helm |
+| Build | GitLab CI, Gradle | Operate | Kubernetes (CaaS) |
+| Test | JUnit, GitLab CI | Monitor | Prometheus, Grafana |
+
+## CI/CD — the engine of DevOps
+
+| Continuous Integration | Continuous Delivery | Continuous Deployment |
+| --- | --- | --- |
+| frequent integration | always deployable | every passing change → production |
+| automated build + test | production deploy = **manual gate** | **no** manual gates |
+| broken builds fixed immediately | low risk, high cadence | needs high test confidence |
+
+<Pipeline steps={['commit', 'build', 'unit test', 'integration test', 'artifact', 'staging', 'GATE', 'production']} caption="The delivery pipeline from the slides. In Continuous Delivery the GATE is a manual approval; in Continuous Deployment it is gone." />
+
+### DORA metrics
+
+The **DORA** report (*DevOps Research & Assessment*) measures team performance with four metrics:
+
+| Metric | Elite | Low |
+| --- | --- | --- |
+| Deployment frequency (how often you deploy) | several times a day | once a month |
+| Lead time for changes (commit → production) | < 1 hour | 1–6 months |
+| Change failure rate (how many deploys break something) | 0–15 % | 46–60 % |
+| Time to restore service (how fast you recover) | < 1 hour | 1 week – 1 month |
+
+The first two measure **speed**, the other two **stability**. By the end of day 3 the TeleCoffee pipeline is meant to support *elite*-level deployment frequency (from the slides). The last module returns to the metrics — [13 · The complete pipeline](/devops-notes/en/magenta-cicd/kompletna-pipeline/#roadmap-and-dora).
+
+### Benefits
+
+| Speed | Reliability | Security | Scale |
+| --- | --- | --- | --- |
+| features ship sooner, react to the market quickly | automated tests catch defects early, fewer "panic deploys" at midnight | *shift left* — vulnerabilities found early, scans in every pipeline | Infrastructure as Code, the same environments from dev to prod |
+
+## The Magenta CICD platform
+
+The company platform the workshop runs on:
+
+| Tool | What it does | When you use it |
+| --- | --- | --- |
+| **GitLab** (Ultimate) | code hosting, CI/CD, security scans | every day |
+| **Artifactory** (JFrog) | stores JARs, Docker images, packages | after the build, before the deploy |
+| **JFrog XRay** | scans artifacts for vulnerabilities and licences | automatically on push |
+| **CI/CD Portal** | self-service: accounts, service accounts, tokens, repositories | team setup, onboarding |
+| **Keysmith** | ephemeral Artifactory tokens | in pipelines (day 3) |
+| **GitGuardian** | finds leaked secrets in all repositories | always running |
+| **CaaS@DTIT** | Kubernetes, the deployment target | day 3 |
+| **Secret Share** | shares a secret through a one-time link | onboarding handoffs |
+
+Before day 1 you need to log in to the CI/CD Portal, GitLab, Artifactory, and the CaaS portal (the workshop uses the test CaaS portal instead of the main one) — with the Magenta CICD account (Keycloak) and **2FA**. The check at the start of the workshop (*Tech Check*): the portal, the GitLab dashboard, and Artifactory open, and the training group shows under *Groups* in GitLab. If you can't log in: you need a Magenta CICD account (via the CI/CD Portal), 2FA set up (TOTP or WebAuthn), and a locked account is unlocked at **CI/CD Portal → Unlock your account**.
+
+The developer workflow on the platform (the *Developer Workflow* diagram):
+
+<Pipeline steps={['IDE / Local Dev', 'GitLab', 'CI Pipeline', ['Artifactory', 'XRay Scan', 'GitGuardian'], 'CaaS@DTIT', 'Running App']} caption="The CI pipeline branches into Artifactory, XRay, and GitGuardian. From Artifactory the image continues to CaaS@DTIT and runs as the app." />
+
+## Concepts from the pre-study
+
+**Git:** *repository* (a project tracked by Git), *branch* (an independent line of development, e.g. `feature/coffee-fix`), *commit* (a snapshot of changes), *merge request* (a request to integrate, with review), *tag* (a named pointer to a commit, e.g. `v1.0` for a release).
+
+**Containers** solve "works on my machine" — different Java/Python/Node versions, OS quirks, and dependency versions. An *image* is a template (from a `Dockerfile`), a *container* is a running instance, a *registry* stores images (here Artifactory). The same image runs on your laptop, in CI, and in production.
+
+**Kubernetes:** *cluster* (a set of machines), *namespace* (a virtual partition), *pod* (the smallest unit, containers), *deployment* (the desired pod state), *service* (a stable network endpoint), *ingress* (external access over HTTPS). In detail in [10 · Kubernetes and CaaS](/devops-notes/en/magenta-cicd/kubernetes-caas/).
+
+## TeleCoffee — the workshop story
+
+The whole workshop works on one application. **TeleCoffee** is an internal Spring Boot app for managing the coffee machines in the company's buildings: machine status (online, offline, maintenance, error), maintenance requests, coffee bean orders, and a web **Fleet Dashboard** with a REST API (`/api/v1/machines`, `/api/v1/maintenance/open`, `/api/v1/stats` …). The database is an in-memory H2.
+
+| Day 0 — what you inherit | Day 3 — what you'll have |
+| --- | --- |
+| written in 2019 by Klaus (a fictional character) | code in GitLab with branching and reviews |
+| no version control (zipped on a file share) | an automated pipeline commit → prod |
+| deployed manually via SSH | Keysmith — zero stored secrets |
+| database password in `application.properties` | security scans on every push |
+| no tests | running on Kubernetes |
+| Klaus retires next month | Klaus retires happily |
+
+The project's README is bad on purpose ("*How to run: Ask Klaus. He knows.*") — it shows what a project without documentation and automation looks like.
+
+## The three-day plan
+
+<Pipeline steps={['BUILD', 'TEST', 'SCAN', 'PUBLISH', 'CONTAINERIZE', 'DEPLOY']} caption="The Big Picture from the slides: build (Gradle), test (JUnit), scan (SAST + secrets), publish (Artifactory), containerize (Docker), deploy (Kubernetes). Day 1: build, test, and publish. Day 2: scan and containerize. Day 3: deploy." />
+
+| Day 1 — Foundations (beginner) | Day 2 — Security & Containers (intermediate) | Day 3 — Deployment & Ops (advanced) |
+| --- | --- | --- |
+| Git and GitLab, `.gitlab-ci.yml`, build and test, publishing to Artifactory, merge requests | security scans (SAST, Secret Detection), containers and Dockerfile, Docker in Artifactory, organising the pipeline | Kubernetes and CaaS@DTIT, environments, deploy stages, optimisation, self-service and Keysmith |
+
+Pipeline goals by day 3: build from source, automated tests, security scans, publish artifacts to Artifactory, build and push a Docker image, deploy to Kubernetes (CaaS@DTIT). And at the end **zero stored secrets** — Keysmith replaces the stored token you start with.
+
+**Logistics (from the slides):** theory and guided exercises in the morning, hands-on at your own pace in the afternoon, optional homework (solutions next morning). Teams of 3–4 with a captain, everyone on their own branch, collaboration through merge requests. Modules marked *Stretch* are optional, *catch-up* branches are available. Questions and code go in the chat (code in triple-backtick blocks).
+
+## Test yourself
+
+<Question q="What is the difference between Continuous Delivery and Continuous Deployment?">
+With **Delivery** the code is always deployable, but production goes through a **manual gate** (someone clicks). With **Deployment** every change that passes the pipeline goes to production **automatically** — which needs high confidence in the tests.
+</Question>
+
+<Question q="Name the four DORA metrics. Which measure speed and which stability?">
+Speed: **deployment frequency** and **lead time for changes**. Stability: **change failure rate** and **time to restore service**.
+</Question>
+
+<Question q="What does “shift left” mean for security?">
+Move security checks **earlier** (to the left on the timeline) — scan at commit time and in the pipeline, not just before a release. Fixes are cheaper then.
+</Question>
+
+<Question q="Which Magenta CICD tool stores artifacts and which one scans them?">
+**Artifactory** (JFrog) stores them. **JFrog XRay** looks for vulnerabilities and licence problems in them, automatically on push.
+</Question>
+
+<Question q="What is a Kubernetes namespace?">
+A virtual partition of the cluster — an isolated space (e.g. for a team) holding its pods, services, and other objects.
+</Question>
+
+<Question q="What are Keysmith and Secret Share for?">
+**Keysmith** gives a pipeline a short-lived (1 h) Artifactory token, so no long-lived token has to be stored in a variable. **Secret Share** sends a secret to a person through a **one-time link**.
+</Question>
+
+## Exercises
+
+### 1.1 · Match the tool
+
+Match each situation to a platform tool: (a) the pipeline needs an Artifactory password and you don't want to store it, (b) you need to send a colleague the password of a test account, (c) someone committed an AWS key to a repository outside any pipeline, (d) an image in the registry contains a package with a known CVE, (e) you need a service account for the team.
+
+<p class="practises">Practises: Magenta CICD tools.</p>
+
+<Solution>
+(a) **Keysmith**, (b) **Secret Share**, (c) **GitGuardian** (scans every repository continuously, not only in pipelines), (d) **JFrog XRay**, (e) **CI/CD Portal**.
+</Solution>
+
+### 1.2 · Delivery or Deployment?
+
+A team's pipeline: build → unit tests → integration tests → automatic deploy to staging → production deploy after the team lead clicks. Is this Continuous Delivery or Continuous Deployment? What would the team have to change to get the other one?
+
+<p class="practises">Practises: CI, Continuous Delivery, Continuous Deployment.</p>
+
+<Solution>
+**Continuous Delivery** — production has a manual gate. For Continuous Deployment the gate goes away (production deploys automatically after a green pipeline), and the team needs tests it trusts enough to stop a bad change instead of a person.
+</Solution>

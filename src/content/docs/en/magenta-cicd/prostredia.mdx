@@ -1,0 +1,278 @@
+---
+title: Environments, the Manual Gate, and the Stop Button
+description: Module 3.3 — GitLab environments and their dashboard, environment-scoped variables, production behind a manual gate (when manual inside the rule), deployment strategies (rolling, blue-green, canary), rollback with kubectl and Re-deploy, and the Stop button with on_stop and a stop job that renders the manifests.
+kind: chapter
+day: 3
+sidebar:
+  order: 11
+  label: 11 · Environments and Stop
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+import Pipeline from '../../../../components/Pipeline.astro';
+
+<KeyPoints>
+- `environment: name/url` in a job → **Operate → Environments**: deployment history (who, what, when), an **Open** button to the running app, **Stop**, and environment-scoped variables.
+- A variable with an **environment scope** (e.g. one `KUBE_CONFIG` for `staging` and another for `production`) is picked by the job's `environment: name`.
+- Production behind a manual gate: `when: manual` **inside the rule** `rules: - if: …` + `allow_failure: true`, so the pipeline finishes successfully without the click.
+- Strategies: **rolling update** (the K8s default, low complexity), **blue-green** (instant rollback), **canary** (gradual). Rollback: `kubectl rollout undo` or **Re-deploy** an older deployment in GitLab.
+- The **Stop button** appears only when the deploy job has `environment: on_stop: stop-staging`. The stop job: the same `environment: name`, `action: stop`, `when: manual`, the same variables, and **the same render** — otherwise `kubectl delete` gets a literal `${NAMESPACE}` and deletes nothing.
+</KeyPoints>
+
+Module 3.3 *Environments & Deployment* (60 min, advanced). During the recording several slides of this module failed to load at first (Slidev showed *An error occurred on this slide* — the browser blocked loading the slide during a login redirect). I went back to them at the end of the recording, so all of them are captured.
+
+## GitLab environments
+
+*Track where your code runs.* Environments give you:
+
+- **deployment history** — who deployed what, when,
+- **environment URLs** — one click opens the running app,
+- **stop/cleanup actions** — tear down review apps,
+- **scoped variables** — a different configuration per environment.
+
+```yaml title="An environment on a job"
+deploy-staging:
+  stage: deploy
+  script:
+    - kubectl apply -f k8s/
+  environment:
+    name: staging
+    url: https://telecoffee-staging.<caas-domain>
+```
+
+**Operate → Environments** shows every environment with its status, last deployment, and a direct link:
+
+| Name | Deployment | Pipeline | Updated | Actions |
+| --- | --- | --- | --- | --- |
+| production | `main@a1b2c3` | #12345 | 2h ago | Open |
+| staging | `main@d4e5f6` | #12346 | 5min ago | Stop |
+
+Each environment shows the currently deployed commit, the pipeline that deployed it, an **Open** button (straight to the app), and **Stop** (runs the cleanup job).
+
+### Environment-specific variables
+
+*Settings → CI/CD → Variables* — a variable with an *environment scope*:
+
+| Variable | Scope | Value |
+| --- | --- | --- |
+| `KUBE_CONFIG` | staging | the staging kubeconfig (File) |
+| `KUBE_CONFIG` | production | the production kubeconfig (File) |
+| `APP_REPLICAS` | staging | 1 |
+| `APP_REPLICAS` | production | 3 |
+
+The right value is picked automatically from the job's `environment: name`.
+
+## The manual gate — the "big red button"
+
+```yaml title="Production with a manual gate"
+deploy-staging:
+  stage: deploy
+  script:
+    - kubectl apply -f k8s/
+  environment:
+    name: staging
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+deploy-production:
+  stage: deploy-prod
+  script:
+    - kubectl apply -f k8s/
+  environment:
+    name: production
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual              # ← when goes INSIDE the rule
+      allow_failure: true       # the pipeline succeeds without this job
+```
+
+<Pipeline steps={['build', 'test', 'scan', 'containerize', 'deploy-staging', 'MANUAL', 'deploy-production']} caption="deploy-staging runs automatically (staging environment), deploy-production waits for a click (production environment)." />
+
+- The slide stresses that `when: manual` belongs **inside the rule** next to `if`. A CI Lint dry run on the workshop's GitLab showed that a job-level `when: manual` next to `rules` also gives a manual job — a rule without its own `when` takes the job's `when`. Inside the rule it's unambiguous, though, and every rule can have a different `when` (e.g. a tag automatic, `main` manual).
+- `allow_failure: true` — without it the pipeline stays *blocked* until someone clicks.
+- **In the workshop production was a trainer demo only** — everyone deployed just `staging`. A second copy per participant would exceed the small free-tier quota.
+
+## Deployment strategies
+
+```yaml title="Rolling update (from the slide)"
+spec:
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1          # one extra pod during the update
+      maxUnavailable: 0    # always keep all pods running
+```
+
+Pods are replaced one at a time — zero downtime. (The Kubernetes defaults are `maxSurge: 25%` and `maxUnavailable: 25%`; the slide shows the zero-downtime variant.) On the CaaS free tier the provided manifest uses **`maxSurge: 0` / `maxUnavailable: 1`** — an extra pod wouldn't fit the ~200m CPU quota.
+
+| Strategy | Complexity | Risk | Rollback | Best for |
+| --- | --- | --- | --- | --- |
+| Rolling Update | low | low | medium | most apps |
+| Blue-Green | medium | very low | instant | critical services |
+| Canary | high | very low | instant | high-traffic services |
+
+*Use Rolling Update (K8s default). It works for most cases. Optimize later.*
+
+### Rollback
+
+```bash title="Kubernetes"
+# Deployment history
+kubectl rollout history deployment/telecoffee
+# Roll back to the previous version
+kubectl rollout undo deployment/telecoffee
+# Roll back to a specific revision
+kubectl rollout undo deployment/telecoffee --to-revision=3
+```
+
+**GitLab Re-deploy:** *Operate → Environments → production* → find an earlier successful deployment → **Re-deploy** runs the same job again (with the image from that commit). *Always test rollback before you need it in an emergency.*
+
+## The Stop button
+
+```yaml title=".gitlab-ci.yml — deploy with a Stop button (my project)"
+deploy:
+  stage: deploy
+  # … image, variables, before_script, and script as in chapter 10 …
+  environment:
+    name: staging
+    url: https://${INGRESS_HOST}
+    on_stop: stop-staging
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+stop-staging:
+  stage: deploy
+  image:
+    name: <mirror>/hub.docker.com/alpine/k8s:1.31.0
+    entrypoint: [""]
+  variables:
+    GIT_STRATEGY: fetch          # needs k8s/*.yaml
+    NAMESPACE: "<namespace>"
+    IMAGE_NAME: "<artifactory>/.../telecoffee-<name>"
+    IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
+    INGRESS_HOST: "telecoffee-<name>.<caas-domain>"
+  before_script:
+    - export KUBECONFIG="$KUBE_CONFIG"
+  script:
+    - mkdir -p rendered
+    - for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+    - kubectl delete -f rendered/ -n "$NAMESPACE" --ignore-not-found=true
+  environment:
+    name: staging
+    action: stop
+  when: manual
+```
+
+- **Stop appears only if the deploy job declares `environment: on_stop: stop-staging`.**
+- The stop job needs **the same variables** and `environment: name`, and it must **render the manifests** — otherwise `kubectl delete` gets a literal `${NAMESPACE}` and deletes nothing.
+- `GIT_STRATEGY: fetch` — a stop job may run after the branch has moved on or been deleted. It needs the `k8s/*.yaml` files, so it fetches the repository (with `GIT_STRATEGY: none` the folder would be missing).
+- `--ignore-not-found=true` — a repeated Stop doesn't fail on objects already deleted.
+- The `IMAGE_NAME` with `.../` comes from the slide and stayed in my project — `kubectl delete` deletes by kind and name, the image in the manifest doesn't matter.
+
+That makes the same `variables` block appear four times. A hidden job removes the repetition (`.k8s-base` with `image`, `variables`, `before_script`, and `extends`) — [03](/devops-notes/en/magenta-cicd/prva-pipeline/#dry--dont-repeat-yourself).
+
+## Workshop task (Exercise 3.2)
+
+1. Add `on_stop: stop-staging` to the `environment:` of your deploy job.
+2. Add the `stop-staging` job — same variables, same render step.
+3. Push to `main` → *Operate → Environments* shows `staging` with **Open** and **Stop**.
+4. Click **Stop** → the dashboard is gone. Re-run the deploy → it's back.
+
+Done when staging has a working Open link, Stop removes the deployment (the log shows the rendered YAML), and a new deploy brings the Fleet Dashboard back. In my project: *Added stop-staging job* (morning of 13 Nov).
+
+## Test yourself
+
+<Question q="What do you get by giving the deploy job an `environment`?">
+An entry in *Operate → Environments* with the deployment history (commit, pipeline, time), an Open button to the `url`, Stop (with `on_stop`), Re-deploy of an older deployment, and environment-scoped variables.
+</Question>
+
+<Question q="How do you make `KUBE_CONFIG` in the production job point to a different cluster than in staging?">
+Two CI/CD variables with the same key `KUBE_CONFIG`, one with the environment scope `staging`, the other `production`. GitLab picks the one matching the job's `environment: name`.
+</Question>
+
+<Question q="Why `allow_failure: true` on the manual production job?">
+A manual job nobody starts would otherwise leave the pipeline *blocked*. With `allow_failure: true` the pipeline finishes successfully and the production deploy waits for the click.
+</Question>
+
+<Question q="You clicked Stop, the job went green, but the app is still running. What's probably wrong?">
+The stop job didn't render the manifests (or has different variables) — `kubectl delete -f` got files with a literal `${NAMESPACE}` or other names and, with `--ignore-not-found`, "successfully" deleted nothing. The log shows what it got.
+</Question>
+
+<Question q="Why does the slide show `maxSurge: 1, maxUnavailable: 0` while the workshop manifest has the opposite?">
+`maxSurge: 1, maxUnavailable: 0` is a zero-downtime rolling update — an extra pod runs during the update. On the free tier an extra pod doesn't fit the CPU quota, hence `maxSurge: 0, maxUnavailable: 1` (a short outage, but the deploy goes through).
+</Question>
+
+<Question q="How do you go back to the previous version of the app?">
+`kubectl rollout undo deployment/telecoffee` (or `--to-revision=N`), or in GitLab *Operate → Environments* → an earlier successful deployment → *Re-deploy*.
+</Question>
+
+## Exercises
+
+### 11.1 · A review app for every MR
+
+Design a job `deploy-review` that deploys the app in a merge request to a dynamic environment `review/<branch>` with the URL `https://<branch>.<caas-domain>`, and a job `stop-review` that tears it down (manually, or automatically after a week).
+
+<p class="practises">Practises: dynamic environments, `on_stop`, `auto_stop_in`, `action: stop`.</p>
+
+<Solution>
+```yaml
+deploy-review:
+  stage: deploy
+  script:
+    - export INGRESS_HOST="${CI_COMMIT_REF_SLUG}.<caas-domain>"
+    - mkdir -p rendered
+    - for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+    - kubectl apply -f rendered/ -n "$NAMESPACE"
+  environment:
+    name: review/$CI_COMMIT_REF_SLUG
+    url: https://$CI_COMMIT_REF_SLUG.<caas-domain>
+    on_stop: stop-review
+    auto_stop_in: 1 week
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+stop-review:
+  stage: deploy
+  variables:
+    GIT_STRATEGY: fetch
+  script:
+    - export INGRESS_HOST="${CI_COMMIT_REF_SLUG}.<caas-domain>"
+    - mkdir -p rendered
+    - for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+    - kubectl delete -f rendered/ -n "$NAMESPACE" --ignore-not-found=true
+  environment:
+    name: review/$CI_COMMIT_REF_SLUG
+    action: stop
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: manual
+      allow_failure: true
+```
+
+Careful: all review apps in one namespace would share the object names (`telecoffee`) and overwrite each other — the manifests would also need names with `${CI_COMMIT_REF_SLUG}`, or a namespace per branch. On the free tier they wouldn't fit anyway. The workshop roadmap lists review environments per MR as a next step ([13](/devops-notes/en/magenta-cicd/kompletna-pipeline/#roadmap-and-dora)).
+</Solution>
+
+### 11.2 · Tag automatic, main manual
+
+Change `deploy-production` so that on a tag `v1.2.3` (and any tag starting with `v`) it deploys **automatically**, on `main` it waits for a **click**, and the pipeline on `main` still finishes successfully without the click. Anywhere else the job isn't created.
+
+<p class="practises">Practises: `rules` with different `when`, `$CI_COMMIT_TAG`, `allow_failure`.</p>
+
+<Solution>
+```yaml
+deploy-production:
+  stage: deploy-prod
+  script:
+    - kubectl apply -f rendered/
+  environment:
+    name: production
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual
+      allow_failure: true
+```
+
+The first matching rule wins: tag → `on_success` (automatic), `main` → manual. In a tag pipeline `$CI_COMMIT_BRANCH` is empty, so the second rule wouldn't match anyway. A single job-level `when: manual` can't do this — it would apply to both rules. `allow_failure: true` has to be in the rule: a manual job from `rules` defaults to `allow_failure: false`, and the pipeline would stay *blocked*.
+</Solution>

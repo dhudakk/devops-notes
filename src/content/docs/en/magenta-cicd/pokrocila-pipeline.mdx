@@ -1,0 +1,367 @@
+---
+title: Organising the Pipeline — include, Catalog, needs, rules, cache
+description: Module 2.5 — include (template, local, project, component), splitting the pipeline into files in ci/, the CI/CD Catalog and components, DAGs with needs, rules (branch, MR, manual, changed files), the Gradle cache via GRADLE_USER_HOME, and what it saves.
+kind: chapter
+day: 2
+sidebar:
+  order: 9
+  label: 09 · include, needs, rules, cache
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+import Pipeline from '../../../../components/Pipeline.astro';
+
+<KeyPoints>
+- **`include`** builds the pipeline from pieces: `template` (built into GitLab), `local` (a file in the same repository), `project` (another project), `component` (CI/CD Catalog, version `@1.2.0`). The main `.gitlab-ci.yml` = stages + includes, the jobs live in `ci/*.yml`.
+- **Components** from the CI/CD Catalog are like libraries for your pipeline: versioned (SemVer), documented, tested, shared — import instead of copy-paste.
+- **`needs`** turns the pipeline into a DAG: a job starts as soon as the jobs in `needs` finish (`needs: []` = right away). Careful: a job with `needs` downloads artifacts **only** from the listed jobs.
+- **`rules`** decide when a job runs: `if:` with variables, `changes:` for changed files, `when: manual` with `allow_failure: true`.
+- **Cache**: Gradle caches into `~/.gradle`, outside the project — redirect `GRADLE_USER_HOME` to `$CI_PROJECT_DIR/.gradle` or you cache an empty folder. The test job uses `policy: pull`. Cache is best-effort; artifacts are the guarantee.
+</KeyPoints>
+
+Module 2.5 *Advanced Pipeline Patterns* (45 min, intermediate). *Your pipeline is growing — time to organize.* `needs` and `rules` are marked *Stretch* (optional) in this module.
+
+## include
+
+| Type | Source | Example |
+| --- | --- | --- |
+| `template` | built into GitLab | `Jobs/SAST.gitlab-ci.yml` |
+| `local` | the same repository | `/ci/build.yml` |
+| `project` | another GitLab project | `my-group/ci-templates` |
+| `component` | CI/CD Catalog | `$CI_SERVER_FQDN/<project>/<component>@1.2.0` |
+
+```yaml
+include:
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/SAST.gitlab-ci.yml
+  - local: '/ci/deploy.yml'
+  - component: $CI_SERVER_FQDN/my-group/ci-components/gradle-build@1.2.0
+    inputs:
+      stage: build
+```
+
+### Organising with local includes
+
+```text
+my-project/
+├── .gitlab-ci.yml          ← main file (stages + includes)
+├── ci/
+│   ├── build.yml           ← build jobs
+│   ├── test.yml            ← test jobs
+│   ├── security.yml        ← security scanning
+│   ├── containerize.yml    ← Docker build
+│   └── deploy.yml          ← deployment jobs
+├── src/
+└── Dockerfile
+```
+
+```yaml title=".gitlab-ci.yml — clean and minimal"
+stages: [build, test, scan, publish, containerize, deploy]
+
+include:
+  - local: '/ci/build.yml'
+  - local: '/ci/test.yml'
+  - local: '/ci/security.yml'
+  - local: '/ci/containerize.yml'
+  - local: '/ci/deploy.yml'
+
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+```
+
+## CI/CD Catalog
+
+*Reusable, versioned pipeline components.* The catalogue is in GitLab at **Explore → CI/CD Catalog** (`https://<gitlab>/explore/catalog`).
+
+```yaml
+include:
+  - component: $CI_SERVER_FQDN/my-group/ci-components/gradle-build@1.2.0
+    inputs:
+      stage: build
+```
+
+- **Versioned** (SemVer) — pin to a stable version.
+- **Documented** — a README with inputs (`inputs`) and examples.
+- **Tested** — maintained by the component owners.
+- **Shared** — less duplication across teams.
+
+*Think of components as libraries for your pipeline — import instead of copy-paste.* `$CI_SERVER_FQDN` is a predefined variable holding the GitLab server's domain.
+
+## needs — DAG
+
+By default every job waits for the **entire previous stage**. `needs` creates parallel paths:
+
+```yaml
+build:
+  stage: build
+  script: gradle assemble
+
+test:
+  stage: test
+  needs: [build]           # starts right after build
+
+sast:
+  stage: scan
+  needs: []                # starts immediately (no dependencies)
+
+deploy:
+  stage: deploy
+  needs: [test, sast]      # waits for both
+```
+
+<Pipeline steps={[['build', 'sast'], 'test', 'deploy']} caption="With needs: build and sast start together, test right after build, deploy after test and sast." />
+
+<Pipeline steps={['build', 'test', 'scan', 'deploy']} caption="Without needs: stages run strictly one after another." />
+
+:::caution[needs changes artifacts too]
+A job with `needs` downloads artifacts **only from the jobs listed in `needs`**, not from all earlier stages. If you rely on another job's artifact, add that job to `needs` (or use `dependencies`).
+:::
+
+## rules
+
+```yaml title="Conditional execution"
+# Only on the main branch
+deploy-prod:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+# Only in merge requests
+integration-test:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+```
+
+```yaml title="Advanced patterns"
+# Manual trigger (except automatic on main)
+deploy:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: always
+    - when: manual
+      allow_failure: true
+
+# Only when specific files change
+build-docs:
+  rules:
+    - changes:
+        - docs/**
+        - README.md
+```
+
+Rules are evaluated **top down** — the first one that matches wins. A last rule without `if` catches everything else. `allow_failure: true` on a manual job means an unstarted manual job doesn't hold up the pipeline (it ends *passed*, not *blocked*).
+
+## Cache
+
+```yaml
+variables:
+  # Gradle caches in ~/.gradle by default — OUTSIDE the project,
+  # so GitLab can't cache it. Redirect it into the workspace:
+  GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"
+
+build:
+  cache:
+    key: gradle-${CI_COMMIT_REF_SLUG}
+    paths:
+      - .gradle/caches/
+      - .gradle/wrapper/
+  script:
+    - gradle assemble
+
+test:
+  cache:
+    key: gradle-${CI_COMMIT_REF_SLUG}
+    paths: [.gradle/caches/, .gradle/wrapper/]
+    policy: pull    # read-only — don't re-upload an unchanged cache
+  script:
+    - gradle test
+```
+
+- **Forget `GRADLE_USER_HOME` and you cache an empty folder** — the #1 reason "caching didn't help". GitLab caches only paths inside `$CI_PROJECT_DIR`.
+- `key: gradle-${CI_COMMIT_REF_SLUG}` — a separate cache per branch.
+- `policy: pull` — the test job downloads the cache but doesn't upload it at the end (the default is `pull-push`).
+- **Cache = best-effort speed.** Never let a job depend on it — that's what artifacts are for.
+
+### Impact
+
+| Technique | Time saved (from the slides) |
+| --- | --- |
+| cache dependencies | −30 to 50 % build time |
+| `needs` (DAG) | −20 to 40 % total pipeline |
+| `rules` (skip jobs) | varies |
+| smaller Docker images | −50 % pull time |
+
+*Start simple. Optimize after your pipeline works correctly.*
+
+## Workshop task (Exercise 2.5)
+
+Make the pipeline faster with caching:
+
+1. Write down the current build and test job durations.
+2. Add `GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"`.
+3. Add a `cache:` block to the build job.
+4. Add the same cache to test with `policy: pull`.
+5. Push twice and compare.
+
+Done: the first run's log shows the cache being created, the second shows it downloaded, and the build is measurably faster (you can say by how much). **Stretch:** move the security scans into `ci/security.yml`.
+
+In my project this was the state at the end of day 2 (commit *fix: improved main pipeline*, evening of 12 Nov) — the Kaniko job commented out, the scans in `ci/security.yml`, the build not waiting (`needs: []`), and unit tests right after the build:
+
+```yaml title=".gitlab-ci.yml (my project, end of day 2, without the commented-out parts)"
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+
+include:
+  - local: ci/security.yml
+
+variables:
+  REGISTRY: "<artifactory>"
+  DOCKER_REPO: "<team>-docker-local"
+  IMAGE_NAME: "${REGISTRY}/${DOCKER_REPO}/telecoffee-<name>"
+  GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"
+
+stages:
+  - test
+  - build
+  - unit_test
+
+build:
+  stage: build
+  needs: []
+  cache:
+    key: gradle-${CI_COMMIT_REF_SLUG}
+    paths:
+      - .gradle/caches/
+      - .gradle/wrapper/
+  script:
+    - gradle assemble
+  artifacts:
+    paths: [build/libs/]
+    expire_in: 1 day
+
+unit_test:
+  stage: unit_test
+  needs: [build]
+  script:
+    - gradle test
+  cache:
+    key: gradle-${CI_COMMIT_REF_SLUG}
+    paths: [.gradle/caches/, .gradle/wrapper/]
+    policy: pull    # read-only — don't re-upload an unchanged cache
+  artifacts:
+    reports:
+      junit: build/test-results/test/*.xml
+    when: always
+```
+
+The `test` stage comes first because the security template jobs go into it — with `needs: []` on the build, the build doesn't wait for them. `ci/security.yml` holds the three `include: - template:` lines from [06](/devops-notes/en/magenta-cicd/bezpecnost/#workshop-task-exercise-21).
+
+## Test yourself
+
+<Question q="Which four types of `include` are there and where does each take its file from?">
+`template` — GitLab's built-in templates, `local` — a file in the same repository, `project` — a file from another project (with `ref`), `component` — a component from the CI/CD Catalog with a version and `inputs`.
+</Question>
+
+<Question q="What does `needs: []` mean?">
+The job has no dependencies — it starts as soon as the pipeline starts, without waiting for earlier stages.
+</Question>
+
+<Question q="Deploy has `needs: [test]` and needs the JAR from the build job. The JAR is missing. Why?">
+With `needs`, artifacts are downloaded only from the jobs in `needs`. Build isn't there. Fix: `needs: [build, test]`.
+</Question>
+
+<Question q="Why doesn't the cache “help” without `GRADLE_USER_HOME`?">
+Gradle stores dependencies in `~/.gradle`, outside `$CI_PROJECT_DIR`. GitLab caches only paths inside the project, so `.gradle/caches/` in the project is empty and nothing gets cached.
+</Question>
+
+<Question q="What is `policy: pull` for?">
+The job downloads the cache but doesn't upload it afterwards. It saves time for a job that doesn't change the cache (test) and can't overwrite the build's cache.
+</Question>
+
+<Question q="Why must a job never depend on the cache?">
+The cache is best-effort — it can be missing (first run, a different runner, expiry). Files a job really needs must come through artifacts.
+</Question>
+
+<Question q='Rules: `- if: $CI_COMMIT_BRANCH == "main"` / `when: always`, then `- when: manual`. What happens on a feature branch?'>
+The first rule doesn't match, the second one does — the job is **manual** (with `allow_failure: true` it doesn't block the pipeline). On `main` it runs automatically.
+</Question>
+
+## Exercises
+
+### 9.1 · Split the pipeline
+
+Split a pipeline with the jobs `build`, `test`, and `publish` into three files in `ci/`. Leave only `stages`, `default`, `variables`, and `include` in the main file.
+
+<p class="practises">Practises: `include: local`, project layout.</p>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+stages: [build, test, publish]
+
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+
+variables:
+  GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"
+
+include:
+  - local: '/ci/build.yml'
+  - local: '/ci/test.yml'
+  - local: '/ci/publish.yml'
+```
+
+```yaml title="ci/build.yml"
+build:
+  stage: build
+  script: [gradle assemble]
+  artifacts:
+    paths: [build/libs/]
+```
+
+```yaml title="ci/test.yml"
+test:
+  stage: test
+  script: [gradle test]
+  artifacts:
+    reports:
+      junit: build/test-results/test/*.xml
+    when: always
+```
+
+```yaml title="ci/publish.yml"
+publish:
+  stage: publish
+  variables:
+    ARTIFACTORY_REPO: <team>-maven-local
+  script: [gradle publish]
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+```
+</Solution>
+
+### 9.2 · DAG
+
+A pipeline has the jobs `build` (build), `test` (test), `sast` and `dependency_scanning` (scan), `containerize` (containerize, needs the JAR from build), and `deploy` (deploy). Add `needs` so that the scans start immediately, `containerize` doesn't wait for the tests, and `deploy` waits for both the tests and the image.
+
+<p class="practises">Practises: `needs`, artifacts with `needs`.</p>
+
+<Solution>
+```yaml
+sast:
+  needs: []
+dependency_scanning:
+  needs: []
+test:
+  needs: [build]
+containerize:
+  needs: [build]          # also gets the build/libs/ artifact
+deploy:
+  needs: [test, containerize]
+```
+
+`sast` and `dependency_scanning` come from templates — you add `needs` to them by writing a job with the same name and just the `needs` key in `.gitlab-ci.yml`. GitLab merges it with the template.
+</Solution>

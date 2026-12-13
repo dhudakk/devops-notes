@@ -1,0 +1,367 @@
+---
+title: Organizácia pipeline — include, katalóg, needs, rules, cache
+description: Modul 2.5 — include (template, local, project, component), rozdelenie pipeline do súborov v ci/, CI/CD Catalog a komponenty, DAG s needs, rules (vetva, MR, ručné spustenie, zmeny súborov), cache Gradle cez GRADLE_USER_HOME a jej prínos.
+kind: chapter
+day: 2
+sidebar:
+  order: 9
+  label: 09 · include, needs, rules, cache
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+import Pipeline from '../../../components/Pipeline.astro';
+
+<KeyPoints>
+- **`include`** skladá pipeline z kúskov: `template` (vstavané v GitLabe), `local` (súbor v tom istom repozitári), `project` (iný projekt), `component` (CI/CD Catalog, verzia `@1.2.0`). Hlavný `.gitlab-ci.yml` = stage + include, joby v `ci/*.yml`.
+- **Komponenty** z CI/CD Catalogu sú ako knižnice pre pipeline: verzované (SemVer), zdokumentované, otestované, zdieľané — import namiesto copy-paste.
+- **`needs`** spraví z pipeline DAG: job začne hneď, ako skončia joby v `needs` (`needs: []` = hneď). Pozor: job s `needs` sťahuje artefakty **len** od uvedených jobov.
+- **`rules`** určujú, kedy job beží: `if:` s premennými, `changes:` pre zmenu súborov, `when: manual` s `allow_failure: true`.
+- **Cache**: Gradle cachuje do `~/.gradle` mimo projektu — presmeruj `GRADLE_USER_HOME` do `$CI_PROJECT_DIR/.gradle`, inak cachuješ prázdny priečinok. Test job s `policy: pull`. Cache je best-effort, artefakty sú záruka.
+</KeyPoints>
+
+Modul 2.5 *Advanced Pipeline Patterns* (45 min, mierne pokročilý). *Your pipeline is growing — time to organize.* `needs` a `rules` sú v module označené ako *Stretch* (nepovinné).
+
+## include
+
+| Typ | Zdroj | Príklad |
+| --- | --- | --- |
+| `template` | vstavané v GitLabe | `Jobs/SAST.gitlab-ci.yml` |
+| `local` | ten istý repozitár | `/ci/build.yml` |
+| `project` | iný GitLab projekt | `my-group/ci-templates` |
+| `component` | CI/CD Catalog | `$CI_SERVER_FQDN/<project>/<component>@1.2.0` |
+
+```yaml
+include:
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/SAST.gitlab-ci.yml
+  - local: '/ci/deploy.yml'
+  - component: $CI_SERVER_FQDN/my-group/ci-components/gradle-build@1.2.0
+    inputs:
+      stage: build
+```
+
+### Organizácia cez lokálne include
+
+```text
+my-project/
+├── .gitlab-ci.yml          ← hlavný súbor (stage + include)
+├── ci/
+│   ├── build.yml           ← build joby
+│   ├── test.yml            ← testy
+│   ├── security.yml        ← bezpečnostné skeny
+│   ├── containerize.yml    ← Docker build
+│   └── deploy.yml          ← nasadenie
+├── src/
+└── Dockerfile
+```
+
+```yaml title=".gitlab-ci.yml — čistý a minimálny"
+stages: [build, test, scan, publish, containerize, deploy]
+
+include:
+  - local: '/ci/build.yml'
+  - local: '/ci/test.yml'
+  - local: '/ci/security.yml'
+  - local: '/ci/containerize.yml'
+  - local: '/ci/deploy.yml'
+
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+```
+
+## CI/CD Catalog
+
+*Reusable, versioned pipeline components.* Katalóg je v GitLabe na **Explore → CI/CD Catalog** (`https://<gitlab>/explore/catalog`).
+
+```yaml
+include:
+  - component: $CI_SERVER_FQDN/my-group/ci-components/gradle-build@1.2.0
+    inputs:
+      stage: build
+```
+
+- **Verzované** (SemVer) — pripni stabilnú verziu.
+- **Zdokumentované** — README so vstupmi (`inputs`) a príkladmi.
+- **Otestované** — udržiavajú ich vlastníci komponentu.
+- **Zdieľané** — menej duplicít medzi tímami.
+
+*Think of components as libraries for your pipeline — import instead of copy-paste.* `$CI_SERVER_FQDN` je preddefinovaná premenná s doménou GitLab servera.
+
+## needs — DAG
+
+Predvolene čaká každý job na **celú predošlú stage**. `needs` vytvorí paralelné cesty:
+
+```yaml
+build:
+  stage: build
+  script: gradle assemble
+
+test:
+  stage: test
+  needs: [build]           # začne hneď po build
+
+sast:
+  stage: scan
+  needs: []                # začne okamžite (žiadne závislosti)
+
+deploy:
+  stage: deploy
+  needs: [test, sast]      # čaká na oboje
+```
+
+<Pipeline steps={[['build', 'sast'], 'test', 'deploy']} caption="S needs: build a sast štartujú naraz, test hneď po build, deploy po test a sast." />
+
+<Pipeline steps={['build', 'test', 'scan', 'deploy']} caption="Bez needs: stage idú prísne za sebou." />
+
+:::caution[needs mení aj artefakty]
+Job s `needs` sťahuje artefakty **len od jobov uvedených v `needs`**, nie zo všetkých skorších stage. Ak potrebuješ artefakt iného jobu, pridaj ho do `needs` (alebo použi `dependencies`).
+:::
+
+## rules
+
+```yaml title="Podmienené spúšťanie"
+# Len na vetve main
+deploy-prod:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+# Len v merge requestoch
+integration-test:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+```
+
+```yaml title="Pokročilé vzory"
+# Ručné spustenie (okrem main, kde ide automaticky)
+deploy:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: always
+    - when: manual
+      allow_failure: true
+
+# Len keď sa zmenia určité súbory
+build-docs:
+  rules:
+    - changes:
+        - docs/**
+        - README.md
+```
+
+Pravidlá sa vyhodnocujú **zhora** — platí prvé, ktoré sedí. Posledné pravidlo bez `if` platí pre všetko ostatné. `allow_failure: true` pri ručnom jobe znamená, že nespustený ručný job nezablokuje pipeline (bude *passed*, nie *blocked*).
+
+## Cache
+
+```yaml
+variables:
+  # Gradle predvolene cachuje do ~/.gradle — MIMO projektu,
+  # GitLab ho preto nevie uložiť. Presmeruj ho do pracovného priečinka:
+  GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"
+
+build:
+  cache:
+    key: gradle-${CI_COMMIT_REF_SLUG}
+    paths:
+      - .gradle/caches/
+      - .gradle/wrapper/
+  script:
+    - gradle assemble
+
+test:
+  cache:
+    key: gradle-${CI_COMMIT_REF_SLUG}
+    paths: [.gradle/caches/, .gradle/wrapper/]
+    policy: pull    # len čítanie — nenahrávaj nezmenenú cache znova
+  script:
+    - gradle test
+```
+
+- **Zabudneš `GRADLE_USER_HOME` → cachuješ prázdny priečinok** — dôvod č. 1, prečo „cache nepomohla“. GitLab cachuje len cesty vnútri `$CI_PROJECT_DIR`.
+- `key: gradle-${CI_COMMIT_REF_SLUG}` — vlastná cache pre každú vetvu.
+- `policy: pull` — test job cache stiahne, ale na konci ju nenahráva (predvolené je `pull-push`).
+- **Cache = best-effort zrýchlenie.** Job od nej nesmie závisieť — na to sú artefakty.
+
+### Čo to prinesie
+
+| Technika | Úspora (zo slajdov) |
+| --- | --- |
+| cache závislostí | −30 až 50 % času buildu |
+| `needs` (DAG) | −20 až 40 % celej pipeline |
+| `rules` (preskočenie jobov) | podľa prípadu |
+| menšie Docker obrazy | −50 % času pullu |
+
+*Start simple. Optimize after your pipeline works correctly.*
+
+## Úloha z workshopu (Exercise 2.5)
+
+Zrýchli pipeline cache:
+
+1. Zapíš si súčasné trvanie build a test jobu.
+2. Pridaj `GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"`.
+3. Pridaj blok `cache:` do build jobu.
+4. Pridaj rovnakú cache do testu s `policy: pull`.
+5. Pushni dvakrát a porovnaj.
+
+Hotovo: log prvého behu ukáže vytvorenie cache, log druhého jej stiahnutie, build je merateľne rýchlejší (vieš povedať o koľko). **Stretch:** presuň bezpečnostné skeny do `ci/security.yml`.
+
+V mojom projekte bol na konci 2. dňa (commit *fix: improved main pipeline*, 12. 11. večer) tento stav — Kaniko job zakomentovaný, skeny v `ci/security.yml`, build bez čakania (`needs: []`) a unit testy hneď po builde:
+
+```yaml title=".gitlab-ci.yml (môj projekt, koniec 2. dňa, bez zakomentovaných častí)"
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+
+include:
+  - local: ci/security.yml
+
+variables:
+  REGISTRY: "<artifactory>"
+  DOCKER_REPO: "<team>-docker-local"
+  IMAGE_NAME: "${REGISTRY}/${DOCKER_REPO}/telecoffee-<meno>"
+  GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"
+
+stages:
+  - test
+  - build
+  - unit_test
+
+build:
+  stage: build
+  needs: []
+  cache:
+    key: gradle-${CI_COMMIT_REF_SLUG}
+    paths:
+      - .gradle/caches/
+      - .gradle/wrapper/
+  script:
+    - gradle assemble
+  artifacts:
+    paths: [build/libs/]
+    expire_in: 1 day
+
+unit_test:
+  stage: unit_test
+  needs: [build]
+  script:
+    - gradle test
+  cache:
+    key: gradle-${CI_COMMIT_REF_SLUG}
+    paths: [.gradle/caches/, .gradle/wrapper/]
+    policy: pull    # read-only — don't re-upload an unchanged cache
+  artifacts:
+    reports:
+      junit: build/test-results/test/*.xml
+    when: always
+```
+
+Stage `test` je prvá, lebo do nej idú joby bezpečnostných šablón — vďaka `needs: []` na builde nemusí build čakať, kým skončia. `ci/security.yml` obsahuje tri `include: - template:` z [06](/devops-notes/magenta-cicd/bezpecnost/#úloha-z-workshopu-exercise-21).
+
+## Otestuj sa
+
+<Question q="Aké štyri typy `include` poznáš a odkiaľ berú súbor?">
+`template` — vstavané šablóny GitLabu, `local` — súbor v tom istom repozitári, `project` — súbor z iného projektu (s `ref`), `component` — komponent z CI/CD Catalogu s verziou a `inputs`.
+</Question>
+
+<Question q="Čo znamená `needs: []`?">
+Job nemá žiadne závislosti — začne hneď pri štarte pipeline, bez čakania na skoršie stage.
+</Question>
+
+<Question q="Deploy má `needs: [test]` a potrebuje JAR z jobu build. JAR chýba. Prečo?">
+S `needs` sa sťahujú artefakty len od jobov v `needs`. Build tam nie je. Oprava: `needs: [build, test]`.
+</Question>
+
+<Question q="Prečo bez `GRADLE_USER_HOME` cache „nepomôže“?">
+Gradle ukladá závislosti do `~/.gradle`, mimo `$CI_PROJECT_DIR`. GitLab cachuje len cesty v projekte, takže `.gradle/caches/` v projekte je prázdny a do cache sa nič neuloží.
+</Question>
+
+<Question q="Na čo je `policy: pull`?">
+Job cache stiahne, ale po skončení ju nenahráva. Šetrí čas pri jobe, ktorý cache nemení (test), a nehrozí, že prepíše cache buildu.
+</Question>
+
+<Question q="Prečo nesmie job závisieť od cache?">
+Cache je best-effort — môže chýbať (prvý beh, iný runner, vypršanie). Súbory, ktoré job nutne potrebuje, majú ísť cez artefakty.
+</Question>
+
+<Question q='Pravidlá: `- if: $CI_COMMIT_BRANCH == "main"` / `when: always` a potom `- when: manual`. Čo sa stane na vetve feature?'>
+Prvé pravidlo nesedí, platí druhé — job je **ručný** (s `allow_failure: true` neblokuje pipeline). Na `main` beží automaticky.
+</Question>
+
+## Cvičenia
+
+### 9.1 · Rozdeľ pipeline
+
+Rozdeľ pipeline s jobmi `build`, `test` a `publish` do troch súborov v `ci/`. V hlavnom súbore nechaj len `stages`, `default`, `variables` a `include`.
+
+<p class="practises">Precvičíš: `include: local`, štruktúra projektu.</p>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+stages: [build, test, publish]
+
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+
+variables:
+  GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"
+
+include:
+  - local: '/ci/build.yml'
+  - local: '/ci/test.yml'
+  - local: '/ci/publish.yml'
+```
+
+```yaml title="ci/build.yml"
+build:
+  stage: build
+  script: [gradle assemble]
+  artifacts:
+    paths: [build/libs/]
+```
+
+```yaml title="ci/test.yml"
+test:
+  stage: test
+  script: [gradle test]
+  artifacts:
+    reports:
+      junit: build/test-results/test/*.xml
+    when: always
+```
+
+```yaml title="ci/publish.yml"
+publish:
+  stage: publish
+  variables:
+    ARTIFACTORY_REPO: <team>-maven-local
+  script: [gradle publish]
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+```
+</Solution>
+
+### 9.2 · DAG
+
+Pipeline má joby `build` (build), `test` (test), `sast` a `dependency_scanning` (scan), `containerize` (containerize, potrebuje JAR z build) a `deploy` (deploy). Doplň `needs` tak, aby skeny začali hneď, `containerize` nečakal na testy a `deploy` počkal na testy aj obraz.
+
+<p class="practises">Precvičíš: `needs`, artefakty pri `needs`.</p>
+
+<Solution>
+```yaml
+sast:
+  needs: []
+dependency_scanning:
+  needs: []
+test:
+  needs: [build]
+containerize:
+  needs: [build]          # dostane aj artefakt build/libs/
+deploy:
+  needs: [test, containerize]
+```
+
+`sast` a `dependency_scanning` sú joby zo šablón — `needs` sa im pridá tak, že v `.gitlab-ci.yml` napíšeš job s rovnakým menom a len kľúčom `needs`. GitLab ho zlúči so šablónou.
+</Solution>

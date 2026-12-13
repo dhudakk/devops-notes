@@ -1,0 +1,322 @@
+---
+title: Kontajnery a Kaniko
+description: Modul 2.3 — problém „u mňa to funguje“, kontajnery vs. virtuálky, pojmy Dockeru, základný a multi-stage Dockerfile, vrstvy a cache, build obrazu v CI cez Kaniko (vs. DinD), tagovanie obrazov, bezpečnosť, hardened obrazy a výber základného obrazu.
+kind: chapter
+day: 2
+sidebar:
+  order: 7
+  label: 07 · Kontajnery a Kaniko
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Kontajner zabalí kód, runtime (JRE 17), knižnice, OS balíky a konfiguráciu do jedného prenosného celku — beží rovnako na notebooku, v CI, na testovacom serveri aj v produkcii. Na rozdiel od VM nemá vlastný OS, **zdieľa jadro**.
+- **Multi-stage Dockerfile**: stage `builder` (Gradle + JDK) zostaví `bootJar`, produkčná stage (len JRE) skopíruje hotový JAR → ~180 MB namiesto ~800 MB, bez build nástrojov v produkcii, beh pod **non-root** používateľom.
+- Vrstvy sa cachujú — príkazy zoraď **od najmenej po najčastejšie menené**.
+- V CI sa obraz stavia cez **Kaniko** — nepotrebuje Docker démona ani privilegovaný kontajner. `--no-push` = len build, bez nahrania.
+- Tag = **SHA commitu** (`$CI_COMMIT_SHORT_SHA`) — nemenný a dohľadateľný. `latest` nie pre produkciu. Prednosť majú **hardened** obrazy z katalógu MCC pred surovým Docker Hubom.
+</KeyPoints>
+
+Modul 2.3 *Containers* (60 min, mierne pokročilý). Podrobnejšie o Dockeri je kurz [Docker](/devops-notes/docker/).
+
+## Problém „u mňa to funguje“
+
+| Notebook vývojára | Produkčný server | |
+| --- | --- | --- |
+| Java 17 | Java 11 | iná verzia |
+| Ubuntu 22.04 | RHEL 8 | iný OS |
+| Gradle 8.4 | Gradle 7.6 | iné nástroje |
+| Node.js 20 | Node.js 16 | iný runtime |
+| „It works here!“ | „It crashes!“ | |
+
+**Riešenie:** kontajnerový obraz obsahuje kód aplikácie, runtime (JRE 17), závislosti (knižnice), OS balíky (minimálny Linux) a konfiguráciu — a beží rovnako na notebooku, v CI/CD pipeline, na testovacom serveri aj v produkčnom klastri.
+
+### Kontajnery vs. virtuálky
+
+| Virtuálne stroje | Kontajnery |
+| --- | --- |
+| App + **Guest OS** (~1 GB) nad hypervisorom | App + **len knižnice** (~MB) nad **zdieľaným jadrom** |
+| ❌ každá VM = celá kópia OS (GB) | ✅ žiadna duplicita OS |
+| ❌ štart v minútach | ✅ štart v milisekundách |
+| ✅ silná izolácia | ✅ stovky na jednom hostiteľovi |
+
+## Pojmy Dockeru
+
+| Pojem | Popis |
+| --- | --- |
+| Image | šablóna iba na čítanie (predpis pre kontajnery) |
+| Container | bežiaca inštancia obrazu |
+| Dockerfile | inštrukcie na zostavenie obrazu |
+| Registry | úložisko obrazov (tu Artifactory) |
+| Tag | označenie verzie (`v1.2.3`, `latest`, SHA commitu) |
+| Layer | každá inštrukcia Dockerfile vytvorí cachovanú vrstvu |
+
+Pomenovanie: `registry-url / repository / image-name : tag`, napríklad `<artifactory>/<team>-docker-local/backend:abc123f`.
+
+## Dockerfile
+
+```dockerfile title="Základný Dockerfile"
+# Základný obraz
+FROM <mirror>/hub.docker.com/eclipse-temurin:17-jre-alpine
+
+# Pracovný priečinok
+WORKDIR /app
+
+# Skopíruj zostavený artefakt
+COPY build/libs/my-application.jar app.jar
+
+# Zdokumentuj port
+EXPOSE 8080
+
+# Príkaz pri štarte kontajnera
+CMD ["java", "-jar", "app.jar"]
+```
+
+Hlavné inštrukcie: `FROM`, `WORKDIR`, `COPY`, `RUN`, `EXPOSE`, `ENV`, `CMD`, `ENTRYPOINT`.
+
+### Multi-stage build
+
+Malé a bezpečné produkčné obrazy. Takto vyzerá `Dockerfile` v mojom projekte (zhodný so slajdom až na riadok `unset`):
+
+```dockerfile title="Dockerfile"
+# ─── Stage 1: BUILD ──────────────────────────────────────
+FROM <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine AS builder
+WORKDIR /build
+COPY . ./
+RUN unset HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy
+RUN gradle bootJar --no-daemon   # bootJar only — avoids extra *-plain.jar
+
+# ─── Stage 2: PRODUCTION ─────────────────────────────────
+FROM <mirror>/hub.docker.com/eclipse-temurin:17-jre-alpine
+WORKDIR /app
+# Copy the runnable jar by exact name (no wildcard → Kaniko-safe; version from build.gradle)
+COPY --from=builder /build/build/libs/telecoffee-1.0.0-SNAPSHOT.jar app.jar
+
+# Security: run as non-root
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+USER appuser
+
+EXPOSE 8080
+CMD ["java", "-jar", "app.jar"]
+```
+
+- **`AS builder`** pomenuje prvú stage. **`COPY --from=builder`** z nej vezme len hotový JAR — Gradle, JDK, zdrojáky ani cache sa do výsledného obrazu nedostanú.
+- **`bootJar`** namiesto `build` — vznikne len spustiteľný JAR, nie aj `-plain.jar`. JAR sa kopíruje **presným menom** (verzia z `build.gradle`), bez zástupného znaku — tak to funguje spoľahlivo aj v Kaniko.
+- **`USER appuser`** — aplikácia nebeží ako root.
+- Riadok `RUN unset …` v mojom súbore **nič nerobí**: každý `RUN` beží v novom shelli, takže `unset` neovplyvní nasledujúci `RUN`. Ak by sa proxy premenné naozaj mali vypnúť, `unset` musí byť v tom istom `RUN` ako `gradle` (`RUN unset … && gradle bootJar …`).
+- Prvá verzia mala `gradle bootJar --no-daemon --stacktrace --network host` — `--network host` je prepínač `docker build`/`docker run`, Gradle ho nepozná. Commit *fix: Dockerfile* ho odstránil.
+
+### Prečo multi-stage
+
+| Single-stage (~800 MB) | Multi-stage (~180 MB) |
+| --- | --- |
+| JDK (300 MB), Gradle (200 MB), zdrojáky, build cache, aplikácia | len JRE (150 MB), aplikácia (30 MB), minimálny OS |
+
+✅ menší obraz = rýchlejší pull ✅ menšia útočná plocha ✅ žiadne build nástroje v produkcii.
+
+### Vrstvy a cache
+
+```dockerfile
+FROM <mirror>/hub.docker.com/eclipse-temurin:17-jre-alpine   # vrstva 1 (cache)
+WORKDIR /app                                                  # vrstva 2 (cache)
+COPY build/libs/app.jar app.jar                               # vrstva 3 (znova, ak sa JAR zmení)
+CMD ["java", "-jar", "app.jar"]                               # vrstva 4 (cache)
+```
+
+**Pravidlo:** inštrukcie zoraď od **najmenej** po **najčastejšie** menené. Keď sa zmení vrstva, všetky nasledujúce sa stavajú znova.
+
+## Build obrazov v CI
+
+### Kaniko
+
+```yaml title=".gitlab-ci.yml — build bez pushu (modul 2.3)"
+variables:
+  REGISTRY: "<artifactory>"
+  DOCKER_REPO: "<team>-docker-local"
+  IMAGE_NAME: "${REGISTRY}/${DOCKER_REPO}/telecoffee-<meno>"
+
+containerize:                   # Module 2.3 — build only, no push yet
+  stage: containerize
+  image:
+    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
+    entrypoint: [""]
+  script:
+    - /kaniko/executor
+      --context ${CI_PROJECT_DIR}
+      --dockerfile ${CI_PROJECT_DIR}/Dockerfile
+      --destination ${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}
+      --no-push
+      --tarPath image.tar
+```
+
+- Kaniko **nepotrebuje Docker démona** — žiadne privilegované kontajnery.
+- `--no-push` obraz zostaví a otaguje, ale nenahrá (`--tarPath` ho uloží ako súbor). Modul 2.4 pushne do Artifactory — stačí vynechať `--no-push`.
+- Obraz `…-debug` má shell (busybox), ktorý GitLab runner potrebuje na spustenie `script`. `entrypoint: [""]` vypne predvolený entrypoint (samotný `executor`).
+- Viacriadkový príkaz v YAML zoznamu je jeden reťazec — riadky sa spoja medzerou.
+
+| | Docker-in-Docker | Kaniko |
+| --- | --- | --- |
+| privilegovaný režim | áno | nie |
+| bezpečnosť | nižšia | vyššia |
+| rýchlosť | rýchly | rýchly |
+| zložitosť | stredná | jednoduchý |
+| odporúčané pre Magenta CICD | ⚠️ | ✅ |
+
+Poznámka mimo slajdov: pôvodný repozitár Kaniko od Googlu je od roku 2025 archivovaný (vývoj pokračuje vo forkoch). Workshop používa verziu `v1.22.0` zo zrkadla.
+
+### Tagovanie obrazov
+
+| Stratégia | Príklad | Kedy |
+| --- | --- | --- |
+| SHA commitu | `my-app:a1b2c3d` | dohľadateľnosť (odporúčané) |
+| sémantická verzia | `my-app:1.2.3` | vydania |
+| ID pipeline | `my-app:12345` | ladenie |
+| meno vetvy | `my-app:feature-x` | vývoj |
+| `latest` | `my-app:latest` | pohodlie — ⚠️ nie pre produkciu |
+
+**Najlepšie: nemenný tag pripnutý na commit** — `--destination ${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}`. Pushuj len jedinečné SHA tagy: na 3. deň prejdeš na krátkodobé tokeny Keysmith a tie **nemajú právo Delete**, ktoré treba na prepísanie meniteľného tagu ako `:latest` (skončí to 403). Jedinečné tagy prejdú vždy.
+
+## Bezpečnosť obrazov
+
+| Prax | Prečo |
+| --- | --- |
+| minimálne hardened základné obrazy | menšia útočná plocha, menej CVE |
+| beh ako non-root | menšia škoda pri kompromitácii |
+| nikdy tajomstvá v obraze | sú viditeľné vo vrstvách |
+| pripnuté verzie základu | reprodukovateľné buildy |
+| pravidelný sken | XRay to robí automaticky |
+| aktualizácia základu | bezpečnostné záplaty |
+
+```dockerfile
+FROM <mirror>/hub.docker.com/eclipse-temurin:17.0.10_7-jre-alpine
+RUN addgroup -S app && adduser -S app -G app
+USER app
+COPY --chown=app:app build/libs/app.jar app.jar
+```
+
+### Hardened obrazy vo firme
+
+DevSecOps a komunita MCC udržiavajú vopred zabezpečené, v CI zostavené a XRay-om skenované obrazy — majú prednosť pred surovými obrazmi z Docker Hubu.
+
+| Base images | Community images |
+| --- | --- |
+| minimálny OS postavený od nuly, nič navyše | postavené na base obrazoch komunitou |
+| alpine, debian-slim, rockylinux, ubuntu | jdk, jre, nginx, nodejs, python, tomcat |
+| `<mirror>/mcicd-internal-oci/base/<image>:<tag>` | `<mirror>/mcicd-internal-oci/community/<image>:<tag>` |
+
+Cez zrkadlo bez prihlásenia, stav CVE zverejnený pri každom obraze, nový obraz môže pridať ktokoľvek (komunitný projekt). Katalóg: MagentaCICD dokumentácia → *Hardened Images → Community Images*.
+
+### Výber základného obrazu
+
+| Zdroj | Cesta za `<mirror>/` | Kedy |
+| --- | --- | --- |
+| MCC base | `mcicd-internal-oci/base/<image>:<tag>` | treba holý hardened OS |
+| MCC community | `mcicd-internal-oci/community/<image>:<tag>` | existuje hardened runtime (jre, nodejs, python, nginx…) |
+| zrkadlo Docker Hubu | `hub.docker.com/<image>:<tag>` | nič hardened nesedí (napr. `gradle`) |
+| zrkadlá gcr / quay / ghcr | `gcr.io/…`, `quay.io/…`, `ghcr.io/…` | nástroje (napr. Kaniko) |
+
+- ❌ **Nepoužívaj `bitnami/*`** — bezplatný katalóg Bitnami bol v roku 2025 ukončený (presunutý do platených „Bitnami Secure Images“, voľná sada je legacy a neudržiavaná). Nové pipeline na ňom nestavaj.
+- Workshop zostal pri zrkadle Docker Hubu pre `gradle` a `eclipse-temurin`, aby sa príklady dali kopírovať. V reálnom projekte najprv pozri katalóg MCC.
+
+## Úloha z workshopu (Exercise 2.2)
+
+**Časť A — na serveri:**
+
+1. Napíš multi-stage `Dockerfile`.
+2. `docker build -t telecoffee-<meno>:local .`
+3. `docker run -p <your-port>:8080 …` → otvor Fleet Dashboard z kontajnera.
+
+**Časť B — v pipeline:**
+
+4. Pridaj job `containerize` (Kaniko, `--no-push`) s cieľovým repozitárom `<team>-docker-local`.
+5. Pushni `Dockerfile` → pipeline obraz zostaví v CI (zatiaľ bez nahrania — push je modul 2.4).
+
+Hotovo, keď je dashboard rovnaký ako pri lokálnom behu z 1. dňa („works anywhere“), obraz sa zostaví na serveri aj v CI a meno `telecoffee-<meno>` je pre každého účastníka iné — rovnaké sa použije v 2.3 aj na 3. deň. V mojom projekte: *Added Dockerfile* a *fix: Dockerfile* (12. 11. po obede), job `containerize` s `--no-push` už dopoludnia.
+
+## Otestuj sa
+
+<Question q="Prečo je kontajner menší a rýchlejší než virtuálka?">
+Nemá vlastný operačný systém — zdieľa jadro hostiteľa a nesie len aplikáciu a knižnice (MB namiesto GB). Preto štartuje v milisekundách a na jednom hostiteľovi ich bežia stovky.
+</Question>
+
+<Question q="Čo robí `COPY --from=builder` v multi-stage Dockerfile?">
+Skopíruje súbor z predošlej stage pomenovanej `builder` (tu hotový JAR) do aktuálnej stage. Do výsledného obrazu sa dostane len posledná stage — build nástroje zostanú v `builder`.
+</Question>
+
+<Question q="Prečo sa v Dockerfile kopíruje JAR presným menom a nie `*.jar`?">
+Wildcard by zachytil aj `-plain.jar` (ak vznikne) a podľa slajdu nie je „Kaniko-safe“. Presné meno (s verziou z `build.gradle`) je jednoznačné. `bootJar` navyše vytvorí len spustiteľný JAR.
+</Question>
+
+<Question q="Prečo Kaniko a nie Docker-in-Docker?">
+DinD potrebuje privilegovaný kontajner (s Docker démonom) — bezpečnostné riziko na zdieľaných runneroch. Kaniko stavia obraz v bežnom kontajneri bez démona.
+</Question>
+
+<Question q="Prečo tagovať obraz SHA commitu a nie `latest`?">
+SHA je **nemenný** a jednoznačne ukazuje, z ktorého commitu obraz je (dohľadateľnosť, rollback). `latest` sa prepisuje, nevieš, čo v ňom je, a tokeny Keysmith ho prepísať nemôžu (chýba právo Delete → 403).
+</Question>
+
+<Question q='Čo nastaví `entrypoint: [""]` pri obraze Kaniko?'>
+Zruší predvolený entrypoint obrazu (`/kaniko/executor`), aby GitLab runner mohol spustiť svoj shell a príkazy zo `script`.
+</Question>
+
+<Question q="Ako zoradíš inštrukcie v Dockerfile kvôli cache?">
+Od najmenej po najčastejšie menené — napr. základ, inštalácia závislostí, a až nakoniec kopírovanie vlastného kódu/JAR. Zmena vrstvy znova postaví všetky vrstvy za ňou.
+</Question>
+
+## Cvičenia
+
+### 7.1 · Multi-stage pre inú aplikáciu
+
+Napíš multi-stage `Dockerfile` pre Node.js aplikáciu: build stage z `node:20` (zo zrkadla) spustí `npm ci` a `npm run build` (výstup v `dist/`), produkčná stage z `node:20-alpine` skopíruje `dist/`, `package*.json`, nainštaluje len produkčné závislosti, beží ako non-root a spúšťa `node dist/server.js` na porte 3000.
+
+<p class="practises">Precvičíš: multi-stage, `COPY --from`, non-root, poradie vrstiev.</p>
+
+<Solution>
+```dockerfile
+FROM <mirror>/hub.docker.com/node:20 AS builder
+WORKDIR /build
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM <mirror>/hub.docker.com/node:20-alpine
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --omit=dev
+COPY --from=builder /build/dist ./dist
+USER node
+EXPOSE 3000
+CMD ["node", "dist/server.js"]
+```
+
+`package*.json` a `npm ci` sú pred `COPY . .` — závislosti sa zmenia zriedka, takže ich vrstva ostane v cache aj pri zmene kódu. Obraz `node` má používateľa `node` pripraveného. Na Magenta CICD by bolo lepšie vziať `nodejs` z katalógu MCC community.
+</Solution>
+
+### 7.2 · Kaniko job
+
+Napíš job `containerize`, ktorý zostaví obraz z `Dockerfile` v koreni repozitára, otaguje ho SHA commitu **aj** menom vetvy a zatiaľ ho nenahrá.
+
+<p class="practises">Precvičíš: Kaniko, `--destination`, `--no-push`, preddefinované premenné.</p>
+
+<Solution>
+```yaml
+containerize:
+  stage: containerize
+  image:
+    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
+    entrypoint: [""]
+  script:
+    - /kaniko/executor
+      --context "${CI_PROJECT_DIR}"
+      --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
+      --destination "${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
+      --destination "${IMAGE_NAME}:${CI_COMMIT_REF_SLUG}"
+      --no-push
+```
+
+`--destination` sa dá opakovať. Pre meno vetvy je lepší `CI_COMMIT_REF_SLUG` (bez lomiek a s malými písmenami) než `CI_COMMIT_REF_NAME`. Pozor: tag vetvy sa pri ďalšom pushi prepisuje — s tokenmi Keysmith by push zlyhal (403).
+</Solution>

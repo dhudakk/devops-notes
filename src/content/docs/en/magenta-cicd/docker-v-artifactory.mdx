@@ -1,0 +1,208 @@
+---
+title: Docker Repositories in Artifactory and XRay
+description: Module 2.4 — the end of the MTR registry, the image path format (what IMAGE_NAME is), Docker repository types and creating one in the CI/CD Portal, Kaniko authentication via config.json with a service account token, the XRay scan, and finding severities.
+kind: chapter
+day: 2
+sidebar:
+  order: 8
+  label: 08 · Docker in Artifactory
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- Images belong in **Artifactory** (Docker repositories, OCI artifacts, Helm charts). The old **MTR** registry is read-only from October 2026 and reaches end of life in November 2026.
+- Image path: `<artifactory>/<repository-name>/<image-name>:<tag>`. **`IMAGE_NAME` = everything before the colon**, the tag (`:a1b2c3d`) is added at push time. Every participant has their own image name `telecoffee-<name>`, otherwise they'd overwrite each other.
+- Kaniko has no `docker login` — it reads **`/kaniko/.docker/config.json`**. The job writes it from `ARTIFACTORY_USER`/`ARTIFACTORY_TOKEN` (base64 of `user:token`). It works, but it's a long-lived secret in a build container — Keysmith replaces it on day 3.
+- **XRay** scans the image automatically after a push: CVEs (OS packages and the JARs inside), licences, the team's policies. Results in Artifactory, the *Xray Data* tab.
+- Critical: fix now; High: within the sprint; Medium: schedule; Low: opportunistically. The fix is usually a newer (specific) base image.
+</KeyPoints>
+
+Module 2.4 *Artifactory Docker Repos* (60 min, intermediate).
+
+## Where images go
+
+| MTR (legacy) | Artifactory (current) |
+| --- | --- |
+| read-only: October 2026, end of life: November 2026 → migrate | Docker repositories, OCI artifacts, Helm charts |
+
+*MTR is being retired (Nov 2026). Use Artifactory for all new images.* (from the slides)
+
+### Path format — what IMAGE_NAME really is
+
+```text
+<artifactory> / <repository-name> / <image-name> : <tag>
+└─ registry ─┘  └─ Docker repo ─┘   └your image┘   └build┘
+```
+
+Fully expanded: `<artifactory>/<team>-docker-local/telecoffee-anna:a1b2c3d`.
+
+**`IMAGE_NAME` = everything before the colon.** The tag (`:a1b2c3d`) is added at push time.
+
+Why `telecoffee-<name>`? Everyone pushes into the same Docker repository — a shared image name means you overwrite each other. Use the same name as in 2.2 — day 3 pulls exactly this `IMAGE_NAME`. Key addresses: the Artifactory UI, the registry `<artifactory>/<repo>`, and the mirror `<mirror>`.
+
+### Repository types
+
+| Local | Remote | Virtual |
+| --- | --- | --- |
+| your own images — push here | cache external registries (proxy for Docker Hub, gcr.io) | a combined view — one pull URL (local + remote) |
+
+**Creating a Docker repository:**
+
+1. CI/CD Portal → Groups → your group → **Artifactory repositories** tab.
+2. **+ Create new Artifactory repository**.
+3. Select the GitLab group and the package type **Docker**.
+4. **Request Artifactory repository** — created immediately.
+
+## Authentication: Kaniko + a service account token
+
+Kaniko has no `docker login` — it reads `/kaniko/.docker/config.json`. So the job writes it:
+
+```yaml title=".gitlab-ci.yml — push to Artifactory (module 2.4)"
+variables:
+  REGISTRY: "<artifactory>"
+  DOCKER_REPO: "<team>-docker-local"
+  IMAGE_NAME: "${REGISTRY}/${DOCKER_REPO}/telecoffee-<name>"
+
+containerize:
+  stage: containerize
+  image:
+    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
+    entrypoint: [""]
+  tags:
+    - <runner-tag>
+  before_script:                # ARTIFACTORY_USER/_TOKEN = your day-1 variables
+    - mkdir -p /kaniko/.docker
+    - |
+      echo "{\"auths\":{\"${REGISTRY}\":{\"auth\":\"$(printf '%s:%s' "${ARTIFACTORY_USER}" "${ARTIFACTORY_TOKEN}" | base64 | tr -d '\n')\"}}}" \
+        > /kaniko/.docker/config.json
+  script:
+    - /kaniko/executor
+      --context "${CI_PROJECT_DIR}"
+      --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
+      --destination "${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
+```
+
+What the `before_script` does:
+
+- `printf '%s:%s' user token | base64` — the Docker `auth` value is the base64 of `user:token`,
+- `tr -d '\n'` — strips the line break `base64` adds (with long input also in the middle),
+- the result is the JSON `{"auths":{"<artifactory>":{"auth":"…"}}}` in `/kaniko/.docker/config.json`.
+
+*You just base64-encoded a long-lived secret into a build container. It works — and on Day 3 (Module 3.4) Keysmith deletes this whole `before_script`.* (from the slides). Base64 isn't encryption — anyone who sees the file can read the token.
+
+In my project this job (identical to the slide) was in place from the afternoon of 12 Nov. In the evening I commented it out to work on the cache (on day 3 it came back in its Keysmith form — [12](/devops-notes/en/magenta-cicd/keysmith/#containerize-with-keysmith)).
+
+## XRay — automatic scanning
+
+When you push an image, **JFrog XRay** scans it automatically:
+
+| Check | Detects |
+| --- | --- |
+| CVEs | known OS and library vulnerabilities |
+| licences | problematic open-source licences |
+| policies | images violating your team's security policies |
+
+**Results:** Artifactory UI → navigate to your image → the **Xray Data** tab → severity, CVE ID, is a fixed version available? XRay scans both OS packages (Alpine, Debian) and application dependencies (JAR files inside the image).
+
+| Severity | Action |
+| --- | --- |
+| Critical | fix immediately — upgrade the base image or dependency |
+| High | fix within the sprint — plan the upgrade |
+| Medium | track — schedule for the next maintenance |
+| Low | acknowledge — fix opportunistically |
+
+```dockerfile title="Common fixes"
+# Fix: upgrade the base image to get OS patches
+FROM <mirror>/hub.docker.com/eclipse-temurin:17-jre-alpine
+# Fix: use a specific (patched) version, not :latest
+FROM <mirror>/hub.docker.com/eclipse-temurin:17.0.11_9-jre-alpine
+```
+
+**Never ignore Critical findings.**
+
+## Workshop tasks
+
+**Exercise 2.3 — push the image to Artifactory:** a `containerize` stage with Kaniko, authenticated with your day-1 `ARTIFACTORY_USER`/`ARTIFACTORY_TOKEN`, push tagged with `$CI_COMMIT_SHORT_SHA`, check the image in the Artifactory UI.
+
+**Exercise 2.4 — XRay results:** find the image in Artifactory, open *Xray Data*, note which vulnerabilities and severities were found, and discuss as a team which ones you'd fix and how. Done when the team can explain at least one finding.
+
+## Test yourself
+
+<Question q="What exactly does the `IMAGE_NAME` variable contain?">
+Everything before the colon: `<artifactory>/<repo>/<image-name>`. The tag is added only in `--destination` (`${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}`).
+</Question>
+
+<Question q="Why does every participant have their own image name?">
+Everyone pushes into one Docker repository. With the same image name (and similar tags) they'd overwrite each other's images and a deploy could pick up someone else's.
+</Question>
+
+<Question q="How does Kaniko log in to the registry if it has no `docker login`?">
+It reads `/kaniko/.docker/config.json`. The job writes it before the build — an `auths` section with the registry host and `auth` = base64(`user:token`).
+</Question>
+
+<Question q="Why is `tr -d '\n'` in the command?">
+`base64` adds a line break at the end (and every 76 characters with long input). That would break the JSON string, so the line breaks are removed.
+</Question>
+
+<Question q="What does XRay scan in the TeleCoffee image?">
+The base image's OS packages (Alpine) and the app's dependencies — the JAR libraries inside the runnable JAR (e.g. the old `snakeyaml` and `commons-text`). Plus licences and policies.
+</Question>
+
+<Question q="XRay reports a Critical CVE in an Alpine package in `eclipse-temurin:17-jre-alpine`. What do you do?">
+Switch to a newer, specific base image tag with the fix (e.g. `17.0.11_9-jre-alpine`, not `latest`), rebuild and push the image, and check in *Xray Data* that the finding is gone.
+</Question>
+
+## Exercises
+
+### 8.1 · config.json by hand
+
+For user `svc` with token `abc123` and registry `registry.example.com`, produce the Kaniko `config.json` with a shell command. Check that `auth` decodes back.
+
+<p class="practises">Practises: the Docker `config.json` format, `base64`, `printf`.</p>
+
+<Solution>
+```bash
+REGISTRY=registry.example.com
+AUTH=$(printf '%s:%s' svc abc123 | base64 | tr -d '\n')
+echo "{\"auths\":{\"${REGISTRY}\":{\"auth\":\"${AUTH}\"}}}"
+# {"auths":{"registry.example.com":{"auth":"c3ZjOmFiYzEyMw=="}}}
+
+echo c3ZjOmFiYzEyMw== | base64 --decode
+# svc:abc123
+```
+
+The decoding shows why it's still a secret — base64 is just an encoding.
+</Solution>
+
+### 8.2 · Push safely
+
+Change the chapter's job so that it pushes the image tagged with the commit SHA **only** on `main`, and never prints `config.json` to the log.
+
+<p class="practises">Practises: Kaniko push, `rules`, handling secrets in a job.</p>
+
+<Solution>
+```yaml
+containerize:
+  stage: containerize
+  image:
+    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
+    entrypoint: [""]
+  before_script:
+    - mkdir -p /kaniko/.docker
+    - |
+      echo "{\"auths\":{\"${REGISTRY}\":{\"auth\":\"$(printf '%s:%s' "${ARTIFACTORY_USER}" "${ARTIFACTORY_TOKEN}" | base64 | tr -d '\n')\"}}}" \
+        > /kaniko/.docker/config.json
+  script:
+    - /kaniko/executor
+      --context "${CI_PROJECT_DIR}"
+      --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
+      --destination "${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+```
+
+No `cat` or `echo` of the file. Masking wouldn't hide the base64 value in the log — only the exact value of `ARTIFACTORY_TOKEN` is masked, not its encoded form.
+</Solution>

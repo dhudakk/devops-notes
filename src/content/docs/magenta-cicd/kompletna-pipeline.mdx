@@ -1,0 +1,518 @@
+---
+title: Kompletná pipeline a ďalšie kroky
+description: Modul 3.5 (capstone) — všetky stage TeleCoffee v jednom .gitlab-ci.yml, optimalizácia cez needs a cache, smart rules, interruptible, GitOps (push vs. pull, ArgoCD), monitoring po nasadení, roadmapa v štyroch úrovniach, metriky DORA a môj výsledný .gitlab-ci.yml.
+kind: chapter
+day: 3
+sidebar:
+  order: 13
+  label: 13 · Kompletná pipeline
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+import Pipeline from '../../../components/Pipeline.astro';
+
+<KeyPoints>
+- Hotová pipeline: **build → test → scan → publish → containerize → deploy** (staging automaticky, Stop na požiadanie). Spúšťa ju push do `main` a merge request. GitGuardian a XRay bežia vždy, prihlásenie cez Keysmith (Artifactory) a kubeconfig (K8s).
+- Optimalizácia: `needs: []` pre skeny (−20–40 %), cache Gradle (−30–50 % buildu), `rules: changes` (preskočí zbytočné joby), **`interruptible: true`** (nový push zruší starú pipeline).
+- **GitOps (pull)**: ArgoCD v klastri si sám ťahá stav z Gitu — prístup ku klastru neopúšťa klaster, drift sa opraví sám, história Gitu = história nasadení, rollback = revert commitu. Na Magenta CICD je ArgoCD na roadmape, dnes funguje push cez `kubectl apply`.
+- Roadmapa: **1. Harden** (týždne 1–4) → **2. Ship faster & safer** (mesiace 1–3) → **3. Operate** (3–6) → **4. Declare** (6+, GitOps). Po poradí — GitOps bez spoľahlivých testov len automatizuje nestabilitu.
+- Meraj sa cez **DORA**: najprv meraj (*Analyze → CI/CD Analytics*, *Value Stream Analytics*), vyber jednu metriku a jednu položku roadmapy na mesiac.
+</KeyPoints>
+
+Modul 3.5 *Complete Pipeline & GitOps* (50 min, pokročilý — capstone).
+
+## Pipeline so všetkými stage
+
+<Pipeline steps={[['BUILD', 'SCAN'], 'TEST', 'PUBLISH', 'CONTAINERIZE', 'DEPLOY']} caption="Your Pipeline — All Stages: build (Gradle assemble) → test (JUnit) → publish (→ Artifactory) → containerize (Kaniko → register) → deploy (staging automaticky, Stop na požiadanie). Scan (Secrets, SAST, Dep. Scan) ide z build rovno do deploy." />
+
+| Spúšťa ju | Bezpečnosť | Prihlásenie |
+| --- | --- | --- |
+| push do `main`, merge request | GitGuardian + XRay (vždy zapnuté) | Keysmith (Artifactory), kubeconfig (K8s) |
+
+Slajdy ukazujú skrátenú verziu celého `.gitlab-ci.yml` na dvoch slajdoch (*Abridged for readability… don't copy this slide verbatim*). Skutočným jobom chýbajú bloky Keysmith, `export KUBECONFIG`, pull secret a render. Nižšie je preto celý súbor zostavený z mojich jobov z kapitol 3–12 v štruktúre zo slajdov.
+
+```yaml title=".gitlab-ci.yml — kompletná pipeline (zostavená z mojich jobov)"
+include:                                   # stage SCAN = šablóny GitLabu
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
+
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+  interruptible: true
+
+stages: [build, test, scan, publish, containerize, deploy]
+
+variables:
+  GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"
+  IMAGE_NAME: "<artifactory>/<team>-docker-local/telecoffee-<meno>"
+  NAMESPACE: "<namespace>"
+  IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
+  INGRESS_HOST: "telecoffee-<meno>.<caas-domain>"
+
+.keysmith:
+  variables:
+    VAULT_SERVER_URL: $KEYSMITH_VAULT_URL
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: $KEYSMITH_URL
+
+.kubectl:
+  image:
+    name: <mirror>/hub.docker.com/alpine/k8s:1.31.0
+    entrypoint: [""]
+  before_script:
+    - export KUBECONFIG="$KUBE_CONFIG"
+    - mkdir -p rendered
+    - for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+    - cat rendered/*.yaml
+
+build:
+  stage: build
+  script: gradle assemble
+  artifacts:
+    paths: [build/libs/]
+    expire_in: 1 day
+  cache:
+    key: gradle-${CI_COMMIT_REF_SLUG}
+    paths: [.gradle/caches/, .gradle/wrapper/]
+
+test:
+  stage: test
+  needs: [build]
+  script: gradle test
+  cache:
+    key: gradle-${CI_COMMIT_REF_SLUG}
+    paths: [.gradle/caches/, .gradle/wrapper/]
+    policy: pull
+  artifacts:
+    reports:
+      junit: build/test-results/test/*.xml
+    when: always
+
+secret_detection:
+  stage: scan
+  needs: []
+sast:
+  stage: scan
+  needs: []
+dependency_scanning:
+  stage: scan
+  needs: []
+
+publish:
+  extends: .keysmith
+  stage: publish
+  needs: [build, test]
+  variables:
+    ARTIFACTORY_REPO: <team>-maven-local
+  secrets:
+    ARTIFACTORY_TOKEN:
+      vault:
+        engine: { name: generic, path: artifactory/issue-ephemeral-token }
+        path: "service_account_<group>_<account>"
+        field: text/plain
+      file: false
+  script: gradle publish
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+containerize:
+  extends: .keysmith
+  stage: containerize
+  needs: [build]
+  image:
+    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
+    entrypoint: [""]
+  secrets:
+    DOCKER_AUTH_CONFIG:
+      vault:
+        engine: { name: generic, path: artifactory/issue-ephemeral-token }
+        path: "service_account_<group>_<account>"
+        field: application/vnd.telekom.devops.docker-auth-config+json
+      file: true
+  script:
+    - mkdir -p /kaniko/.docker
+    - cp "$DOCKER_AUTH_CONFIG" /kaniko/.docker/config.json
+    - /kaniko/executor --context "$CI_PROJECT_DIR" --dockerfile "$CI_PROJECT_DIR/Dockerfile"
+      --destination "${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+deploy:
+  extends: .kubectl
+  stage: deploy
+  needs: [test, containerize]
+  interruptible: false
+  script:
+    - kubectl create secret generic artifactory-registry-secret --type=kubernetes.io/dockerconfigjson
+        --from-file=.dockerconfigjson="$ARTIFACTORY_PULL_CONFIG" -n "$NAMESPACE"
+        --dry-run=client -o yaml | kubectl apply -f -
+    - kubectl apply -f rendered/ -n "$NAMESPACE"
+    - kubectl rollout status deployment/telecoffee -n "$NAMESPACE" --timeout=180s
+  environment:
+    name: staging
+    url: https://${INGRESS_HOST}
+    on_stop: stop-staging
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+stop-staging:
+  extends: .kubectl
+  stage: deploy
+  needs: []
+  variables:
+    GIT_STRATEGY: fetch
+  script:
+    - kubectl delete -f rendered/ -n "$NAMESPACE" --ignore-not-found=true
+  environment:
+    name: staging
+    action: stop
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual
+      allow_failure: true
+```
+
+- Joby šablón (`secret_detection`, `sast`, `dependency_scanning`) sa presunú do stage `scan` a dostanú `needs: []` — stačí napísať job s rovnakým menom, GitLab ho zlúči so šablónou.
+- `deploy` má `interruptible: false` — rozbehnuté nasadenie sa nemá prerušiť novým pushom. Ostatné joby sa zrušiť môžu.
+- `stop-staging` má `needs: []`, aby ho bolo možné spustiť hneď a nečakal na celú pipeline.
+- Overenie: súbor prešiel CI Lint API GitLabu (bez spustenia) — pozri [Zdroje](/devops-notes/magenta-cicd/zdroje/). Ako celok v tomto tvare nebežal.
+
+## Optimalizácia
+
+```yaml title="DAG — kratšia pipeline (zo slajdov)"
+sast:
+  stage: scan
+  needs: []                   # štartuje hneď — bez závislostí
+dependency_scanning:
+  stage: scan
+  needs: []                   # tiež hneď
+containerize:
+  stage: containerize
+  needs: [build]              # potrebuje len výstup buildu, nečaká na test
+deploy:
+  needs: [test, containerize] # čaká na obe cesty
+```
+
+| Technika | Úspora |
+| --- | --- |
+| `needs: []` na skenoch | −20–40 % celkového času |
+| cache Gradle | −30–50 % času buildu |
+| `rules: changes` | preskočí nepotrebné joby |
+| `interruptible: true` | zruší starú pipeline pri novom pushi |
+
+### Smart rules
+
+```yaml
+# Bezpečnosť: vždy (MR aj main)
+sast:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
+
+# Deploy: len na main
+deploy-staging:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+# Produkcia: ručne, len na main
+deploy-production:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual
+
+# Drahé testy: len v plánovanej pipeline
+performance-test:
+  interruptible: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+```
+
+Na slajde má `deploy-production` `when: manual` na úrovni jobu vedľa `rules`. GitLab to prijme a job je ručný, no modul 3.3 dáva `when` do pravidla — tu je zjednotené podľa neho ([11 · Prostredia](/devops-notes/magenta-cicd/prostredia/#ručná-brána--veľké-červené-tlačidlo)). Plánovaná pipeline (`schedule`) sa nastavuje v *Build → Pipeline schedules*.
+
+## GitOps — náhľad
+
+*Stretch content — where the industry is heading.*
+
+| Push (dnes) | Pull (GitOps) |
+| --- | --- |
+| GitLab CI **pushne** do K8s klastra | **ArgoCD** v klastri si **ťahá** stav z Git repozitára |
+| CI potrebuje prístupové údaje ku klastru | prístup zvonka netreba |
+
+Výhody pull-based GitOps:
+
+- ✅ prístup ku klastru nikdy neopustí klaster,
+- ✅ samoliečenie: drift (ručná zmena v klastri) sa opraví automaticky,
+- ✅ história Gitu = história nasadení,
+- ✅ rollback = revert commitu v Gite.
+
+*ArgoCD is on the MagentaCICD roadmap. Push-based `kubectl apply` works well today.*
+
+## Monitoring po nasadení
+
+| Úroveň | Čo sledovať | Nástroj |
+| --- | --- | --- |
+| pipeline | úspešnosť, trvanie | GitLab CI/CD Analytics |
+| aplikácia | zdravie, latencia, chyby | Prometheus + Grafana |
+| bezpečnosť | nové CVE, zlyhané skeny | Security Dashboard |
+| infraštruktúra | reštarty podov, zdroje | CaaS portál |
+
+Health checky aplikácie sú sondy z deploymentu (`startupProbe`, `livenessProbe`, `readinessProbe` na `/actuator/health`) — [10](/devops-notes/magenta-cicd/kubernetes-caas/#manifesty-telecoffee).
+
+## Úloha z workshopu (Exercise 3.4)
+
+**Predpoklad:** `.gitlab-ci.yml` už má build, test, scan, publish, containerize, deploy, zelený deploy so Stop tlačidlom (3.2) a Keysmith namiesto uloženého tokenu (3.3). Ak niečo chýba, najprv to doplň.
+
+1. `needs`: skeny paralelne (`needs: []`).
+2. Cache závislostí Gradle.
+3. `rules`: deploy len na `main`, skeny v MR aj na `main`.
+4. Celý tok: zmeň niečo viditeľné (text v dashboarde alebo README) → push na feature vetvu → MR → všetky stage prejdú → merge do `main` → staging sa nasadí sám.
+5. Úspech = na `https://<INGRESS_HOST>` je Fleet Dashboard s tvojou zmenou, bežiaci na CaaS.
+
+Hotovo, keď je pipeline rýchlejšia (*CI/CD Analytics*), tok MR → merge → deploy funguje celý a dashboard je dostupný cez Ingress URL.
+
+### Môj výsledný .gitlab-ci.yml
+
+Stav na konci 3. dňa (posledný commit 13. 11. 13:00). Počas ladenia deploy a Keysmith som build, test a skeny zakomentoval, aby pipeline bežala rýchlo — v repozitári tak zostali, a `publish` je až za deployom:
+
+```yaml title=".gitlab-ci.yml (môj projekt, koniec 3. dňa, bez zakomentovaných častí)"
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+
+variables:
+  REGISTRY: "<artifactory>"
+  DOCKER_REPO: "<team>-docker-local"
+  IMAGE_NAME: "${REGISTRY}/${DOCKER_REPO}/telecoffee-<meno>"
+  GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"
+
+stages:
+  - containerize
+  - deploy
+  - stop-staging
+  - publish
+
+containerize:
+  stage: containerize
+  image:
+    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
+    entrypoint: [""]
+  variables:
+    VAULT_SERVER_URL: $KEYSMITH_VAULT_URL
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: $KEYSMITH_URL
+  secrets:
+    DOCKER_AUTH_CONFIG:
+      vault:
+        engine:
+          name: generic
+          path: artifactory/issue-ephemeral-token
+        path: "service_account_<group>_<account>"
+        field: application/vnd.telekom.devops.docker-auth-config+json
+      file: true
+  script:
+    - mkdir -p /kaniko/.docker
+    - cp "$DOCKER_AUTH_CONFIG" /kaniko/.docker/config.json
+    - /kaniko/executor --context "$CI_PROJECT_DIR" --dockerfile "$CI_PROJECT_DIR/Dockerfile"
+      --destination "${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
+
+deploy:
+  stage: deploy
+  image:
+    name: <mirror>/hub.docker.com/alpine/k8s:1.31.0
+    entrypoint: [""]
+  tags:
+    - <runner-tag>
+  variables:
+    NAMESPACE: "<namespace>"
+    IMAGE_NAME: "<artifactory>/<team>-docker-local/telecoffee-<meno>"
+    IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
+    INGRESS_HOST: "telecoffee-<meno>.<caas-domain>"
+  before_script:
+    - export KUBECONFIG="$KUBE_CONFIG"
+  script:
+    - kubectl create secret generic artifactory-registry-secret --type=kubernetes.io/dockerconfigjson
+        --from-file=.dockerconfigjson="$ARTIFACTORY_PULL_CONFIG" -n "$NAMESPACE"
+        --dry-run=client -o yaml | kubectl apply -f -
+    - mkdir -p rendered
+    - for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+    - cat rendered/*.yaml
+    - kubectl apply -f rendered/ -n "$NAMESPACE"
+    - kubectl rollout status deployment/telecoffee -n "$NAMESPACE" --timeout=180s
+  environment:
+    name: staging
+    url: https://${INGRESS_HOST}
+    on_stop: stop-staging
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+stop-staging:
+  stage: deploy
+  image:
+    name: <mirror>/hub.docker.com/alpine/k8s:1.31.0
+    entrypoint: [""]
+  variables:
+    GIT_STRATEGY: fetch   # needs k8s/*.yaml
+    NAMESPACE: "<namespace>"
+    IMAGE_NAME: "<artifactory>/.../telecoffee-<meno>"
+    IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
+    INGRESS_HOST: "telecoffee-<meno>.<caas-domain>"
+  before_script:
+    - export KUBECONFIG="$KUBE_CONFIG"
+  script:
+    - mkdir -p rendered
+    - for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+    - kubectl delete -f rendered/ -n "$NAMESPACE" --ignore-not-found=true
+  environment:
+    name: staging
+    action: stop
+  when: manual
+
+publish:
+  stage: publish
+  variables:
+    VAULT_SERVER_URL: $KEYSMITH_VAULT_URL
+    ARTIFACTORY_REPO: <team>-maven-local
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: $KEYSMITH_URL
+  secrets:
+    ARTIFACTORY_TOKEN:
+      vault:
+        engine:
+          name: generic
+          path: artifactory/issue-ephemeral-token
+        path: "service_account_<group>_<account>"
+        field: text/plain
+      file: false
+  script:
+    - gradle publish
+```
+
+Čo by som na ňom opravil (kompletná verzia vyššie to má): vrátiť build, test a skeny, `publish` pred `containerize`, stage `stop-staging` je navyše (job `stop-staging` je v stage `deploy`), `deploy` nemá `needs` na obraz (beží len vďaka poradiu stage) a `containerize` beží aj na feature vetvách.
+
+## Roadmapa a DORA
+
+*Your DevOps Roadmap — where to go after this workshop.* Čo už vieš:
+
+| | |
+| --- | --- |
+| **Build & Test** | stage, joby, runnery, artefakty, JUnit reporty, cache, DAG s `needs` |
+| **Package** | publikovanie do Artifactory, Docker obrazy cez Kaniko, XRay, nemenné tagy |
+| **Secure** | SAST, Secret Detection, Dependency Scanning, GitGuardian, Keysmith, Renovate |
+| **Deploy** | CaaS namespace, manifesty, prostredia, ručné brány, stop joby, rollback |
+| **Collaborate** | feature vetvy, MR, schvaľovanie, chránené vetvy, CODEOWNERS |
+| **Operate** | CI/CD Portal, service accounty, rotácia tokenov, samoobsluha, riešenie problémov |
+
+*That is a complete, production-shaped pipeline. Everything below is depth, not prerequisites.*
+
+| Úroveň | Cieľ | Konkrétne |
+| --- | --- | --- |
+| **1. Harden what you have** (týždne 1–4) | nudné a spoľahlivé | vynútiť skeny politikou skupiny, zapnúť Renovate, pripnúť verzie a prejsť na hardened obrazy MCC, chrániť `main` + povinné schválenia, každé zostávajúce tajomstvo na Keysmith |
+| **2. Ship faster & safer** (mesiace 1–3) | kratšia slučka spätnej väzby | review prostredia pre každý MR, DAG s `needs` + cache všade, komponenty z CI/CD Catalogu namiesto copy-paste, trunk-based development, feature flags |
+| **3. Operate it** (mesiace 3–6) | vedieť, čo robí produkcia | observabilita (Dynatrace), SLO a error budgety, štruktúrované logy, alerty, runbooky, postmortemy bez obviňovania |
+| **4. Declare it** (6+ mesiacov) | Git ako jediný zdroj pravdy | GitOps / ArgoCD, Infrastructure as Code (Terraform), Helm alebo Kustomize, policy-as-code (Gatekeeper/OPA), progressive delivery (canary, blue-green) |
+
+*Do them in order. Teams that jump to GitOps before they have reliable tests and reproducible builds just automate their instability.*
+
+### Zmeraj sa: DORA
+
+| Metrika | Otázka | Čo si dnes zlepšil |
+| --- | --- | --- |
+| deployment frequency | ako často nasadzuješ? | automatický deploy z `main` |
+| lead time for changes | commit → produkcia? | odstránenie každého ručného odovzdania |
+| change failure rate | ako často nasadenie niečo rozbije? | testy, skeny, staging ako brána |
+| time to restore | ako rýchlo sa zotavíš? | `kubectl rollout undo`, nasadenie staršieho SHA |
+
+- **Najprv meraj, potom optimalizuj.** *Analyze → CI/CD Analytics* a *Value Stream Analytics* v GitLabe dajú prvé dve metriky zadarmo.
+- Na ďalší mesiac si vyber **jednu metriku a jednu položku roadmapy**. Nie štyri.
+- Domáca úloha, ktorá má zmysel: vezmi jeden skutočný projekt svojho tímu a sprav mu tento mesiac úroveň 1.
+
+**Na čítanie (zo slajdov):** MagentaCICD dokumentácia, Hardened & Community Images, CaaS@DTIT user guide, CI/CD Component Catalog, CI/CD Support Desk; mimo firmy dokumentácia GitLab CI/CD, DORA *State of DevOps*, princípy OpenGitOps, dokumentácia Renovate, knihy *Accelerate*, *The Phoenix Project* a *The DevOps Handbook*.
+
+*Capstone Complete! TeleCoffee: commit → production, fully automated. Build · Test · Scan · Publish · Containerize · Deploy — zero stored secrets.*
+
+## Otestuj sa
+
+<Question q="Prečo má `containerize` `needs: [build]` a nie `needs: [test]`?">
+Obraz potrebuje len JAR z buildu. Testy bežia paralelne a `deploy` počká na oboje (`needs: [test, containerize]`) — rozbitý kód sa nenasadí, ale obraz sa stavia skôr.
+</Question>
+
+<Question q="Na čo je `interruptible: true` a prečo nie pri deployi?">
+Keď príde nový push, GitLab zruší rozbehnuté joby starej pipeline, ktoré sú `interruptible` (s nastavením *Auto-cancel redundant pipelines*). Rozbehnuté nasadenie sa prerušiť nemá — mohlo by nechať prostredie v polovičnom stave.
+</Question>
+
+<Question q="Ako GitOps (pull) rieši prístupové údaje ku klastru?">
+Agent (ArgoCD) beží v klastri a sám si ťahá stav z Gitu. CI nepotrebuje kubeconfig, prístup ku klastru ho nikdy neopustí.
+</Question>
+
+<Question q="Čo je drift a ako ho rieši GitOps?">
+Rozdiel medzi stavom v klastri a v Gite (napr. ručná zmena cez `kubectl edit`). GitOps agent ho zistí a vráti klaster do stavu z Gitu (samoliečenie).
+</Question>
+
+<Question q="Prečo slajd varuje pred skokom rovno na GitOps?">
+Bez spoľahlivých testov a reprodukovateľných buildov GitOps len rýchlejšie a automaticky nasadzuje nestabilný stav. Najprv úroveň 1–2 (hardening, rýchla a bezpečná pipeline).
+</Question>
+
+<Question q="Ktoré dve metriky DORA dá GitLab hneď a kde?">
+Deployment frequency a lead time for changes — *Analyze → CI/CD Analytics* a *Value Stream Analytics* (podľa slajdu „the first two for free“).
+</Question>
+
+## Cvičenia
+
+### 13.1 · Oprav moju pipeline
+
+Vezmi môj výsledný `.gitlab-ci.yml` (vyššie) a uprav ho podľa zoznamu „čo by som opravil“: vráť build a test s cache, skeny cez `ci/security.yml`, stage v poradí build, test, scan, publish, containerize, deploy, odstráň zbytočnú stage a pridaj `needs` tak, aby deploy čakal na test aj obraz.
+
+<p class="practises">Precvičíš: `stages`, `needs`, `include: local`, `rules`.</p>
+
+<Solution>
+Výsledok je v podstate kompletná pipeline z tejto kapitoly. Dôležité body:
+
+```yaml
+include:
+  - local: ci/security.yml
+
+stages: [build, test, scan, publish, containerize, deploy]
+
+containerize:
+  needs: [build]
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+deploy:
+  needs: [test, containerize]
+
+stop-staging:
+  stage: deploy
+  needs: []
+```
+
+V `ci/security.yml` zostanú tri šablóny. Ak majú skeny ísť do stage `scan`, pridaj do `ci/security.yml` joby `secret_detection`, `sast`, `dependency_scanning` so `stage: scan` a `needs: []`.
+</Solution>
+
+### 13.2 · Plánované drahé testy
+
+Pridaj job `performance-test` (stage `test`, skript `gradle performanceTest`), ktorý beží iba v plánovanej pipeline, dá sa zrušiť novým pushom a jeho zlyhanie nezhodí pipeline. Kde v GitLabe nastavíš plán na každú noc o 2:00?
+
+<p class="practises">Precvičíš: `rules` so `schedule`, `interruptible`, `allow_failure`.</p>
+
+<Solution>
+```yaml
+performance-test:
+  stage: test
+  script:
+    - gradle performanceTest
+  interruptible: true
+  allow_failure: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+```
+
+Plán: *Build → Pipeline schedules → New schedule*, cron `0 2 * * *`, cieľová vetva `main`.
+</Solution>

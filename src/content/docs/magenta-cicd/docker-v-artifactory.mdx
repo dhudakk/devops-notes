@@ -1,0 +1,208 @@
+---
+title: Docker repozitáre v Artifactory a XRay
+description: Modul 2.4 — koniec registra MTR, formát cesty k obrazu (čo je IMAGE_NAME), typy Docker repozitárov a ich vytvorenie v CI/CD Portáli, prihlásenie Kaniko cez config.json s tokenom service accountu, XRay sken a závažnosti nálezov.
+kind: chapter
+day: 2
+sidebar:
+  order: 8
+  label: 08 · Docker v Artifactory
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- Obrazy patria do **Artifactory** (Docker repozitáre, OCI artefakty, Helm charty). Starý register **MTR** je od októbra 2026 len na čítanie a v novembri 2026 končí.
+- Cesta obrazu: `<artifactory>/<repository-name>/<image-name>:<tag>`. **`IMAGE_NAME` = všetko pred dvojbodkou**, tag (`:a1b2c3d`) sa pridá pri pushi. Každý účastník má vlastné meno obrazu `telecoffee-<meno>`, inak by sa prepisovali.
+- Kaniko nemá `docker login` — číta **`/kaniko/.docker/config.json`**. Job ho zapíše z `ARTIFACTORY_USER`/`ARTIFACTORY_TOKEN` (base64 z `user:token`). Funguje, ale je to dlhodobé tajomstvo v build kontajneri — na 3. deň to nahradí Keysmith.
+- **XRay** po pushi automaticky skenuje obraz: CVE (OS balíky aj JAR-y vnútri), licencie, politiky tímu. Výsledky v Artifactory, záložka *Xray Data*.
+- Critical opraviť hneď, High v rámci šprintu, Medium naplánovať, Low pri príležitosti. Oprava väčšinou = novší (konkrétny) základný obraz.
+</KeyPoints>
+
+Modul 2.4 *Artifactory Docker Repos* (60 min, mierne pokročilý).
+
+## Kam idú obrazy
+
+| MTR (legacy) | Artifactory (aktuálne) |
+| --- | --- |
+| len na čítanie: október 2026, koniec: november 2026 → migruj | Docker repozitáre, OCI artefakty, Helm charty |
+
+*MTR is being retired (Nov 2026). Use Artifactory for all new images.* (zo slajdov)
+
+### Formát cesty — čo je IMAGE_NAME
+
+```text
+<artifactory> / <repository-name> / <image-name> : <tag>
+└─ register ─┘   └─ Docker repo ─┘   └─ tvoj obraz┘  └build┘
+```
+
+Celý príklad: `<artifactory>/<team>-docker-local/telecoffee-anna:a1b2c3d`.
+
+**`IMAGE_NAME` = všetko pred dvojbodkou.** Tag (`:a1b2c3d`) sa pridá pri pushi.
+
+Prečo `telecoffee-<meno>`? Všetci pushujú do toho istého Docker repozitára — spoločné meno obrazu znamená, že by ste si obrazy navzájom prepisovali. Použi rovnaké meno ako v 2.2 — 3. deň sťahuje presne tento `IMAGE_NAME`. Dôležité adresy: UI Artifactory, register `<artifactory>/<repo>` a zrkadlo `<mirror>`.
+
+### Typy repozitárov
+
+| Local | Remote | Virtual |
+| --- | --- | --- |
+| vlastné obrazy — sem pushuješ | cache externých registrov (proxy pre Docker Hub, gcr.io) | spojený pohľad — jedna URL na pull (local + remote) |
+
+**Vytvorenie Docker repozitára:**
+
+1. CI/CD Portal → Groups → tvoja skupina → záložka **Artifactory repositories**.
+2. **+ Create new Artifactory repository**.
+3. Vyber GitLab skupinu a typ balíka **Docker**.
+4. **Request Artifactory repository** — vytvorí sa hneď.
+
+## Prihlásenie: Kaniko + token service accountu
+
+Kaniko nemá `docker login` — číta `/kaniko/.docker/config.json`. Tak ho job zapíše:
+
+```yaml title=".gitlab-ci.yml — push do Artifactory (modul 2.4)"
+variables:
+  REGISTRY: "<artifactory>"
+  DOCKER_REPO: "<team>-docker-local"
+  IMAGE_NAME: "${REGISTRY}/${DOCKER_REPO}/telecoffee-<meno>"
+
+containerize:
+  stage: containerize
+  image:
+    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
+    entrypoint: [""]
+  tags:
+    - <runner-tag>
+  before_script:                # ARTIFACTORY_USER/_TOKEN = premenné z 1. dňa
+    - mkdir -p /kaniko/.docker
+    - |
+      echo "{\"auths\":{\"${REGISTRY}\":{\"auth\":\"$(printf '%s:%s' "${ARTIFACTORY_USER}" "${ARTIFACTORY_TOKEN}" | base64 | tr -d '\n')\"}}}" \
+        > /kaniko/.docker/config.json
+  script:
+    - /kaniko/executor
+      --context "${CI_PROJECT_DIR}"
+      --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
+      --destination "${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
+```
+
+Čo robí `before_script`:
+
+- `printf '%s:%s' user token | base64` — Docker `auth` je base64 z reťazca `používateľ:token`,
+- `tr -d '\n'` — odstráni zalomenie riadku, ktoré `base64` pridá (pri dlhom vstupe aj v strede),
+- výsledok je JSON `{"auths":{"<artifactory>":{"auth":"…"}}}` v `/kaniko/.docker/config.json`.
+
+*You just base64-encoded a long-lived secret into a build container. It works — and on Day 3 (Module 3.4) Keysmith deletes this whole `before_script`.* (zo slajdov). Base64 nie je šifrovanie — každý, kto vidí súbor, token prečíta.
+
+V mojom projekte bol tento job (zhodný so slajdom) od 12. 11. poobede. Večer som ho zakomentoval, aby som mohol ladiť cache (na 3. deň sa vrátil v Keysmith verzii — [12](/devops-notes/magenta-cicd/keysmith/#containerize-s-keysmith)).
+
+## XRay — automatický sken
+
+Po pushi obrazu ho **JFrog XRay** automaticky skontroluje:
+
+| Kontrola | Nájde |
+| --- | --- |
+| CVE | známe zraniteľnosti OS a knižníc |
+| licencie | problematické open-source licencie |
+| politiky | obrazy porušujúce bezpečnostné pravidlá tímu |
+
+**Výsledky:** Artifactory UI → nájdi svoj obraz → záložka **Xray Data** → závažnosť, CVE ID, existuje opravená verzia? XRay skenuje OS balíky (Alpine, Debian) aj závislosti aplikácie (JAR súbory v obraze).
+
+| Závažnosť | Čo robiť |
+| --- | --- |
+| Critical | opraviť hneď — nový základný obraz alebo závislosť |
+| High | opraviť v rámci šprintu — naplánovať upgrade |
+| Medium | sledovať — do najbližšej údržby |
+| Low | vziať na vedomie — opraviť pri príležitosti |
+
+```dockerfile title="Bežné opravy"
+# Oprava: novší základný obraz s OS záplatami
+FROM <mirror>/hub.docker.com/eclipse-temurin:17-jre-alpine
+# Oprava: konkrétna (opravená) verzia, nie :latest
+FROM <mirror>/hub.docker.com/eclipse-temurin:17.0.11_9-jre-alpine
+```
+
+**Critical nálezy nikdy neignoruj.**
+
+## Úlohy z workshopu
+
+**Exercise 2.3 — push obrazu do Artifactory:** stage `containerize` s Kaniko, prihlásenie cez `ARTIFACTORY_USER`/`ARTIFACTORY_TOKEN` z 1. dňa, push s tagom `$CI_COMMIT_SHORT_SHA`, over obraz v Artifactory UI.
+
+**Exercise 2.4 — výsledky XRay:** nájdi obraz v Artifactory, otvor *Xray Data*, zisti, aké zraniteľnosti a akej závažnosti sa našli, a v tíme prediskutuj, ktoré by ste opravili a ako. Hotovo, keď tím vie vysvetliť aspoň jeden nález.
+
+## Otestuj sa
+
+<Question q="Čo presne obsahuje premenná `IMAGE_NAME`?">
+Všetko pred dvojbodkou: `<artifactory>/<repo>/<meno-obrazu>`. Tag sa pridá až v `--destination` (`${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}`).
+</Question>
+
+<Question q="Prečo má každý účastník vlastné meno obrazu?">
+Všetci pushujú do jedného Docker repozitára. Pri rovnakom mene obrazu (a podobných tagoch) by si obrazy prepisovali a deploy by mohol vziať cudzí obraz.
+</Question>
+
+<Question q="Ako sa Kaniko prihlási do registra, keď nemá `docker login`?">
+Prečíta `/kaniko/.docker/config.json`. Job ho pred buildom zapíše — sekcia `auths` s hostom registra a `auth` = base64(`user:token`).
+</Question>
+
+<Question q="Prečo je v príkaze `tr -d '\n'`?">
+`base64` pridá na koniec (a pri dlhom vstupe aj po 76 znakoch) zalomenie riadku. To by rozbilo JSON reťazec, preto sa zalomenia odstránia.
+</Question>
+
+<Question q="Čo všetko skenuje XRay v obraze TeleCoffee?">
+OS balíky základného obrazu (Alpine) aj závislosti aplikácie — JAR knižnice vnútri spustiteľného JAR-u (napr. staré `snakeyaml` a `commons-text`). Plus licencie a politiky.
+</Question>
+
+<Question q="XRay hlási Critical CVE v balíku Alpine v `eclipse-temurin:17-jre-alpine`. Čo spravíš?">
+Prejdeš na novší, konkrétny tag základného obrazu s opravou (napr. `17.0.11_9-jre-alpine`, nie `latest`), znova zostavíš a pushneš obraz a overíš v *Xray Data*, že nález zmizol.
+</Question>
+
+## Cvičenia
+
+### 8.1 · config.json ručne
+
+Pre používateľa `svc` s tokenom `abc123` a register `registry.example.com` vyrob obsah `config.json` pre Kaniko príkazom v shelli. Over, že `auth` sa dá dekódovať späť.
+
+<p class="practises">Precvičíš: formát Docker `config.json`, `base64`, `printf`.</p>
+
+<Solution>
+```bash
+REGISTRY=registry.example.com
+AUTH=$(printf '%s:%s' svc abc123 | base64 | tr -d '\n')
+echo "{\"auths\":{\"${REGISTRY}\":{\"auth\":\"${AUTH}\"}}}"
+# {"auths":{"registry.example.com":{"auth":"c3ZjOmFiYzEyMw=="}}}
+
+echo c3ZjOmFiYzEyMw== | base64 --decode
+# svc:abc123
+```
+
+Dekódovanie ukazuje, prečo je to stále tajomstvo — base64 je len kódovanie.
+</Solution>
+
+### 8.2 · Push s overením
+
+Uprav job z kapitoly tak, aby pushol obraz s tagom SHA commitu, **iba** na `main`, a aby `config.json` nikdy nevypisoval do logu.
+
+<p class="practises">Precvičíš: Kaniko push, `rules`, práca s tajomstvami v jobe.</p>
+
+<Solution>
+```yaml
+containerize:
+  stage: containerize
+  image:
+    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
+    entrypoint: [""]
+  before_script:
+    - mkdir -p /kaniko/.docker
+    - |
+      echo "{\"auths\":{\"${REGISTRY}\":{\"auth\":\"$(printf '%s:%s' "${ARTIFACTORY_USER}" "${ARTIFACTORY_TOKEN}" | base64 | tr -d '\n')\"}}}" \
+        > /kaniko/.docker/config.json
+  script:
+    - /kaniko/executor
+      --context "${CI_PROJECT_DIR}"
+      --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
+      --destination "${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+```
+
+Žiadny `cat` ani `echo` súboru. Maskovanie by base64 hodnotu v logu neskrylo — maskuje sa len presná hodnota `ARTIFACTORY_TOKEN`, nie jej zakódovaná podoba.
+</Solution>

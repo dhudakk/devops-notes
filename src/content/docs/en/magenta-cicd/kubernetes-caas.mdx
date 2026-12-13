@@ -1,0 +1,378 @@
+---
+title: Kubernetes and CaaS@DTIT
+description: Module 3.2 — IaaS/CaaS/PaaS/FaaS abstraction levels, CaaS@DTIT and its free tier, Kubernetes objects, the TeleCoffee manifests (a Deployment with securityContext, limits and probes, a Service, an Ingress with cert-manager), kubeconfig as a File variable, the deploy job with envsubst, and the image pull secret.
+kind: chapter
+day: 3
+sidebar:
+  order: 10
+  label: 10 · Kubernetes and CaaS
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+import Pipeline from '../../../../components/Pipeline.astro';
+
+<KeyPoints>
+- **CaaS@DTIT** = managed vanilla Kubernetes in the company (Namespace-as-a-Service and Cluster-as-a-Service). Free tier: a project on the test cluster through the order portal, deleted after **90 days**.
+- Three objects for the app: **Deployment** (pods), **Service** (`ClusterIP`, a stable endpoint), and **Ingress** (HTTPS from outside, certificate via cert-manager). The manifests live in `k8s/` with the variables `${NAMESPACE}`, `${IMAGE_NAME}`, `${IMAGE_TAG}`, `${INGRESS_HOST}`.
+- The CaaS **Gatekeeper** rejects a pod without a `securityContext` (non-root UID 1000, `drop: ALL`, read-only root FS, `RuntimeDefault` seccomp). Because of the read-only FS you need an `emptyDir` on `/tmp`. Free-tier quota ~200m CPU → `replicas: 1`, `maxSurge: 0`, a `startupProbe` for the slow JVM start.
+- The **kubeconfig** goes into the CI/CD variable `KUBE_CONFIG` of type **File** (multi-line, masking doesn't work), **Protected**. In the job: `export KUBECONFIG="$KUBE_CONFIG"`.
+- Deploy job: pull secret from `ARTIFACTORY_PULL_CONFIG` (`create --dry-run=client -o yaml | kubectl apply -f -`), **envsubst** into `rendered/`, `kubectl apply -f rendered/`, `kubectl rollout status`. The pull secret needs a **durable read-only** token, not Keysmith.
+</KeyPoints>
+
+Module 3.2 *Kubernetes & CaaS@DTIT* (90 min, advanced). Kubernetes in depth is the [Kubernetes](/devops-notes/en/kubernetes/) course.
+
+## Where CaaS fits
+
+| | IaaS | CaaS | PaaS | FaaS |
+| --- | --- | --- | --- | --- |
+| examples | OTC, AWS | CaaS@DTIT | AppAgile (OpenShift) | OpenFaaS, Lambda |
+| you manage | VMs, disks, network | containers, services | apps, routes | functions, triggers |
+| trade-off | more control | sweet spot for CI/CD | more convenient | most convenient |
+
+Leftwards more control and responsibility, rightwards more convenience and less responsibility.
+
+| CaaS@DTIT | |
+| --- | --- |
+| what | managed vanilla Kubernetes |
+| offering | Namespace-as-a-Service, Cluster-as-a-Service |
+| where | TPC, OTC, AWS, GCP |
+| security classes | DE3, DE4, VS-NfD, DE6 (dedicated) |
+| free tier | yes — a test cluster (RKE2 Test DE3) via the order portal, auto-deleted after 90 days |
+| vendor lock-in | none — standard Kubernetes |
+| CI/CD | Magenta CICD + Artifactory |
+
+## Kubernetes — the three objects you need today
+
+<Pipeline steps={['Ingress', 'Service', ['Pod 1', 'Pod 2', 'Pod 3']]} caption="The Big Picture: in the team's namespace the Ingress (telecoffee-<name>.<caas-domain>) leads to the Service (stable IP, load-balances), and that to the pods managed by the Deployment." />
+
+| Object | Purpose | Analogy |
+| --- | --- | --- |
+| Namespace | isolated workspace (your team's area) | a folder |
+| Pod | one running instance of your container | a process |
+| Deployment | manages pods (scale, update, rollback) | a supervisor |
+| Service | stable network endpoint for pods | a phone number |
+| Ingress | external HTTP/HTTPS access | a receptionist |
+| ConfigMap | configuration data (non-secret) | a settings file |
+| Secret | sensitive data (tokens, passwords) | a safe |
+
+## TeleCoffee manifests
+
+Everyone got the manifests ready-made in the `k8s/` folder — only the values of four variables change. These are the files from my project (identical to the slides, comments shortened):
+
+```yaml title="k8s/deployment.yaml"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: telecoffee
+  namespace: ${NAMESPACE}
+  labels:
+    app: telecoffee
+spec:
+  replicas: 1                  # a free-tier namespace fits ~1 small pod
+  selector:
+    matchLabels:
+      app: telecoffee
+  strategy:
+    # maxSurge 0 → a rollout never doubles the CPU quota
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app: telecoffee
+    spec:
+      # CaaS Gatekeeper REQUIRES this block (policy pods-allowed-user-ranges)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        supplementalGroups:
+          - 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: telecoffee
+          image: ${IMAGE_NAME}:${IMAGE_TAG}
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: "production"
+          resources:           # sized for the free-tier quota (requests.cpu 200m total)
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "250m"
+          securityContext:     # container-level Gatekeeper policies
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:        # read-only root FS → Tomcat still needs a writable /tmp
+            - name: tmp-volume
+              mountPath: /tmp
+          startupProbe:        # slow JVM boot at 250m CPU: up to 30 × 5 s = 150 s
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            periodSeconds: 5
+      volumes:
+        - name: tmp-volume
+          emptyDir:
+            sizeLimit: 64Mi
+      imagePullSecrets:
+        - name: artifactory-registry-secret
+```
+
+Why it's like this (the slides and `k8s/README.md`):
+
+- **Gatekeeper** (the CaaS admission policies) **rejects** a pod without a `securityContext`: `runAsNonRoot`, UID/GID 1000 (must be in 1–65535), `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, `capabilities.drop: [ALL]`, `seccompProfile: RuntimeDefault`. **Don't remove it** when customising.
+- **`emptyDir` on `/tmp`** — the read-only root FS would stop Spring Boot's embedded Tomcat from writing its work directory.
+- **Free-tier quota** is ~200m CPU requests per namespace. A rollout with surge would briefly run two pods (2 × 100m, and the new pod would exceed the quota and be rejected) — hence `maxSurge: 0`, `maxUnavailable: 1`: the old pod stops first.
+- **`startupProbe`** — at 250m CPU Spring Boot can take well over 30 s to start. A plain `livenessProbe` would kill the container mid-boot (connection refused) and restart it forever. Liveness and readiness start only once the startupProbe passes.
+- `/actuator/health` is the Spring Boot Actuator endpoint (the `spring-boot-starter-actuator` dependency in `build.gradle`).
+
+```yaml title="k8s/service.yaml"
+apiVersion: v1
+kind: Service
+metadata:
+  name: telecoffee
+  namespace: ${NAMESPACE}
+  labels:
+    app: telecoffee
+spec:
+  type: ClusterIP              # Gatekeeper blocks NodePort
+  selector:
+    app: telecoffee            # the deployment's pods
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+      name: http
+```
+
+```yaml title="k8s/ingress.yaml"
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: telecoffee
+  namespace: ${NAMESPACE}
+  annotations:
+    cert-manager.io/cluster-issuer: <cluster-issuer>
+    cert-manager.io/private-key-algorithm: ECDSA
+    cert-manager.io/private-key-size: "384"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: ${INGRESS_HOST}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: telecoffee
+                port:
+                  number: 80
+  tls:
+    - hosts:
+        - ${INGRESS_HOST}
+      secretName: telecoffee-tls
+```
+
+- `*.<caas-domain>` already resolves through the CaaS wildcard DNS. The CaaS ACME issuer (cert-manager) issues a certificate for your host into the `telecoffee-tls` secret → the app runs on **HTTPS**. Until the certificate is ready, the ingress controller falls back to the old shared wildcard certificate.
+- A wildcard or empty host is rejected — `INGRESS_HOST` must be a concrete name and **unique on the cluster** (never share it with a teammate).
+- **No NetworkPolicy needed**: CaaS applies a default-deny on **egress** only (DNS, cluster-internal traffic, and outbound :80/:443 are allowed). Incoming ingress traffic to your pods isn't blocked.
+
+## Cluster and kubeconfig
+
+1. Start at the CaaS portal — it links to the order portal and the cluster portals.
+2. Order a free-tier project in the **order portal** (RKE2 Test → the test cluster → Free-Tier).
+3. Open the RKE2 test cluster portal.
+4. Log in with your Magenta CICD credentials (Keycloak).
+5. Select the cluster.
+6. **Kubeconfig File** → copy or download.
+
+**As a CI/CD variable** (*Settings → CI/CD → Variables*): key `KUBE_CONFIG`, value = the whole kubeconfig, type **File** (the kubeconfig has newlines — masking won't work), flag **Protected**.
+
+## The deploy job
+
+```yaml title=".gitlab-ci.yml — deploy"
+deploy:
+  stage: deploy
+  image:
+    name: <mirror>/hub.docker.com/alpine/k8s:1.31.0
+    entrypoint: [""]
+  tags:
+    - <runner-tag>
+  variables:
+    NAMESPACE: "<namespace>"
+    IMAGE_NAME: "<artifactory>/<team>-docker-local/telecoffee-<name>"
+    IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
+    INGRESS_HOST: "telecoffee-<name>.<caas-domain>"
+  before_script:
+    - export KUBECONFIG="$KUBE_CONFIG"
+  script:
+    - kubectl create secret generic artifactory-registry-secret --type=kubernetes.io/dockerconfigjson
+        --from-file=.dockerconfigjson="$ARTIFACTORY_PULL_CONFIG" -n "$NAMESPACE"
+        --dry-run=client -o yaml | kubectl apply -f -
+    - mkdir -p rendered
+    - for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+    - cat rendered/*.yaml
+    - kubectl apply -f rendered/ -n "$NAMESPACE"
+    - kubectl rollout status deployment/telecoffee -n "$NAMESPACE" --timeout=180s
+  environment:
+    name: staging
+    url: https://${INGRESS_HOST}
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+```
+
+The `alpine/k8s` image contains both `kubectl` and `envsubst`. `IMAGE_TAG` = the commit SHA — the pipeline deploys exactly the image it built in the same pipeline. The environment's Stop button comes in [11 · Environments](/devops-notes/en/magenta-cicd/prostredia/).
+
+### Rendering the manifests
+
+`kubectl` can't fill in the `${…}` variables in the manifests — the job renders them first:
+
+| Line | What it does |
+| --- | --- |
+| `for f in k8s/*.yaml; do envsubst …` | replaces every `${…}` with the job's variable values, writes to `rendered/` |
+| `cat rendered/*.yaml` | prints exactly what goes to the cluster — the first place to look when a deploy fails |
+| `kubectl apply -f rendered/` | applies the whole folder — a new manifest needs no job change |
+
+Add `rendered/` to `.gitignore`. The stop job (module 3.3) runs the same render step, so `apply` and `delete` see identical input.
+
+Checked locally (`envsubst` from GNU gettext): with `NAMESPACE=anna-telecoffee`, `namespace: ${NAMESPACE}` becomes `namespace: anna-telecoffee`. `envsubst` without arguments replaces **every** variable of the form `$X`/`${X}` — an unset variable becomes an **empty string** (e.g. a typo in the job's variable name → an empty `namespace`). Hence `cat rendered/*.yaml`.
+
+### Image pull secret
+
+The cluster needs credentials to pull the private `telecoffee-<name>` image from Artifactory. The pull secret is a **persistent cluster resource**, so it needs a **durable, read-only** token — not a short-lived Keysmith one. That expires after ~1 h, and the next time a pod restarts or scales you'd get `ImagePullBackOff`.
+
+```bash
+# ARTIFACTORY_PULL_CONFIG: read-only service account, a group File variable from the trainer
+kubectl create secret generic artifactory-registry-secret \
+  --type=kubernetes.io/dockerconfigjson \
+  --from-file=.dockerconfigjson="$ARTIFACTORY_PULL_CONFIG" \
+  -n "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+```
+
+The deploy job creates or updates the secret **on every run** — you never create it by hand. `create --dry-run=client -o yaml` only generates the YAML and `apply` creates or changes the object — the command is **idempotent** (it works on the first deploy and when the secret already exists, and heals itself if the namespace is recreated). The Deployment uses it through `imagePullSecrets: - name: artifactory-registry-secret`.
+
+## Workshop task (Exercise 3.1)
+
+1. Order a free-tier project in the order portal.
+2. Download the kubeconfig from the cluster portal.
+3. Store it as the File variable `KUBE_CONFIG` in GitLab CI/CD.
+4. Add the `k8s/` manifests to your repo.
+5. Add a `deploy` stage that renders the manifests and applies `rendered/`.
+
+Done when `kubectl rollout status` succeeds, the Fleet Dashboard is live on Kubernetes at the Ingress URL, and the environment shows in *Operate → Environments*. *The same app you first ran by hand on Day 1 is now deployed to the cloud by your pipeline — zero manual steps.* My commit *Added deploy stage and job* is from the morning of 13 Nov.
+
+<Pipeline steps={['code', 'build', 'test', 'scan', 'publish', 'image', 'deploy']} caption="“You did it! TeleCoffee is live” — the whole path in one pipeline." />
+
+## Test yourself
+
+<Question q="Why is the kubeconfig stored as a File variable and not a masked Variable?">
+The kubeconfig has several lines and GitLab can't mask a multi-line value. The File type writes it to a file and the variable holds the path — exactly what `KUBECONFIG` expects.
+</Question>
+
+<Question q="What does Gatekeeper do with a pod without a `securityContext`?">
+It rejects it (an admission policy). The pod isn't created and the ReplicaSet's events show the reason.
+</Question>
+
+<Question q="Why is there an `emptyDir` on `/tmp` in the deployment?">
+`readOnlyRootFilesystem: true` forbids writes to the container's file system, but Spring Boot's Tomcat needs a writable work directory in `/tmp`. An `emptyDir` is a small writable volume just for the pod.
+</Question>
+
+<Question q="What is the `startupProbe` for when there's already a `livenessProbe`?">
+With limited CPU the JVM starts slowly. Liveness would kill the container while it's still starting. The startupProbe gives the app up to 150 s (30 × 5 s), and liveness/readiness only start after it passes.
+</Question>
+
+<Question q="Why `maxSurge: 0` and `maxUnavailable: 1`?">
+The free-tier quota (~200m CPU requests) can't hold two pods at once. With surge the new pod would exceed the quota during the rollout and be rejected. This way the old pod stops first, then the new one starts (a short outage).
+</Question>
+
+<Question q="Why doesn't the pull secret use a Keysmith token?">
+The pull secret lives in the cluster long-term — Kubernetes pulls the image again on every restart or scale-up, even hours later. A Keysmith token would have expired after an hour → `ImagePullBackOff`. It needs a durable read-only token.
+</Question>
+
+<Question q="Why isn't `kubectl apply -f k8s/` enough?">
+The manifests contain `${NAMESPACE}`, `${IMAGE_NAME}`, and other variables that `kubectl` doesn't substitute. They must be rendered first (`envsubst`) into `rendered/`.
+</Question>
+
+<Question q="How is `kubectl create secret … --dry-run=client -o yaml | kubectl apply -f -` idempotent?">
+`create` with `--dry-run=client` creates nothing, it just prints YAML. `apply` creates the object if it doesn't exist or updates it. A plain `create` would fail on the second run with *AlreadyExists*.
+</Question>
+
+## Exercises
+
+### 10.1 · Render the manifests locally
+
+No cluster needed: create a `k8s/` folder with `service.yaml` (from the chapter), set `NAMESPACE`, and run the deploy job's render loop. Then rename the variable to `NAMESPCE` (a typo) and see what you get.
+
+<p class="practises">Practises: `envsubst`, the render loop, debugging with `cat`.</p>
+
+<Solution>
+```bash
+export NAMESPACE=anna-telecoffee
+mkdir -p rendered
+for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+grep namespace rendered/service.yaml
+#   namespace: anna-telecoffee
+
+unset NAMESPACE; export NAMESPCE=anna-telecoffee
+for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+grep namespace rendered/service.yaml
+#   namespace:
+```
+
+With the typo `namespace` is left empty — `kubectl apply -n` would put the object into the namespace from `-n`, but the mistake is easy to miss. You can restrict `envsubst` to a list of variables: `envsubst '$NAMESPACE $IMAGE_NAME $IMAGE_TAG $INGRESS_HOST'` — it leaves every other `$…` alone.
+</Solution>
+
+### 10.2 · A ConfigMap for the app
+
+Add a ConfigMap `telecoffee-config` with the key `SPRING_PROFILES_ACTIVE: production` to `k8s/` and load it in the deployment through `envFrom` instead of `env`. Does anything change in the deploy job?
+
+<p class="practises">Practises: ConfigMap, `envFrom`, `kubectl apply -f rendered/`.</p>
+
+<Solution>
+```yaml title="k8s/configmap.yaml"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: telecoffee-config
+  namespace: ${NAMESPACE}
+data:
+  SPRING_PROFILES_ACTIVE: "production"
+```
+
+```yaml title="k8s/deployment.yaml (container excerpt)"
+          envFrom:
+            - configMapRef:
+                name: telecoffee-config
+```
+
+The deploy job **doesn't change** — the render loop takes every `k8s/*.yaml` and `kubectl apply -f rendered/` applies the whole folder.
+</Solution>

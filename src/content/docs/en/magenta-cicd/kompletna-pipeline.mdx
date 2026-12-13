@@ -1,0 +1,518 @@
+---
+title: The Complete Pipeline and Next Steps
+description: Module 3.5 (capstone) — every TeleCoffee stage in one .gitlab-ci.yml, optimisation with needs and cache, smart rules, interruptible, GitOps (push vs. pull, ArgoCD), monitoring after deployment, a four-level roadmap, the DORA metrics, and my final .gitlab-ci.yml.
+kind: chapter
+day: 3
+sidebar:
+  order: 13
+  label: 13 · Complete pipeline
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+import Pipeline from '../../../../components/Pipeline.astro';
+
+<KeyPoints>
+- The finished pipeline: **build → test → scan → publish → containerize → deploy** (staging automatic, Stop on demand). Triggered by a push to `main` and by merge requests. GitGuardian and XRay always run; auth through Keysmith (Artifactory) and the kubeconfig (K8s).
+- Optimisation: `needs: []` for scans (−20–40 %), a Gradle cache (−30–50 % build), `rules: changes` (skip needless jobs), **`interruptible: true`** (a new push cancels the old pipeline).
+- **GitOps (pull)**: ArgoCD in the cluster pulls the state from Git itself — cluster credentials never leave the cluster, drift is corrected automatically, Git history = deployment history, rollback = revert a commit. On Magenta CICD ArgoCD is on the roadmap; push via `kubectl apply` works today.
+- Roadmap: **1. Harden** (weeks 1–4) → **2. Ship faster & safer** (months 1–3) → **3. Operate** (3–6) → **4. Declare** (6+, GitOps). In order — GitOps without reliable tests just automates instability.
+- Measure yourself with **DORA**: measure first (*Analyze → CI/CD Analytics*, *Value Stream Analytics*), pick one metric and one roadmap item per month.
+</KeyPoints>
+
+Module 3.5 *Complete Pipeline & GitOps* (50 min, advanced — capstone).
+
+## The pipeline with every stage
+
+<Pipeline steps={[['BUILD', 'SCAN'], 'TEST', 'PUBLISH', 'CONTAINERIZE', 'DEPLOY']} caption="Your Pipeline — All Stages: build (Gradle assemble) → test (JUnit) → publish (→ Artifactory) → containerize (Kaniko → registry) → deploy (staging automatic, Stop on demand). Scan (Secrets, SAST, Dep. Scan) goes from build straight to deploy." />
+
+| Triggered by | Security | Auth |
+| --- | --- | --- |
+| push to `main`, merge request | GitGuardian + XRay (always on) | Keysmith (Artifactory), kubeconfig (K8s) |
+
+The slides show an abridged version of the whole `.gitlab-ci.yml` across two slides (*Abridged for readability… don't copy this slide verbatim*). The real jobs also need the Keysmith blocks, `export KUBECONFIG`, the pull secret, and the render step. So below is the whole file assembled from my jobs in chapters 3–12, in the structure from the slides.
+
+```yaml title=".gitlab-ci.yml — the complete pipeline (assembled from my jobs)"
+include:                                   # SCAN stage = GitLab templates
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
+
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+  interruptible: true
+
+stages: [build, test, scan, publish, containerize, deploy]
+
+variables:
+  GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"
+  IMAGE_NAME: "<artifactory>/<team>-docker-local/telecoffee-<name>"
+  NAMESPACE: "<namespace>"
+  IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
+  INGRESS_HOST: "telecoffee-<name>.<caas-domain>"
+
+.keysmith:
+  variables:
+    VAULT_SERVER_URL: $KEYSMITH_VAULT_URL
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: $KEYSMITH_URL
+
+.kubectl:
+  image:
+    name: <mirror>/hub.docker.com/alpine/k8s:1.31.0
+    entrypoint: [""]
+  before_script:
+    - export KUBECONFIG="$KUBE_CONFIG"
+    - mkdir -p rendered
+    - for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+    - cat rendered/*.yaml
+
+build:
+  stage: build
+  script: gradle assemble
+  artifacts:
+    paths: [build/libs/]
+    expire_in: 1 day
+  cache:
+    key: gradle-${CI_COMMIT_REF_SLUG}
+    paths: [.gradle/caches/, .gradle/wrapper/]
+
+test:
+  stage: test
+  needs: [build]
+  script: gradle test
+  cache:
+    key: gradle-${CI_COMMIT_REF_SLUG}
+    paths: [.gradle/caches/, .gradle/wrapper/]
+    policy: pull
+  artifacts:
+    reports:
+      junit: build/test-results/test/*.xml
+    when: always
+
+secret_detection:
+  stage: scan
+  needs: []
+sast:
+  stage: scan
+  needs: []
+dependency_scanning:
+  stage: scan
+  needs: []
+
+publish:
+  extends: .keysmith
+  stage: publish
+  needs: [build, test]
+  variables:
+    ARTIFACTORY_REPO: <team>-maven-local
+  secrets:
+    ARTIFACTORY_TOKEN:
+      vault:
+        engine: { name: generic, path: artifactory/issue-ephemeral-token }
+        path: "service_account_<group>_<account>"
+        field: text/plain
+      file: false
+  script: gradle publish
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+containerize:
+  extends: .keysmith
+  stage: containerize
+  needs: [build]
+  image:
+    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
+    entrypoint: [""]
+  secrets:
+    DOCKER_AUTH_CONFIG:
+      vault:
+        engine: { name: generic, path: artifactory/issue-ephemeral-token }
+        path: "service_account_<group>_<account>"
+        field: application/vnd.telekom.devops.docker-auth-config+json
+      file: true
+  script:
+    - mkdir -p /kaniko/.docker
+    - cp "$DOCKER_AUTH_CONFIG" /kaniko/.docker/config.json
+    - /kaniko/executor --context "$CI_PROJECT_DIR" --dockerfile "$CI_PROJECT_DIR/Dockerfile"
+      --destination "${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+deploy:
+  extends: .kubectl
+  stage: deploy
+  needs: [test, containerize]
+  interruptible: false
+  script:
+    - kubectl create secret generic artifactory-registry-secret --type=kubernetes.io/dockerconfigjson
+        --from-file=.dockerconfigjson="$ARTIFACTORY_PULL_CONFIG" -n "$NAMESPACE"
+        --dry-run=client -o yaml | kubectl apply -f -
+    - kubectl apply -f rendered/ -n "$NAMESPACE"
+    - kubectl rollout status deployment/telecoffee -n "$NAMESPACE" --timeout=180s
+  environment:
+    name: staging
+    url: https://${INGRESS_HOST}
+    on_stop: stop-staging
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+stop-staging:
+  extends: .kubectl
+  stage: deploy
+  needs: []
+  variables:
+    GIT_STRATEGY: fetch
+  script:
+    - kubectl delete -f rendered/ -n "$NAMESPACE" --ignore-not-found=true
+  environment:
+    name: staging
+    action: stop
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual
+      allow_failure: true
+```
+
+- The template jobs (`secret_detection`, `sast`, `dependency_scanning`) move into the `scan` stage and get `needs: []` — you just write a job with the same name, GitLab merges it with the template.
+- `deploy` has `interruptible: false` — a deployment in progress shouldn't be cut off by a new push. The other jobs may be cancelled.
+- `stop-staging` has `needs: []` so it can run right away instead of waiting for the whole pipeline.
+- Check: the file passed GitLab's CI Lint API (no pipeline run) — see [Sources](/devops-notes/en/magenta-cicd/zdroje/). It never ran as a whole in this exact form.
+
+## Optimisation
+
+```yaml title="DAG — a shorter pipeline (from the slides)"
+sast:
+  stage: scan
+  needs: []                   # starts immediately — no dependencies!
+dependency_scanning:
+  stage: scan
+  needs: []                   # also starts immediately
+containerize:
+  stage: containerize
+  needs: [build]              # only needs build output, skips the test wait
+deploy:
+  needs: [test, containerize] # waits for both paths to complete
+```
+
+| Technique | Time saved |
+| --- | --- |
+| `needs: []` on scan jobs | −20–40 % total time |
+| Gradle cache | −30–50 % build time |
+| `rules: changes` | skips unnecessary jobs |
+| `interruptible: true` | cancels the old pipeline on a new push |
+
+### Smart rules
+
+```yaml
+# Security: always (MR + main)
+sast:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
+
+# Deploy: only on main
+deploy-staging:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+# Production: manual, only on main
+deploy-production:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual
+
+# Expensive tests: only on schedule
+performance-test:
+  interruptible: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+```
+
+On the slide `deploy-production` has `when: manual` at job level next to `rules`. GitLab accepts that and the job is manual, but module 3.3 puts `when` inside the rule — this follows module 3.3 ([11 · Environments](/devops-notes/en/magenta-cicd/prostredia/#the-manual-gate--the-big-red-button)). A scheduled pipeline (`schedule`) is set up in *Build → Pipeline schedules*.
+
+## GitOps — a preview
+
+*Stretch content — where the industry is heading.*
+
+| Push (today) | Pull (GitOps) |
+| --- | --- |
+| GitLab CI **pushes** to the K8s cluster | **ArgoCD** in the cluster **pulls** the state from the Git repo |
+| CI needs cluster credentials | no external access needed |
+
+Benefits of pull-based GitOps:
+
+- ✅ cluster credentials never leave the cluster,
+- ✅ self-healing: drift (a manual change in the cluster) is corrected automatically,
+- ✅ Git history = deployment history,
+- ✅ rollback = revert a Git commit.
+
+*ArgoCD is on the MagentaCICD roadmap. Push-based `kubectl apply` works well today.*
+
+## Monitoring after deployment
+
+| Level | What to watch | Tool |
+| --- | --- | --- |
+| pipeline | success rate, duration | GitLab CI/CD Analytics |
+| application | health, latency, errors | Prometheus + Grafana |
+| security | new CVEs, scan failures | Security Dashboard |
+| infrastructure | pod restarts, resources | CaaS portal |
+
+The app's health checks are the deployment's probes (`startupProbe`, `livenessProbe`, `readinessProbe` on `/actuator/health`) — [10](/devops-notes/en/magenta-cicd/kubernetes-caas/#telecoffee-manifests).
+
+## Workshop task (Exercise 3.4)
+
+**Pre-flight:** your `.gitlab-ci.yml` already has build, test, scan, publish, containerize, deploy, a green deploy with a working Stop button (3.2), and Keysmith instead of a stored token (3.3). If anything is missing, fix that first.
+
+1. `needs`: run the scan jobs in parallel (`needs: []`).
+2. Cache the Gradle dependencies.
+3. `rules`: deploy only on `main`, scan on MR + `main`.
+4. The full flow: change something visible (a string in the dashboard or the README) → push to your feature branch → open an MR → watch all stages pass → merge to `main` → staging deploys automatically.
+5. Success = `https://<INGRESS_HOST>` shows the Fleet Dashboard with your change, served from CaaS.
+
+Done when the pipeline is faster (*CI/CD Analytics*), the MR → merge → deploy flow works end to end, and the dashboard is reachable through the Ingress URL.
+
+### My final .gitlab-ci.yml
+
+The state at the end of day 3 (last commit 13 Nov, 13:00). While debugging the deploy and Keysmith I commented out build, test, and the scans so the pipeline ran fast — they stayed that way in the repository, and `publish` comes after the deploy:
+
+```yaml title=".gitlab-ci.yml (my project, end of day 3, without the commented-out parts)"
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+
+variables:
+  REGISTRY: "<artifactory>"
+  DOCKER_REPO: "<team>-docker-local"
+  IMAGE_NAME: "${REGISTRY}/${DOCKER_REPO}/telecoffee-<name>"
+  GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"
+
+stages:
+  - containerize
+  - deploy
+  - stop-staging
+  - publish
+
+containerize:
+  stage: containerize
+  image:
+    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
+    entrypoint: [""]
+  variables:
+    VAULT_SERVER_URL: $KEYSMITH_VAULT_URL
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: $KEYSMITH_URL
+  secrets:
+    DOCKER_AUTH_CONFIG:
+      vault:
+        engine:
+          name: generic
+          path: artifactory/issue-ephemeral-token
+        path: "service_account_<group>_<account>"
+        field: application/vnd.telekom.devops.docker-auth-config+json
+      file: true
+  script:
+    - mkdir -p /kaniko/.docker
+    - cp "$DOCKER_AUTH_CONFIG" /kaniko/.docker/config.json
+    - /kaniko/executor --context "$CI_PROJECT_DIR" --dockerfile "$CI_PROJECT_DIR/Dockerfile"
+      --destination "${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
+
+deploy:
+  stage: deploy
+  image:
+    name: <mirror>/hub.docker.com/alpine/k8s:1.31.0
+    entrypoint: [""]
+  tags:
+    - <runner-tag>
+  variables:
+    NAMESPACE: "<namespace>"
+    IMAGE_NAME: "<artifactory>/<team>-docker-local/telecoffee-<name>"
+    IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
+    INGRESS_HOST: "telecoffee-<name>.<caas-domain>"
+  before_script:
+    - export KUBECONFIG="$KUBE_CONFIG"
+  script:
+    - kubectl create secret generic artifactory-registry-secret --type=kubernetes.io/dockerconfigjson
+        --from-file=.dockerconfigjson="$ARTIFACTORY_PULL_CONFIG" -n "$NAMESPACE"
+        --dry-run=client -o yaml | kubectl apply -f -
+    - mkdir -p rendered
+    - for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+    - cat rendered/*.yaml
+    - kubectl apply -f rendered/ -n "$NAMESPACE"
+    - kubectl rollout status deployment/telecoffee -n "$NAMESPACE" --timeout=180s
+  environment:
+    name: staging
+    url: https://${INGRESS_HOST}
+    on_stop: stop-staging
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+stop-staging:
+  stage: deploy
+  image:
+    name: <mirror>/hub.docker.com/alpine/k8s:1.31.0
+    entrypoint: [""]
+  variables:
+    GIT_STRATEGY: fetch   # needs k8s/*.yaml
+    NAMESPACE: "<namespace>"
+    IMAGE_NAME: "<artifactory>/.../telecoffee-<name>"
+    IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
+    INGRESS_HOST: "telecoffee-<name>.<caas-domain>"
+  before_script:
+    - export KUBECONFIG="$KUBE_CONFIG"
+  script:
+    - mkdir -p rendered
+    - for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+    - kubectl delete -f rendered/ -n "$NAMESPACE" --ignore-not-found=true
+  environment:
+    name: staging
+    action: stop
+  when: manual
+
+publish:
+  stage: publish
+  variables:
+    VAULT_SERVER_URL: $KEYSMITH_VAULT_URL
+    ARTIFACTORY_REPO: <team>-maven-local
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: $KEYSMITH_URL
+  secrets:
+    ARTIFACTORY_TOKEN:
+      vault:
+        engine:
+          name: generic
+          path: artifactory/issue-ephemeral-token
+        path: "service_account_<group>_<account>"
+        field: text/plain
+      file: false
+  script:
+    - gradle publish
+```
+
+What I'd fix (the complete version above has it): bring back build, test, and the scans, `publish` before `containerize`, the `stop-staging` stage is superfluous (the `stop-staging` job is in the `deploy` stage), `deploy` has no `needs` on the image (it works only thanks to the stage order), and `containerize` also runs on feature branches.
+
+## Roadmap and DORA
+
+*Your DevOps Roadmap — where to go after this workshop.* What you can do now:
+
+| | |
+| --- | --- |
+| **Build & Test** | stages, jobs, runners, artifacts, JUnit reports, caching, DAG with `needs` |
+| **Package** | Artifactory publishing, Docker images with Kaniko, XRay, immutable tags |
+| **Secure** | SAST, Secret Detection, Dependency Scanning, GitGuardian, Keysmith, Renovate |
+| **Deploy** | CaaS namespaces, manifests, environments, manual gates, stop jobs, rollbacks |
+| **Collaborate** | feature branches, MRs, approvals, protected branches, CODEOWNERS |
+| **Operate** | CI/CD Portal, service accounts, token rotation, self-service, troubleshooting |
+
+*That is a complete, production-shaped pipeline. Everything below is depth, not prerequisites.*
+
+| Level | Focus | Concretely |
+| --- | --- | --- |
+| **1. Harden what you have** (weeks 1–4) | make it boring and reliable | enforce scanning via group policy, enable Renovate, pin & migrate to MCC hardened images, protect `main` + require approvals, move every remaining secret to Keysmith |
+| **2. Ship faster & safer** (months 1–3) | shorten the feedback loop | review environments per MR, `needs` DAG + caching everywhere, CI/CD Catalog components instead of copy-paste, trunk-based development, feature flags |
+| **3. Operate it** (months 3–6) | know what production is doing | observability (Dynatrace), SLOs and error budgets, structured logging, alerting, runbooks, blameless postmortems |
+| **4. Declare it** (6+ months) | Git as the single source of truth | GitOps / ArgoCD, Infrastructure as Code (Terraform), Helm or Kustomize, policy-as-code (Gatekeeper/OPA), progressive delivery (canary, blue-green) |
+
+*Do them in order. Teams that jump to GitOps before they have reliable tests and reproducible builds just automate their instability.*
+
+### Measure yourself: DORA
+
+| Metric | Question | You improved it today by |
+| --- | --- | --- |
+| deployment frequency | how often do you ship? | automating the deploy from `main` |
+| lead time for changes | commit → production? | removing every manual handoff |
+| change failure rate | how often do deploys break? | tests, scanning, the staging gate |
+| time to restore | how fast can you recover? | `kubectl rollout undo`, redeploying a previous SHA |
+
+- **Measure before you optimise.** GitLab's *Analyze → CI/CD Analytics* and *Value Stream Analytics* give you the first two for free.
+- For the next month pick **one metric and one roadmap item**. Not four.
+- Homework that actually matters: take one real project from your team and give it the level-1 treatment this month.
+
+**Further reading (from the slides):** the MagentaCICD documentation, Hardened & Community Images, the CaaS@DTIT user guide, the CI/CD Component Catalog, the CI/CD Support Desk; beyond the company the GitLab CI/CD documentation, DORA *State of DevOps*, the OpenGitOps principles, the Renovate documentation, and the books *Accelerate*, *The Phoenix Project*, and *The DevOps Handbook*.
+
+*Capstone Complete! TeleCoffee: commit → production, fully automated. Build · Test · Scan · Publish · Containerize · Deploy — zero stored secrets.*
+
+## Test yourself
+
+<Question q="Why does `containerize` have `needs: [build]` and not `needs: [test]`?">
+The image only needs the JAR from the build. The tests run in parallel and `deploy` waits for both (`needs: [test, containerize]`) — broken code isn't deployed, but the image gets built sooner.
+</Question>
+
+<Question q="What is `interruptible: true` for, and why not on the deploy?">
+When a new push arrives, GitLab cancels the running `interruptible` jobs of the old pipeline (with *Auto-cancel redundant pipelines*). A deployment in progress shouldn't be interrupted — it could leave the environment half-updated.
+</Question>
+
+<Question q="How does GitOps (pull) handle cluster credentials?">
+An agent (ArgoCD) runs inside the cluster and pulls the state from Git itself. CI needs no kubeconfig, and the cluster credentials never leave the cluster.
+</Question>
+
+<Question q="What is drift and how does GitOps deal with it?">
+A difference between the state in the cluster and in Git (e.g. a manual change via `kubectl edit`). The GitOps agent detects it and returns the cluster to the state in Git (self-healing).
+</Question>
+
+<Question q="Why does the slide warn against jumping straight to GitOps?">
+Without reliable tests and reproducible builds, GitOps just deploys an unstable state faster and automatically. Levels 1–2 first (hardening, a fast and safe pipeline).
+</Question>
+
+<Question q="Which two DORA metrics does GitLab give you right away, and where?">
+Deployment frequency and lead time for changes — *Analyze → CI/CD Analytics* and *Value Stream Analytics* (per the slide, "the first two for free").
+</Question>
+
+## Exercises
+
+### 13.1 · Fix my pipeline
+
+Take my final `.gitlab-ci.yml` (above) and fix it following the "what I'd fix" list: bring back build and test with the cache, the scans through `ci/security.yml`, stages in the order build, test, scan, publish, containerize, deploy, remove the superfluous stage, and add `needs` so the deploy waits for both the tests and the image.
+
+<p class="practises">Practises: `stages`, `needs`, `include: local`, `rules`.</p>
+
+<Solution>
+The result is essentially the complete pipeline from this chapter. The key points:
+
+```yaml
+include:
+  - local: ci/security.yml
+
+stages: [build, test, scan, publish, containerize, deploy]
+
+containerize:
+  needs: [build]
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+deploy:
+  needs: [test, containerize]
+
+stop-staging:
+  stage: deploy
+  needs: []
+```
+
+`ci/security.yml` keeps the three templates. If the scans should go into the `scan` stage, add the jobs `secret_detection`, `sast`, `dependency_scanning` with `stage: scan` and `needs: []` to `ci/security.yml`.
+</Solution>
+
+### 13.2 · Scheduled expensive tests
+
+Add a job `performance-test` (stage `test`, script `gradle performanceTest`) that runs only in a scheduled pipeline, can be cancelled by a new push, and doesn't fail the pipeline when it fails. Where in GitLab do you set up a schedule for every night at 2:00?
+
+<p class="practises">Practises: `rules` with `schedule`, `interruptible`, `allow_failure`.</p>
+
+<Solution>
+```yaml
+performance-test:
+  stage: test
+  script:
+    - gradle performanceTest
+  interruptible: true
+  allow_failure: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+```
+
+The schedule: *Build → Pipeline schedules → New schedule*, cron `0 2 * * *`, target branch `main`.
+</Solution>

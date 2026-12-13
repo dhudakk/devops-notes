@@ -1,0 +1,259 @@
+---
+title: Artifactory — publikovanie buildu
+description: Modul 1.4 — kde žijú artefakty (GitLab, Artifactory, Git LFS), typy repozitárov local/remote/virtual, service accounty a problémy uloženého tokenu, publikovanie z Gradle (maven-publish), Maven a npm, hľadanie artefaktov a prečo sa publikuje -plain.jar.
+kind: chapter
+day: 1
+sidebar:
+  order: 4
+  label: 04 · Artifactory
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+
+<KeyPoints>
+- **GitLab artefakty** sú krátkodobé (hodiny/dni) — na odovzdanie medzi stage a ladenie. **Artifactory** je dlhodobé, verzované úložisko balíkov, ktoré používajú iné buildy a nasadenia.
+- Repozitáre v Artifactory: **local** (sem pushuješ), **remote** (cache externých repozitárov, napr. Maven Central), **virtual** (jedna URL pre local + remote). Nové repozitáre: **CI/CD Portal → Groups → skupina → Artifactory repositories**.
+- Pipeline sa do Artifactory prihlasuje ako **service account** (`service_account_<group>[_<suffix>]`, existuje v GitLabe aj Artifactory). Jeho token platí ~rok — **expiruje, unikne, je zdieľaný**. Na 3. deň ho nahradí Keysmith.
+- `build.gradle` s pluginom `maven-publish` číta `ARTIFACTORY_USER`, `ARTIFACTORY_TOKEN` (maskovaná premenná skupiny) a `ARTIFACTORY_REPO`; verzia = `CI_PIPELINE_ID`. Job robí len `gradle publish`.
+- Publikuje sa `telecoffee-<pipeline-id>-plain.jar` — len naše triedy bez závislostí. Spustiteľný fat JAR (`bootJar`) skončí na 2. deň v Docker obraze.
+</KeyPoints>
+
+Modul 1.4 *Artifactory — Publish Your Build* (75 min, začiatočník).
+
+## Kde žijú artefakty
+
+| Úložisko | Účel | Životnosť | Prístup |
+| --- | --- | --- | --- |
+| GitLab artefakty | odovzdanie medzi stage, ladenie | hodiny/dni | UI pipeline |
+| **Artifactory** | publikovanie verzovaných balíkov | dlhodobo | URL, API, build nástroje |
+| Git LFS | veľké binárne súbory v repozitári | natrvalo | `git clone` |
+
+V Artifactory sú dve „police“: **balíky** (JAR, Python wheel, npm, NuGet — používajú ich iné buildy) a **Docker obrazy** (používa ich Kubernetes a runnery — 2. deň). **JFrog Artifactory** je univerzálne úložisko artefaktov.
+
+### Typy repozitárov
+
+| LOCAL | REMOTE | VIRTUAL |
+| --- | --- | --- |
+| sem pushuješ artefakty | cache externých repozitárov (Maven Central, npmjs) | jedna URL, ktorá spája local + remote |
+| napr. `<team>-maven-local` | napr. `jcenter-remote` | napr. `<team>-maven` |
+
+Nový repozitár: **CI/CD Portal → Groups → tvoja skupina → záložka Artifactory repositories**. (Na workshope ho mal tréner pripravený.)
+
+## Service accounty
+
+**Čo:** strojové identity naviazané na top-level skupinu — pre pipeline, nie pre ľudí.
+**Kde:** **CI/CD Portal → Groups → skupina → Service accounts → Create new service account**.
+
+- meno `service_account_<group>[_<suffix>]`,
+- vytvorí sa v **GitLabe aj v Artifactory** naraz,
+- token: pri účte **Manage API Tokens → JFrog**, platí rok, **treba ho rotovať**.
+
+Tradičný postup: `build.gradle` číta `ARTIFACTORY_USER` a `ARTIFACTORY_TOKEN` z CI/CD premenných skupiny, ktoré nastavil tréner (token maskovaný), a `ARTIFACTORY_REPO` z jobu. *You still have a secret stored. It will leak someday.* (zo slajdov)
+
+### Tajomstvo, ktoré pipeline používa
+
+Tréner uložil skutočný token do premennej skupiny — pipeline ho používa, ty ho nikdy nevidíš. Normálny začiatok, ale s normálnymi problémami:
+
+| Expiruje | Unikne | Je zdieľaný |
+| --- | --- | --- |
+| platí ~1 rok, niekto musí nezabudnúť rotovať | skopírovaný do chatu, vypísaný skriptom, prenesený do iného projektu | jeden token, veľa jobov — nedá sa zistiť, ktorý job ho použil |
+
+Odpoveď platformy je **Keysmith** (modul 3.4): pipeline si podľa svojej GitLab identity vypýta token do Artifactory platný hodinu a uložený token sa úplne zmaže — [12 · CI/CD Portal a Keysmith](/devops-notes/magenta-cicd/keysmith/).
+
+## Publikovanie z Gradle
+
+Plugin `maven-publish` a repozitár v `build.gradle` (v projekte TeleCoffee už pripravené):
+
+```groovy title="build.gradle (výrez)"
+plugins {
+    id 'java'
+    id 'maven-publish'
+}
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            from components.java
+            groupId = 'de.telekom.training'
+            artifactId = project.name
+            version = System.getenv('CI_PIPELINE_ID') ?: '0.0.1-SNAPSHOT'
+        }
+    }
+    repositories {
+        maven {
+            url = "https://<artifactory>/artifactory/${System.getenv('ARTIFACTORY_REPO')}"
+            credentials {
+                username = System.getenv('ARTIFACTORY_USER') ?: ''
+                password = System.getenv('ARTIFACTORY_TOKEN') ?: ''
+            }
+        }
+    }
+}
+```
+
+- **Verzia = ID pipeline** — každá pipeline publikuje novú verziu, nič sa neprepíše. Mimo CI (premenná chýba) sa použije záložná verzia. (V mojom projekte je záloha `project.version`, teda `1.0.0-SNAPSHOT`, slajd má `'0.0.1-SNAPSHOT'`.)
+- Prihlasovacie údaje idú z **premenných prostredia** — v súbore nie je žiadne tajomstvo.
+- `<artifactory>` je v týchto poznámkach adresa firemného Artifactory.
+
+### Maven a npm — rýchla referencia
+
+```xml title="pom.xml — Maven"
+<distributionManagement>
+  <repository>
+    <id>artifactory</id>
+    <url>https://<artifactory>/artifactory/<team>-maven-local</url>
+  </repository>
+</distributionManagement>
+```
+
+```yaml title=".gitlab-ci.yml — npm publish"
+publish:
+  stage: publish
+  image: <mirror>/hub.docker.com/node:20-alpine
+  script:
+    - echo "//<artifactory>/artifactory/api/npm/<team>-npm-local/:_authToken=${ARTIFACTORY_TOKEN}" > .npmrc
+    - npm publish --registry https://<artifactory>/artifactory/api/npm/<team>-npm-local/
+```
+
+(Riadky npm boli na slajde orezané za koncom obrazovky — koniec príkazu `echo` je doplnený podľa bežného tvaru `.npmrc`.)
+
+## Kde nájdeš artefakty
+
+1. Otvor Artifactory.
+2. **Artifactory → Artifacts**.
+3. Prechádzaj alebo hľadaj podľa mena alebo ID pipeline.
+
+```text
+<team>-maven-local/
+└── de/telekom/training/
+    └── telecoffee/
+        ├── 12345/                         ← ID pipeline ako verzia
+        │   ├── telecoffee-12345-plain.jar ← len triedy (viď nižšie)
+        │   ├── telecoffee-12345.pom
+        │   └── telecoffee-12345.module
+        └── 12346/
+            └── ...
+```
+
+Každý artefakt má vlastnosti (*properties*): build info, ID pipeline, SHA commitu, výsledky XRay skenu.
+
+**Prečo `-plain.jar`:** Spring Boot rozdelí build na úlohu `jar` (tento „plain“ JAR knižnice — len naše triedy, bez závislostí) a `bootJar` (spustiteľný fat JAR). Do Maven repozitára sa publikuje plain JAR. Spustiteľný artefakt bude **Docker obraz** z 2. dňa.
+
+## Úloha z workshopu (Exercise 1.4)
+
+1. **Settings → CI/CD → Variables → Group variables (inherited)**: sú tam `ARTIFACTORY_USER` a `ARTIFACTORY_TOKEN` (vidno len mená, nie hodnoty).
+2. Pridaj stage `publish` s `gradle publish`. `ARTIFACTORY_REPO` nastav priamo vo `variables:` jobu — nie je to tajomstvo.
+3. Nájdi svoj JAR v Artifactory.
+
+Hotovo, keď je stage publish zelená, `telecoffee-<pipeline-id>-plain.jar` je v Artifactory a token sa v logu jobu nikdy neobjaví (je maskovaný). Publikovať **len z `main`**:
+
+```yaml
+publish:
+  stage: publish
+  variables:
+    ARTIFACTORY_REPO: <team>-maven-local
+  script:
+    - gradle publish
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+```
+
+Uložený token zatiaľ zostáva — na 3. deň ho nahradí Keysmith a tréner premennú skupiny zmaže.
+
+Môj commit *Added new stage publish* (11. 11. 2026 poobede) mal job len so `script: gradle publish` (bez `variables` a `rules`). Celý `.gitlab-ci.yml` na konci 1. dňa:
+
+```yaml title=".gitlab-ci.yml (môj projekt, koniec 1. dňa)"
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+
+stages:
+  - build
+  - test
+  - publish
+
+build:
+  stage: build
+  script:
+    - gradle assemble
+  artifacts:
+    paths: [build/libs/]
+    expire_in: 1 day
+
+test:
+  stage: test
+  script:
+    - gradle test
+  artifacts:
+    reports:
+      junit: build/test-results/test/*.xml
+    when: always
+
+publish:
+  stage: publish
+  script:
+    - gradle publish
+```
+
+## Otestuj sa
+
+<Question q="Prečo nestačia GitLab artefakty a treba Artifactory?">
+GitLab artefakty sú krátkodobé (`expire_in`) a viazané na pipeline — na odovzdanie medzi stage. Artifactory drží **verzované** balíky dlhodobo a sprístupní ich iným buildom a nástrojom cez URL a API.
+</Question>
+
+<Question q="Čo je local, remote a virtual repozitár?">
+**Local** — sem publikuješ vlastné artefakty. **Remote** — cache (proxy) externého repozitára, napr. Maven Central. **Virtual** — jedna URL, ktorá spája viac local a remote repozitárov.
+</Question>
+
+<Question q="Prečo je verzia publikácie `CI_PIPELINE_ID`?">
+Každá pipeline má jedinečné ID, takže každá publikácia je nová verzia a nič sa neprepíše. Z verzie sa dá dohľadať pipeline, ktorá ju vytvorila.
+</Question>
+
+<Question q="Aké tri problémy má token service accountu uložený v premennej?">
+**Expiruje** (rok, rotácia sa zabudne), **unikne** (chat, výpis v skripte, kópia do iného projektu), **je zdieľaný** (nevieš, ktorý job ho použil).
+</Question>
+
+<Question q="Prečo sa do Maven repozitára publikuje `-plain.jar` a nie spustiteľný JAR?">
+Plain JAR (`jar`) obsahuje len triedy projektu — to je knižnica pre iné buildy. Spustiteľný fat JAR (`bootJar`) so všetkými závislosťami sa nasadzuje inak — v Docker obraze.
+</Question>
+
+<Question q="Kde vytvoríš nový Artifactory repozitár pre tím?">
+V **CI/CD Portáli**: Groups → tvoja skupina → záložka Artifactory repositories.
+</Question>
+
+## Cvičenia
+
+### 4.1 · Publish iba z main
+
+Doplň job `publish` tak, aby: bežal v stage `publish` iba na vetve `main`, mal `ARTIFACTORY_REPO` = `<team>-maven-local` a nespúšťal sa, ak padnú testy.
+
+<p class="practises">Precvičíš: `rules`, `variables` v jobe, poradie stage.</p>
+
+<Solution>
+```yaml
+stages: [build, test, publish]
+
+publish:
+  stage: publish
+  variables:
+    ARTIFACTORY_REPO: <team>-maven-local
+  script:
+    - gradle publish
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+```
+
+Tretia podmienka je splnená sama: stage `publish` je za `test` a začne len vtedy, keď celá stage `test` uspeje.
+</Solution>
+
+### 4.2 · Kde je chyba
+
+Publish job zlyhá a v chybe Gradle je URL `https://<artifactory>/artifactory/null/…`. Čo chýba?
+
+<p class="practises">Precvičíš: `System.getenv` v `build.gradle`, premenné jobu.</p>
+
+<Solution>
+Chýba premenná **`ARTIFACTORY_REPO`** — `System.getenv('ARTIFACTORY_REPO')` vrátil `null` a Groovy ho vložil do reťazca. Nastav ju vo `variables:` jobu (alebo projektu).
+</Solution>

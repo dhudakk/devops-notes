@@ -1,0 +1,264 @@
+---
+title: Security Scanning
+description: Module 2.2 — shift-left, scanning layers, Secret Detection, SAST and Advanced SAST, where findings show up, Dependency Scanning and the CVEs in TeleCoffee, the Renovate bot, GitGuardian and Secret Push Protection, group-level policies, and vulnerability management.
+kind: chapter
+day: 2
+sidebar:
+  order: 6
+  label: 06 · Security scanning
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+import Pipeline from '../../../../components/Pipeline.astro';
+
+<KeyPoints>
+- **Shift left**: scan at every step (code, build, test), not just before a release. A vulnerability is **100× cheaper** to fix at commit time than in production (from the slides).
+- Three GitLab scans are switched on with **three lines** `include: - template: Jobs/…`: **Secret Detection** (keys, passwords, tokens), **SAST** (SQLi, XSS, path traversal…), **Dependency Scanning** (known CVEs in libraries). The jobs join the `test` stage.
+- A secret that was found must be **rotated immediately** — it's already in the Git history. Then triage in *Secure → Vulnerability report*.
+- **GitGuardian** scans every repository, mandatory and continuous. **Secret Push Protection** (since August 2026) rejects a push containing a known token format. Three lines of defence: push protection → Secret Detection in the pipeline → GitGuardian.
+- A group-level **scan execution policy** enforces the scans in every project — developers can't switch them off in `.gitlab-ci.yml`. A dismissed finding always gets a comment.
+</KeyPoints>
+
+Module 2.2 *Security Scanning* (105 min, intermediate). In the presentation index day 2 starts with module 2.2 — there's no module 2.1 in the list.
+
+## Shift-left
+
+<Pipeline steps={['Code', 'Build', 'Test', '…', { label: 'SECURITY SCAN', state: 'failed' }, 'Release']} caption="Traditional (late): the scan happens only before release — “Found 47 vulnerabilities. Release delayed by weeks. Expensive rework.”" />
+
+<Pipeline steps={['Code', 'SCAN', 'Build', 'SCAN', 'Test', 'SCAN', 'Release']} caption="Shift-left (DevSecOps): a scan after every step — immediate feedback, cheap fixes." />
+
+### Scanning layers
+
+| Layer | Scanner | Catches |
+| --- | --- | --- |
+| your code | **SAST** | SQL injection, XSS, path traversal, hardcoded credentials |
+| your code | **Secret Detection** | API keys, passwords, tokens |
+| dependencies | **Dependency Scanning** | known CVEs in libraries |
+| container image | **XRay** (day 2) | OS-level vulnerabilities |
+| running app | **DAST** | runtime vulnerabilities |
+| licences | **License Compliance** | problematic open-source licences |
+
+All included with GitLab Ultimate on Magenta CICD.
+
+## Secret Detection
+
+*The #1 source of incidents* (from the slides). It finds cloud API keys (AWS, GCP, Azure), database passwords, private SSH/PGP keys, JWT tokens, GitLab personal access tokens, and 100+ other patterns.
+
+```python
+# ❌ this triggers a finding
+ARTIFACTORY_TOKEN = "<token>"
+AWS_SECRET_KEY = "AKIAIOSFODNN7EXAMPLE"
+
+# ✅ safe — read from the environment
+import os
+token = os.environ['ARTIFACTORY_TOKEN']
+```
+
+(`AKIAIOSFODNN7EXAMPLE` is the example key from the AWS documentation.)
+
+```yaml title="Enabling it — one line"
+include:
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+```
+
+**When a secret is found:**
+
+1. **Rotate it immediately** — it's already exposed in the Git history.
+2. Triage in **Secure → Vulnerability report**.
+3. Mark it *Confirmed* → open an issue for remediation.
+4. GitGuardian will notify too (below).
+
+## SAST
+
+*Static Application Security Testing* — analysing source code without running it. It finds SQL injection, Cross-Site Scripting, path traversal, insecure deserialisation, hardcoded credentials, and many language-specific patterns. It supports 30+ languages (Java, JS/TS, Python, Go, C/C++, C#, Ruby, PHP, Kotlin, Scala…).
+
+```yaml
+include:
+  - template: Jobs/SAST.gitlab-ci.yml
+
+variables:
+  GITLAB_ADVANCED_SAST_ENABLED: "true"
+```
+
+**Advanced SAST** uses deeper semantic analysis — recommended for production apps.
+
+### Where findings show up
+
+| MR widget | The pipeline's Security tab | Vulnerability report |
+| --- | --- | --- |
+| "Security scanning detected X new vulnerabilities" — reviewers see findings in the MR | only this run's findings | group dashboard — all projects, all severities, triage |
+
+Each finding has a severity, a description, the file and line, and remediation guidance.
+
+## Dependency Scanning
+
+*Your CVE detector* — vulnerabilities in the libraries you use. TeleCoffee's `build.gradle` has two deliberately old dependencies:
+
+```groovy title="build.gradle (excerpt)"
+// Klaus added this 3 years ago for "YAML config parsing" - never updated
+implementation 'org.yaml:snakeyaml:1.33'                 // CVE-2022-1471 (RCE)
+
+// "We need this for the bean order CSV export" - Klaus, 2021
+implementation 'org.apache.commons:commons-text:1.9'     // CVE-2022-42889 (RCE, "Text4Shell")
+```
+
+```yaml
+include:
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
+```
+
+It scans the usual manifests: `build.gradle`, `pom.xml`, `package-lock.json`, `yarn.lock`, `requirements.txt`, `Pipfile.lock`, `go.sum`.
+
+**Fixing a dependency CVE:**
+
+1. Update the dependency to a patched version.
+2. If no patch exists: evaluate the risk → consider alternatives.
+3. Document accepted risks with **Dismiss with comment** — never silently ignore them.
+
+### The Renovate bot
+
+A scan tells you a dependency is old. **Renovate** opens the merge request that updates it.
+
+- **Enabling it:** **Settings → General → Naming, description, topics** → add the topic **`MCICD Renovate`**. That's the whole onboarding — about 30 minutes later the bot opens a *Configure Renovate* MR with `renovate.json` and a *Dependency Dashboard* issue.
+- **What you get:** one MR per outdated dependency (your pipeline tests it), sources: public registries, GitLab, Artifactory; it runs off-peak (outside 08:00–18:00 CET); a dashboard issue listing every detected dependency. Offboarding = remove the topic.
+- Branch names start with `renovate/` — allow that in push rules. Commits are semantic by default.
+
+*Renovate + Dependency Scanning close the loop: the scan finds the CVE, Renovate proposes the bump, your pipeline proves it still works.* (from the slides)
+
+## GitGuardian
+
+Centralised, **mandatory** secret scanning.
+
+| | GitLab Secret Detection | GitGuardian |
+| --- | --- | --- |
+| scope | one pipeline (opt-in) | all repositories (mandatory) |
+| trigger | a pipeline run | continuous |
+| notification | the pipeline UI | e-mail to the repository owner |
+| compliance | recommended | required |
+
+Got a "found a secret" notification? **React immediately.** Intentional disregard can end in account termination and a report to company security (from the slides).
+
+### Secret Push Protection
+
+Mandatory on Magenta CICD **since August 2026** — GitGuardian checks every push server-side:
+
+- the push contains a known token format (GitLab, Artifactory, cloud keys…) → **push rejected**,
+- generic detectors (passwords, high entropy) are off — few false positives,
+- fix: remove the secret, rewrite the commit (`git commit --amend`), push again — and **rotate it** if it was real,
+- `git push -o breakglass` — only for verified false positives.
+
+**Three lines of defence:** push protection → Secret Detection in the pipeline → GitGuardian central scanning.
+
+## Group-level policies
+
+Scans can be enforced across a whole group — **Group → Secure → Policies → New policy → Scan execution policy → YAML mode**:
+
+```yaml title="Scan execution policy"
+name: Enforce Secret Detection, SAST and Dependency Scans
+description: "Mandatory security scanning for all projects"
+enabled: true
+actions:
+  - scan: secret_detection
+  - scan: sast
+    variables:
+      GITLAB_ADVANCED_SAST_ENABLED: 'true'
+  - scan: dependency_scanning
+rules:
+  - type: pipeline
+    branch_type: all
+```
+
+Once the policy is enforced, developers **can't disable** these scans in `.gitlab-ci.yml`.
+
+### Vulnerability management
+
+<Pipeline steps={['New', 'Detected', ['Confirmed', 'Dismissed'], ['Resolved', 'Issue created']]} caption="The finding lifecycle from the slides: Detected → Confirmed (→ Resolved or an issue in the backlog) or Dismissed (false positive)." />
+
+- **Triage:** Confirmed → assign an owner → set a due date → resolve.
+- **Dismissed:** always with a comment. Never silently.
+
+## Workshop task (Exercise 2.1)
+
+Add three lines to `.gitlab-ci.yml`:
+
+```yaml
+include:
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
+```
+
+Done when the pipeline shows new jobs in the `test` stage, the MR widget shows security findings, and *Secure → Vulnerability report* fills up. In my project this is the first commit of day 2 (morning of 12 Nov). In the evening I moved the includes into a separate file `ci/security.yml` (the Stretch task from [09](/devops-notes/en/magenta-cicd/pokrocila-pipeline/#workshop-task-exercise-25)).
+
+The template jobs go into the `test` stage — so the pipeline must have it. If `stages:` has no `test` stage, the pipeline isn't created and the error says the chosen stage doesn't exist (*chosen stage test does not exist*). That's why I had the include commented out while trying the Kaniko job on its own (only a `containerize` stage).
+
+## Test yourself
+
+<Question q="Why is “shift left” cheaper?">
+A defect found at commit time is fixed right away, while the author still knows what they did and nothing depends on it yet. The same defect found before release or in production means rework, a delayed release, maybe an incident.
+</Question>
+
+<Question q="Which three GitLab templates does the workshop add, and what does each look for?">
+`Jobs/Secret-Detection.gitlab-ci.yml` (secrets in code), `Jobs/SAST.gitlab-ci.yml` (vulnerable patterns in code), `Jobs/Dependency-Scanning.gitlab-ci.yml` (known CVEs in dependencies).
+</Question>
+
+<Question q="Secret Detection found a token in a commit that you have since deleted. Is the problem solved?">
+No. The token stays in the Git history (and may already have been copied). It must be **rotated** (revoked and reissued); then triage the finding.
+</Question>
+
+<Question q="What is the difference between GitLab Secret Detection and GitGuardian?">
+Secret Detection runs in the pipelines of projects that enable it, with results in the pipeline UI. GitGuardian runs **mandatorily and continuously over all repositories** and e-mails the owner.
+</Question>
+
+<Question q="Secret Push Protection rejected your push because of a false positive. What can you do?">
+If it's a verified false positive, `git push -o breakglass`. Otherwise remove the secret, rewrite the commit (`git commit --amend`), and push again.
+</Question>
+
+<Question q="How do you stop teams from switching scans off in their own `.gitlab-ci.yml`?">
+A group-level **scan execution policy** (*Secure → Policies*). Enforced scans run in every pipeline regardless of `.gitlab-ci.yml`.
+</Question>
+
+<Question q="What does Renovate do after you add the topic to a project?">
+About 30 minutes later it opens a *Configure Renovate* MR (`renovate.json`) and a *Dependency Dashboard* issue. After that it opens one MR per outdated dependency, outside working hours.
+</Question>
+
+## Exercises
+
+### 6.1 · Scans in a separate file
+
+Move the three security templates into `ci/security.yml` and include it from the main `.gitlab-ci.yml`. Turn on Advanced SAST too. Mind the stages.
+
+<p class="practises">Practises: `include: local`, `include: template`, the `test` stage.</p>
+
+<Solution>
+```yaml title="ci/security.yml"
+include:
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
+
+variables:
+  GITLAB_ADVANCED_SAST_ENABLED: "true"
+```
+
+```yaml title=".gitlab-ci.yml"
+include:
+  - local: ci/security.yml
+
+stages: [build, test, publish]
+```
+
+A nested `include` in a local file is allowed. The templates put their jobs in the `test` stage, so `stages:` must contain it.
+</Solution>
+
+### 6.2 · Triage
+
+Dependency Scanning reports `snakeyaml:1.33` (CVE-2022-1471, Critical) and `commons-text:1.9` (CVE-2022-42889, Critical). What do you do with each if (a) a patched version exists, (b) none exists and the library is used by a single function nobody calls?
+
+<p class="practises">Practises: fixing CVEs, Dismiss with comment, Renovate.</p>
+
+<Solution>
+(a) Bump the version in `build.gradle` (or merge Renovate's MR), let the pipeline prove the tests still pass, and the finding resolves after the next scan. (b) Assess the risk — best is to remove the library together with the unused function. If it must stay, **Dismiss** the finding with a comment (why the risk is acceptable), never silently.
+</Solution>

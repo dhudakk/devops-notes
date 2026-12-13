@@ -1,0 +1,264 @@
+---
+title: Bezpečnostné skeny
+description: Modul 2.2 — shift-left, vrstvy skenovania, Secret Detection, SAST a Advanced SAST, kde sa zobrazia nálezy, Dependency Scanning a CVE v TeleCoffee, Renovate bot, GitGuardian a Secret Push Protection, politiky na úrovni skupiny a správa zraniteľností.
+kind: chapter
+day: 2
+sidebar:
+  order: 6
+  label: 06 · Bezpečnostné skeny
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+import Pipeline from '../../../components/Pipeline.astro';
+
+<KeyPoints>
+- **Shift left**: skenuj pri každom kroku (kód, build, test), nie až pred vydaním. Zraniteľnosť je pri commite **100× lacnejšia** na opravu než v produkcii (zo slajdov).
+- Tri skeny GitLabu sa zapnú **troma riadkami** `include: - template: Jobs/…`: **Secret Detection** (kľúče, heslá, tokeny), **SAST** (SQLi, XSS, path traversal…), **Dependency Scanning** (známe CVE v knižniciach). Joby sa pridajú do stage `test`.
+- Nájdené tajomstvo **hneď rotuj** — v histórii Gitu už je. Potom triage v *Secure → Vulnerability report*.
+- **GitGuardian** skenuje všetky repozitáre povinne a nepretržite. **Secret Push Protection** (od augusta 2026) odmietne push so známym formátom tokenu. Tri línie obrany: push protection → Secret Detection v pipeline → GitGuardian.
+- **Scan execution policy** na skupine vynúti skeny vo všetkých projektoch — vývojár ich v `.gitlab-ci.yml` nevypne. Zamietnutý nález vždy s komentárom.
+</KeyPoints>
+
+Modul 2.2 *Security Scanning* (105 min, mierne pokročilý). Deň 2 v prehľade prezentácií začína modulom 2.2 — modul 2.1 v zozname nie je.
+
+## Shift-left
+
+<Pipeline steps={['Code', 'Build', 'Test', '…', { label: 'SECURITY SCAN', state: 'failed' }, 'Release']} caption="Tradične (neskoro): sken až pred vydaním — „Found 47 vulnerabilities. Release delayed by weeks. Expensive rework.“" />
+
+<Pipeline steps={['Code', 'SCAN', 'Build', 'SCAN', 'Test', 'SCAN', 'Release']} caption="Shift-left (DevSecOps): sken po každom kroku — okamžitá spätná väzba, lacná oprava." />
+
+### Vrstvy skenovania
+
+| Vrstva | Skener | Čo nájde |
+| --- | --- | --- |
+| tvoj kód | **SAST** | SQL injection, XSS, path traversal, natvrdo zapísané heslá |
+| tvoj kód | **Secret Detection** | API kľúče, heslá, tokeny |
+| závislosti | **Dependency Scanning** | známe CVE v knižniciach |
+| kontajnerový obraz | **XRay** (2. deň) | zraniteľnosti na úrovni OS |
+| bežiaca aplikácia | **DAST** | zraniteľnosti za behu |
+| licencie | **License Compliance** | problematické open-source licencie |
+
+Všetko je súčasťou GitLab Ultimate na Magenta CICD.
+
+## Secret Detection
+
+*The #1 source of incidents* (zo slajdov). Nájde kľúče cloudov (AWS, GCP, Azure), heslá do databáz, súkromné SSH/PGP kľúče, JWT tokeny, osobné tokeny GitLabu a 100+ ďalších vzorov.
+
+```python
+# ❌ toto vyvolá nález
+ARTIFACTORY_TOKEN = "<token>"
+AWS_SECRET_KEY = "AKIAIOSFODNN7EXAMPLE"
+
+# ✅ bezpečne — čítaj z prostredia
+import os
+token = os.environ['ARTIFACTORY_TOKEN']
+```
+
+(`AKIAIOSFODNN7EXAMPLE` je ukážkový kľúč z dokumentácie AWS.)
+
+```yaml title="Zapnutie — jeden riadok"
+include:
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+```
+
+**Keď sa nájde tajomstvo:**
+
+1. **Hneď ho rotuj** — už je prezradené v histórii Gitu.
+2. Triage v **Secure → Vulnerability report**.
+3. Označ ako *Confirmed* → otvor issue na nápravu.
+4. Upozorní aj GitGuardian (nižšie).
+
+## SAST
+
+*Static Application Security Testing* — analýza zdrojového kódu bez spustenia. Nájde SQL injection, Cross-Site Scripting, path traversal, nebezpečnú deserializáciu, natvrdo zapísané prístupové údaje a mnoho vzorov pre konkrétne jazyky. Podporuje 30+ jazykov (Java, JS/TS, Python, Go, C/C++, C#, Ruby, PHP, Kotlin, Scala…).
+
+```yaml
+include:
+  - template: Jobs/SAST.gitlab-ci.yml
+
+variables:
+  GITLAB_ADVANCED_SAST_ENABLED: "true"
+```
+
+**Advanced SAST** robí hlbšiu sémantickú analýzu — odporúčané pre produkčné aplikácie.
+
+### Kde sa nálezy zobrazia
+
+| MR widget | Záložka Security v pipeline | Vulnerability report |
+| --- | --- | --- |
+| „Security scanning detected X new vulnerabilities“ — reviewer vidí nálezy priamo v MR | nálezy len z tohto behu | dashboard skupiny — všetky projekty, všetky závažnosti, triage |
+
+Každý nález má závažnosť, popis, súbor a riadok a návod na nápravu.
+
+## Dependency Scanning
+
+*Your CVE detector* — zraniteľnosti v knižniciach, ktoré používaš. TeleCoffee má v `build.gradle` dve schválne staré závislosti:
+
+```groovy title="build.gradle (výrez)"
+// Klaus added this 3 years ago for "YAML config parsing" - never updated
+implementation 'org.yaml:snakeyaml:1.33'                 // CVE-2022-1471 (RCE)
+
+// "We need this for the bean order CSV export" - Klaus, 2021
+implementation 'org.apache.commons:commons-text:1.9'     // CVE-2022-42889 (RCE, „Text4Shell“)
+```
+
+```yaml
+include:
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
+```
+
+Skenuje bežné manifesty: `build.gradle`, `pom.xml`, `package-lock.json`, `yarn.lock`, `requirements.txt`, `Pipfile.lock`, `go.sum`.
+
+**Oprava CVE v závislosti:**
+
+1. Aktualizuj závislosť na opravenú verziu.
+2. Ak oprava neexistuje: zhodnoť riziko → zváž alternatívu.
+3. Prijaté riziko zdokumentuj cez **Dismiss with comment** — nikdy ho potichu neignoruj.
+
+### Renovate bot
+
+Sken povie, že závislosť je stará. **Renovate** otvorí merge request, ktorý ju aktualizuje.
+
+- **Zapnutie:** **Settings → General → Naming, description, topics** → pridaj topic **`MCICD Renovate`**. To je celý onboarding — asi o 30 minút bot otvorí MR *Configure Renovate* s `renovate.json` a issue *Dependency Dashboard*.
+- **Čo dostaneš:** jeden MR na každú zastaranú závislosť (tvoja pipeline ho otestuje), zdroje: verejné registre, GitLab, Artifactory; beží mimo špičky (mimo 08:00–18:00 CET); dashboard issue so všetkými nájdenými závislosťami. Odhlásenie = odstráň topic.
+- Vetvy začínajú `renovate/` — povoľ to v push rules. Commity sú predvolene sémantické.
+
+*Renovate + Dependency Scanning close the loop: the scan finds the CVE, Renovate proposes the bump, your pipeline proves it still works.* (zo slajdov)
+
+## GitGuardian
+
+Centralizované, **povinné** skenovanie tajomstiev.
+
+| | GitLab Secret Detection | GitGuardian |
+| --- | --- | --- |
+| rozsah | jedna pipeline (zapína sa) | všetky repozitáre (povinné) |
+| spúšťač | beh pipeline | nepretržite |
+| upozornenie | UI pipeline | e-mail vlastníkovi repozitára |
+| compliance | odporúčané | povinné |
+
+Prišlo upozornenie o nájdenom tajomstve? **Reaguj hneď.** Úmyselné ignorovanie môže skončiť zrušením účtu a nahlásením firemnej bezpečnosti (zo slajdov).
+
+### Secret Push Protection
+
+Povinné na Magenta CICD **od augusta 2026** — GitGuardian kontroluje každý push na serveri:
+
+- push obsahuje známy formát tokenu (GitLab, Artifactory, cloudové kľúče…) → **push je odmietnutý**,
+- generické detektory (heslá, vysoká entropia) sú vypnuté — málo falošných poplachov,
+- oprava: odstráň tajomstvo, prepíš commit (`git commit --amend`), pushni znova — a ak bolo skutočné, **rotuj ho**,
+- `git push -o breakglass` — len pre overené falošné poplachy.
+
+**Tri línie obrany:** push protection → Secret Detection v pipeline → centrálne skenovanie GitGuardianom.
+
+## Politiky na úrovni skupiny
+
+Skeny sa dajú vynútiť v celej skupine — **Group → Secure → Policies → New policy → Scan execution policy → YAML mode**:
+
+```yaml title="Scan execution policy"
+name: Enforce Secret Detection, SAST and Dependency Scans
+description: "Mandatory security scanning for all projects"
+enabled: true
+actions:
+  - scan: secret_detection
+  - scan: sast
+    variables:
+      GITLAB_ADVANCED_SAST_ENABLED: 'true'
+  - scan: dependency_scanning
+rules:
+  - type: pipeline
+    branch_type: all
+```
+
+Keď je politika vynútená, vývojári tieto skeny v `.gitlab-ci.yml` **nevypnú**.
+
+### Správa zraniteľností
+
+<Pipeline steps={['New', 'Detected', ['Confirmed', 'Dismissed'], ['Resolved', 'Issue created']]} caption="Životný cyklus nálezu zo slajdov: Detected → Confirmed (→ Resolved alebo issue v backlogu) alebo Dismissed (falošný poplach)." />
+
+- **Triage:** Confirmed → priraď vlastníka → nastav termín → vyrieš.
+- **Dismissed:** vždy s komentárom. Nikdy potichu.
+
+## Úloha z workshopu (Exercise 2.1)
+
+Pridaj tri riadky do `.gitlab-ci.yml`:
+
+```yaml
+include:
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
+```
+
+Hotovo, keď pipeline ukáže nové joby v stage `test`, MR widget ukáže bezpečnostné nálezy a *Secure → Vulnerability report* sa naplní. V mojom projekte je to prvý commit 2. dňa (12. 11. ráno). Večer som include presunul do samostatného súboru `ci/security.yml` (Stretch z [09](/devops-notes/magenta-cicd/pokrocila-pipeline/#úloha-z-workshopu-exercise-25)).
+
+Joby šablón idú do stage `test` — pipeline ju preto musí mať. Ak `stages:` stage `test` nemá, pipeline sa nevytvorí s chybou, že zvolená stage neexistuje (*chosen stage test does not exist*). Preto som pri skúšaní samotného Kaniko jobu (len stage `containerize`) mal include zakomentovaný.
+
+## Otestuj sa
+
+<Question q="Prečo je „shift left“ lacnejší?">
+Chyba nájdená pri commite sa opraví hneď, kým autor vie, čo robil, a nič na nej nestojí. Tá istá chyba nájdená pred vydaním alebo v produkcii znamená prerábanie, odklad vydania a možno incident.
+</Question>
+
+<Question q="Ktoré tri GitLab šablóny pridáš na workshope a čo každá hľadá?">
+`Jobs/Secret-Detection.gitlab-ci.yml` (tajomstvá v kóde), `Jobs/SAST.gitlab-ci.yml` (zraniteľné vzory v kóde), `Jobs/Dependency-Scanning.gitlab-ci.yml` (známe CVE v závislostiach).
+</Question>
+
+<Question q="Secret Detection našiel token v commite, ktorý si medzitým zmazal. Je problém vyriešený?">
+Nie. Token zostáva v histórii Gitu (a mohol sa už skopírovať). Treba ho **rotovať** (zrušiť a vydať nový), potom nález vytriedi.
+</Question>
+
+<Question q="Aký je rozdiel medzi GitLab Secret Detection a GitGuardianom?">
+Secret Detection beží v pipeline projektu, ktorý ho zapol, a výsledky sú v UI pipeline. GitGuardian beží **povinne a nepretržite nad všetkými repozitármi** a posiela e-mail vlastníkovi.
+</Question>
+
+<Question q="Push bol odmietnutý pre falošný poplach Secret Push Protection. Čo môžeš urobiť?">
+Ak je to overene falošný poplach, `git push -o breakglass`. Inak tajomstvo odstráň, prepíš commit (`git commit --amend`) a pushni znova.
+</Question>
+
+<Question q="Ako zabrániš, aby si tím skeny vypol vo svojom `.gitlab-ci.yml`?">
+**Scan execution policy** na úrovni skupiny (*Secure → Policies*). Vynútené skeny sa spustia v každej pipeline bez ohľadu na `.gitlab-ci.yml`.
+</Question>
+
+<Question q="Čo spraví Renovate po pridaní topicu do projektu?">
+Asi o 30 minút otvorí MR *Configure Renovate* (`renovate.json`) a issue *Dependency Dashboard*. Potom otvára jeden MR na každú zastaranú závislosť, mimo pracovnej doby.
+</Question>
+
+## Cvičenia
+
+### 6.1 · Skeny v samostatnom súbore
+
+Presuň tri bezpečnostné šablóny do súboru `ci/security.yml` a v hlavnom `.gitlab-ci.yml` ho načítaj. Zapni aj Advanced SAST. Pozor na stage.
+
+<p class="practises">Precvičíš: `include: local`, `include: template`, stage `test`.</p>
+
+<Solution>
+```yaml title="ci/security.yml"
+include:
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
+
+variables:
+  GITLAB_ADVANCED_SAST_ENABLED: "true"
+```
+
+```yaml title=".gitlab-ci.yml"
+include:
+  - local: ci/security.yml
+
+stages: [build, test, publish]
+```
+
+Vnorený `include` v lokálnom súbore je povolený. Šablóny dávajú joby do stage `test`, preto ju `stages:` musí obsahovať.
+</Solution>
+
+### 6.2 · Triage
+
+Dependency Scanning hlási `snakeyaml:1.33` (CVE-2022-1471, Critical) a `commons-text:1.9` (CVE-2022-42889, Critical). Ako postupuješ pri každom z nich, ak (a) existuje opravená verzia, (b) neexistuje a knižnicu používa jediná funkcia, ktorú nikto nevolá?
+
+<p class="practises">Precvičíš: oprava CVE, Dismiss with comment, Renovate.</p>
+
+<Solution>
+(a) Zvýš verziu v `build.gradle` (alebo zlúč MR od Renovate), nechaj pipeline overiť, že testy prechádzajú, nález sa po ďalšom skene vyrieši. (b) Zhodnoť riziko — najlepšie je knižnicu odstrániť spolu s nepoužívanou funkciou. Ak musí zostať, nález daj **Dismiss** s komentárom (prečo je riziko prijateľné), nikdy potichu.
+</Solution>

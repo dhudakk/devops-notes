@@ -1,0 +1,302 @@
+---
+title: Cheat sheet
+description: The image mirror, the .gitlab-ci.yml skeleton, artifacts and cache, Kaniko, Keysmith, deploying to CaaS with a Stop button, rules and needs, where to find things on the platform, and the pitfalls of the Magenta CICD workshop on one page.
+kind: cheatsheet
+sidebar:
+  order: 90
+---
+
+## Pipeline
+
+<div class="sheet-grid">
+
+```yaml title="Skeleton (build, test, publish)" wrap
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+
+stages: [build, test, scan, publish, containerize, deploy]
+
+variables:
+  GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"
+
+build:
+  stage: build
+  script: gradle assemble
+  artifacts:
+    paths: [build/libs/]
+    expire_in: 1 day
+  cache:
+    key: gradle-${CI_COMMIT_REF_SLUG}
+    paths: [.gradle/caches/, .gradle/wrapper/]
+
+test:
+  stage: test
+  needs: [build]
+  script: gradle test
+  cache:
+    key: gradle-${CI_COMMIT_REF_SLUG}
+    paths: [.gradle/caches/, .gradle/wrapper/]
+    policy: pull
+  artifacts:
+    reports:
+      junit: build/test-results/test/*.xml
+    when: always
+```
+
+```yaml title="Scans, include, extends" wrap
+include:
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
+  - local: '/ci/deploy.yml'
+  - component: $CI_SERVER_FQDN/grp/comp/gradle-build@1.2.0
+    inputs:
+      stage: build
+
+variables:
+  GITLAB_ADVANCED_SAST_ENABLED: "true"
+
+sast:                 # a template job — gets merged
+  stage: scan
+  needs: []           # start right away
+
+.gradle-base:         # hidden job = template
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+build:
+  extends: .gradle-base
+```
+
+```yaml title="rules" wrap
+rules:
+  - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  - if: $CI_COMMIT_BRANCH == "main"
+  - if: $CI_COMMIT_TAG =~ /^v/
+  - if: $CI_PIPELINE_SOURCE == "schedule"
+  - changes: [docs/**, README.md]
+  - if: $CI_COMMIT_BRANCH == "main"
+    when: manual          # inside the rule
+    allow_failure: true   # else the pipeline is "blocked"
+
+workflow:                 # no duplicate pipelines with MRs
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+```
+
+</div>
+
+## Image and Artifactory
+
+<div class="sheet-grid">
+
+```text title="Image addresses" wrap
+Docker Hub mirror:    <mirror>/hub.docker.com/<image>:<tag>
+other mirrors:        <mirror>/gcr.io/… quay.io/… ghcr.io/…
+MCC base:             <mirror>/mcicd-internal-oci/base/<image>:<tag>
+MCC community:        <mirror>/mcicd-internal-oci/community/<image>:<tag>
+your own image:       <artifactory>/<team>-docker-local/telecoffee-<name>:<sha>
+                      └──────────── IMAGE_NAME ───────────────┘
+Maven repo:           https://<artifactory>/artifactory/<team>-maven-local
+```
+
+```yaml title="Kaniko with Keysmith" wrap
+containerize:
+  stage: containerize
+  image:
+    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
+    entrypoint: [""]
+  variables:
+    VAULT_SERVER_URL: $KEYSMITH_VAULT_URL
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: $KEYSMITH_URL
+  secrets:
+    DOCKER_AUTH_CONFIG:
+      vault:
+        engine: { name: generic, path: artifactory/issue-ephemeral-token }
+        path: "service_account_<group>_<account>"
+        field: application/vnd.telekom.devops.docker-auth-config+json
+      file: true            # next to vault:, not inside
+  script:
+    - mkdir -p /kaniko/.docker
+    - cp "$DOCKER_AUTH_CONFIG" /kaniko/.docker/config.json
+    - /kaniko/executor --context "$CI_PROJECT_DIR"
+      --dockerfile "$CI_PROJECT_DIR/Dockerfile"
+      --destination "${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
+      # --no-push --tarPath image.tar  = build only
+```
+
+```yaml title="publish with Keysmith (Gradle)" wrap
+publish:
+  stage: publish
+  variables:
+    VAULT_SERVER_URL: $KEYSMITH_VAULT_URL
+    ARTIFACTORY_REPO: <team>-maven-local
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: $KEYSMITH_URL
+  secrets:
+    ARTIFACTORY_TOKEN:
+      vault:
+        engine: { name: generic, path: artifactory/issue-ephemeral-token }
+        path: "service_account_<group>_<account>"
+        field: text/plain
+      file: false
+  script: gradle publish     # build.gradle: maven-publish,
+  rules:                     # version = CI_PIPELINE_ID
+    - if: $CI_COMMIT_BRANCH == "main"
+```
+
+```dockerfile title="Multi-stage Dockerfile" wrap
+FROM <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine AS builder
+WORKDIR /build
+COPY . ./
+RUN gradle bootJar --no-daemon
+
+FROM <mirror>/hub.docker.com/eclipse-temurin:17-jre-alpine
+WORKDIR /app
+COPY --from=builder /build/build/libs/telecoffee-1.0.0-SNAPSHOT.jar app.jar
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+USER appuser
+EXPOSE 8080
+CMD ["java", "-jar", "app.jar"]
+```
+
+</div>
+
+## Deploying to CaaS
+
+<div class="sheet-grid">
+
+```yaml title="deploy + stop" wrap
+.kubectl:
+  image:
+    name: <mirror>/hub.docker.com/alpine/k8s:1.31.0
+    entrypoint: [""]
+  before_script:
+    - export KUBECONFIG="$KUBE_CONFIG"     # a File variable
+    - mkdir -p rendered
+    - for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+    - cat rendered/*.yaml
+
+deploy:
+  extends: .kubectl
+  stage: deploy
+  script:
+    - kubectl create secret generic artifactory-registry-secret
+        --type=kubernetes.io/dockerconfigjson
+        --from-file=.dockerconfigjson="$ARTIFACTORY_PULL_CONFIG"
+        -n "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+    - kubectl apply -f rendered/ -n "$NAMESPACE"
+    - kubectl rollout status deployment/telecoffee -n "$NAMESPACE" --timeout=180s
+  environment:
+    name: staging
+    url: https://${INGRESS_HOST}
+    on_stop: stop-staging
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+stop-staging:
+  extends: .kubectl
+  stage: deploy
+  variables:
+    GIT_STRATEGY: fetch                     # needs k8s/*.yaml
+  script:
+    - kubectl delete -f rendered/ -n "$NAMESPACE" --ignore-not-found=true
+  environment:
+    name: staging
+    action: stop
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual
+      allow_failure: true
+```
+
+```yaml title="A Deployment for the CaaS Gatekeeper" wrap
+spec:
+  replicas: 1
+  strategy:
+    rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }  # 200m CPU quota
+  template:
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      imagePullSecrets:
+        - name: artifactory-registry-secret
+      containers:
+        - name: telecoffee
+          image: ${IMAGE_NAME}:${IMAGE_TAG}
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 250m, memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts: [{ name: tmp-volume, mountPath: /tmp }]
+          startupProbe:          # 30 × 5 s for a slow start
+            httpGet: { path: /actuator/health, port: 8080 }
+            periodSeconds: 5
+            failureThreshold: 30
+      volumes:
+        - name: tmp-volume
+          emptyDir: { sizeLimit: 64Mi }
+# Service: type ClusterIP (NodePort is blocked)
+# Ingress: ingressClassName nginx, host ${INGRESS_HOST}, tls + cert-manager
+```
+
+```bash title="Rollback and checks" wrap
+kubectl rollout status deployment/telecoffee -n "$NAMESPACE"
+kubectl rollout history deployment/telecoffee
+kubectl rollout undo deployment/telecoffee
+kubectl rollout undo deployment/telecoffee --to-revision=3
+# GitLab: Operate → Environments → an earlier deployment → Re-deploy
+```
+
+</div>
+
+## Where to find things
+
+| What | Where |
+| --- | --- |
+| CI/CD variables (Masked, Protected, File, environment scope) | Settings → CI/CD → Variables (project or group) |
+| protected branch | Settings → Repository → Protected branches |
+| approvals and merge checks | Settings → Merge Requests |
+| test results | pipeline → Tests tab (JUnit report) |
+| security findings | MR widget, pipeline → Security, Secure → Vulnerability report |
+| enforcing scans | Group → Secure → Policies → Scan execution policy |
+| Renovate | Settings → General → topic `MCICD Renovate` |
+| environments, Stop, Re-deploy | Operate → Environments |
+| CI/CD Catalog | Explore → CI/CD Catalog |
+| analytics (DORA) | Analyze → CI/CD Analytics, Value Stream Analytics |
+| service accounts, Artifactory repositories, Keysmith Authorised Repositories | CI/CD Portal → Groups → your group |
+| 2FA reset, account unlock, Secret Share | CI/CD Portal → Self Services |
+| XRay findings for an image | Artifactory → the image → Xray Data |
+| kubeconfig | the test CaaS cluster portal → Kubeconfig File |
+
+## Pitfalls
+
+- An image without the `<mirror>/…` prefix → `ImagePullBackOff` (the runners have no Docker Hub).
+- A Gradle cache without `GRADLE_USER_HOME` inside the project → you cache an empty folder.
+- A job with `needs` downloads artifacts **only** from the jobs in `needs`.
+- The scan templates go into the `test` stage — without it: *chosen stage test does not exist*.
+- `rules` with both `merge_request_event` and `$CI_COMMIT_BRANCH` → two pipelines per push with an open MR (fixed with `workflow`).
+- A manual job from `rules` defaults to `allow_failure: false` → the pipeline is *blocked* until you click.
+- A stop job without the render step → `kubectl delete` with a literal `${NAMESPACE}` deletes nothing. `envsubst` turns an unset variable into an empty string.
+- Without `on_stop` on the deploy job there's no Stop button.
+- A Keysmith token has no Delete permission → overwriting `:latest` fails with 403. Push only unique SHA tags.
+- The cluster's pull secret must not come from Keysmith (expires in 1 h) → the durable read-only `ARTIFACTORY_PULL_CONFIG`.
+- `file:` goes next to `vault:` → otherwise *vault config contains unknown keys: file*.
+- Gatekeeper rejects a pod without a `securityContext`. Read-only FS → an `emptyDir` on `/tmp`. Free tier → `maxSurge: 0`.
+- The kubeconfig as a **File** variable (multi-line values can't be masked).
+- `RUN unset VAR` on its own Dockerfile line does nothing (every `RUN` = a new shell).
+- Create the project for importing existing code **without a README**, or the first push fails.
+- A secret in a commit → **rotate it**; deleting it from the file isn't enough.

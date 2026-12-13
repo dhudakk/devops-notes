@@ -1,0 +1,184 @@
+---
+title: DevOps, CI/CD a nástroje Magenta CICD
+description: Predštúdium a úvodný modul workshopu — čo je DevOps a CI/CD, metriky DORA, nástroje platformy Magenta CICD, príbeh aplikácie TeleCoffee a plán troch dní.
+kind: chapter
+day: 1
+sidebar:
+  order: 1
+  label: 01 · DevOps a nástroje
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+import Pipeline from '../../../components/Pipeline.astro';
+
+<KeyPoints>
+- **DevOps** = kultúra, postupy a nástroje, ktoré spájajú vývoj (Dev) a prevádzku (Ops). Cieľ: dodávať softvér **rýchlejšie, spoľahlivejšie a s rýchlou spätnou väzbou**.
+- **CI** = časté zlučovanie kódu s automatickým buildom a testom. **Continuous Delivery** = vždy nasaditeľné, do produkcie sa ide **ručnou bránou**. **Continuous Deployment** = každá zelená zmena ide do produkcie **bez ručnej brány**.
+- **DORA** meria štyri veci: frekvenciu nasadení, lead time zmien, mieru zlyhaných zmien a čas obnovy.
+- Platforma **Magenta CICD**: GitLab (kód, CI/CD, skeny), Artifactory (JAR-y, obrazy), XRay (skenovanie artefaktov), CI/CD Portal (samoobsluha), Keysmith (krátkodobé tokeny), GitGuardian (úniky tajomstiev), CaaS@DTIT (Kubernetes), Secret Share (jednorazové odkazy).
+- Na workshope sa zo starej aplikácie **TeleCoffee** (bez Gitu, bez testov, heslo v `application.properties`, nasadzovaná ručne cez SSH) stane projekt s pipeline **commit → produkcia** a **bez uložených tajomstiev**.
+</KeyPoints>
+
+Workshop **Magenta CICD Hands-on** trval tri dni (11.–13. 11. 2026). Prezentácie boli v Slidev, rozdelené na predštúdium (*Pre-Study*) a moduly 1.1–3.5. Táto kapitola pokrýva predštúdium *DevOps Basics* (45–60 minút samoštúdia) a úvodný modul 1.1 *Welcome & Platform Overview*. Všetky kapitoly kurzu sú z textu slajdov a z môjho projektu v GitLabe — zvukový komentár k slajdom nemám.
+
+## Čo je DevOps
+
+*A culture, set of practices, and toolchain that unifies Development and Operations* (zo slajdov). Rozdiel oproti tradičnému prístupu:
+
+| | Tradične | DevOps |
+| --- | --- | --- |
+| vydania | dlhé cykly, **mesiace** | malé a časté, **dni až hodiny** |
+| zodpovednosť | vývoj „odovzdá“ prevádzke | Dev a Ops zdieľajú zodpovednosť za produkt |
+
+Štyri princípy zo slajdov:
+
+- **Collaboration** — Dev a Ops sú spolu zodpovední za produkt.
+- **Automation** — automatizuj všetko opakovateľné: build, test, nasadenie, monitoring.
+- **Continuous Improvement** — krátke slučky spätnej väzby, učenie sa z chýb.
+- **Measurement** — sleduj frekvenciu nasadení, lead time, mieru zlyhaní a čas obnovy.
+
+### Životný cyklus a nástroje
+
+<Pipeline steps={['Plan', 'Code', 'Build', 'Test', 'Release', 'Deploy', 'Operate', 'Monitor']} caption="DevOps lifecycle zo slajdov — po Monitor sa cyklus vracia na Plan." />
+
+| Fáza | Nástroje (zo slajdov) | Fáza | Nástroje |
+| --- | --- | --- | --- |
+| Plan | Jira, GitLab Issues | Release | Artifactory, GitLab |
+| Code | GitLab, IDE | Deploy | kubectl, Helm |
+| Build | GitLab CI, Gradle | Operate | Kubernetes (CaaS) |
+| Test | JUnit, GitLab CI | Monitor | Prometheus, Grafana |
+
+## CI/CD — motor DevOps
+
+| Continuous Integration | Continuous Delivery | Continuous Deployment |
+| --- | --- | --- |
+| časté zlučovanie | vždy nasaditeľné | každá zelená zmena → produkcia |
+| automatický build + test | nasadenie do produkcie = **ručná brána** | **žiadne** ručné brány |
+| rozbitý build sa opraví hneď | nízke riziko, vysoká kadencia | treba vysokú dôveru v testy |
+
+<Pipeline steps={['commit', 'build', 'unit test', 'integration test', 'artifact', 'staging', 'GATE', 'production']} caption="Delivery pipeline zo slajdov. Pri Continuous Delivery je GATE ručné schválenie, pri Continuous Deployment chýba." />
+
+### Metriky DORA
+
+Report **DORA** (*DevOps Research & Assessment*) meria výkonnosť tímu štyrmi metrikami:
+
+| Metrika | Elite | Low |
+| --- | --- | --- |
+| Deployment frequency (ako často nasadzujete) | viackrát denne | raz za mesiac |
+| Lead time for changes (commit → produkcia) | < 1 hodina | 1–6 mesiacov |
+| Change failure rate (koľko nasadení niečo rozbije) | 0–15 % | 46–60 % |
+| Time to restore service (ako rýchlo sa zotavíte) | < 1 hodina | 1 týždeň – 1 mesiac |
+
+Prvé dve merajú **rýchlosť**, druhé dve **stabilitu**. Na konci 3. dňa má pipeline pre TeleCoffee zvládnuť frekvenciu nasadení na úrovni *elite* (zo slajdov). K metrikám sa vracia posledný modul — [13 · Kompletná pipeline](/devops-notes/magenta-cicd/kompletna-pipeline/#roadmapa-a-dora).
+
+### Prínosy
+
+| Rýchlosť | Spoľahlivosť | Bezpečnosť | Škálovanie |
+| --- | --- | --- | --- |
+| funkcie skôr v produkcii, rýchla reakcia na trh | automatické testy chytia chyby skoro, menej „panických“ nasadení o polnoci | *shift left* — zraniteľnosti sa nájdu skoro, skeny v každej pipeline | Infrastructure as Code, rovnaké prostredia od dev po prod |
+
+## Platforma Magenta CICD
+
+Firemná platforma, na ktorej workshop beží:
+
+| Nástroj | Čo robí | Kedy ho použiješ |
+| --- | --- | --- |
+| **GitLab** (Ultimate) | kód, CI/CD, bezpečnostné skeny | každý deň |
+| **Artifactory** (JFrog) | úložisko JAR-ov, Docker obrazov, balíkov | po builde, pred nasadením |
+| **JFrog XRay** | skenovanie artefaktov na zraniteľnosti a licencie | automaticky pri pushi |
+| **CI/CD Portal** | samoobsluha: účty, service accounty, tokeny, repozitáre | nastavenie tímu, onboarding |
+| **Keysmith** | krátkodobé (ephemeral) tokeny do Artifactory | v pipeline (3. deň) |
+| **GitGuardian** | hľadá uniknuté tajomstvá vo všetkých repozitároch | beží stále |
+| **CaaS@DTIT** | Kubernetes, cieľ nasadenia | 3. deň |
+| **Secret Share** | zdieľanie tajomstva cez jednorazový odkaz | odovzdávanie pri onboardingu |
+
+Pred 1. dňom sa treba prihlásiť do CI/CD Portálu, GitLabu, Artifactory a CaaS portálu (testovací CaaS portál sa na workshope používa namiesto hlavného) — účtom Magenta CICD (Keycloak) s **2FA**. Kontrola na začiatku workshopu (*Tech Check*): otvorí sa portál, GitLab dashboard, Artifactory a v GitLabe je vidno skupinu školenia v *Groups*. Ak sa nedá prihlásiť: treba mať účet Magenta CICD (cez CI/CD Portal), nastavené 2FA (TOTP alebo WebAuthn), a zamknutý účet odomkne **CI/CD Portal → Unlock your account**.
+
+Tok práce vývojára na platforme (diagram zo slajdu *The Developer Workflow*):
+
+<Pipeline steps={['IDE / Local Dev', 'GitLab', 'CI Pipeline', ['Artifactory', 'XRay Scan', 'GitGuardian'], 'CaaS@DTIT', 'Running App']} caption="Z CI pipeline idú vetvy do Artifactory, XRay a GitGuardian. Z Artifactory pokračuje obraz do CaaS@DTIT a beží ako aplikácia." />
+
+## Pojmy z predštúdia
+
+**Git:** *repository* (projekt sledovaný Gitom), *branch* (samostatná línia vývoja, napr. `feature/coffee-fix`), *commit* (snímka zmien), *merge request* (žiadosť o začlenenie s review), *tag* (pomenovaný ukazovateľ na commit, napr. `v1.0` pri vydaní).
+
+**Kontajnery** riešia „u mňa to funguje“ — rôzne verzie Javy/Pythonu/Node, rozdiely OS a závislostí. *Image* je šablóna (z `Dockerfile`), *container* je bežiaca inštancia, *registry* je úložisko obrazov (tu Artifactory). Ten istý obraz beží na notebooku, v CI aj v produkcii.
+
+**Kubernetes:** *cluster* (sada strojov), *namespace* (virtuálny oddiel), *pod* (najmenšia jednotka, kontajnery), *deployment* (želaný stav podov), *service* (stabilný sieťový bod), *ingress* (prístup zvonku cez HTTPS). Podrobne v [10 · Kubernetes a CaaS](/devops-notes/magenta-cicd/kubernetes-caas/).
+
+## TeleCoffee — príbeh workshopu
+
+Celý workshop pracuje s jednou aplikáciou. **TeleCoffee** je interná Spring Boot aplikácia na správu kávovarov v budovách firmy: stav strojov (online, offline, maintenance, error), požiadavky na údržbu, objednávky kávových zŕn a webový **Fleet Dashboard** s REST API (`/api/v1/machines`, `/api/v1/maintenance/open`, `/api/v1/stats` …). Databáza je H2 v pamäti.
+
+| Deň 0 — čo zdedíš | Deň 3 — čo budeš mať |
+| --- | --- |
+| aplikáciu napísal v roku 2019 Klaus (fiktívna postava) | kód v GitLabe s vetvami a review |
+| žiadna správa verzií (ZIP na zdieľanom disku) | automatická pipeline commit → produkcia |
+| nasadzuje sa ručne cez SSH | Keysmith — žiadne uložené tajomstvá |
+| heslo do databázy v `application.properties` | bezpečnostné skeny pri každom pushi |
+| žiadne testy | beží na Kubernetes |
+| Klaus o mesiac odchádza do dôchodku | Klaus odchádza spokojný |
+
+README v projekte je zámerne zlé („*How to run: Ask Klaus. He knows.*“) — slúži ako ukážka, ako vyzerá projekt bez dokumentácie a automatizácie.
+
+## Plán troch dní
+
+<Pipeline steps={['BUILD', 'TEST', 'SCAN', 'PUBLISH', 'CONTAINERIZE', 'DEPLOY']} caption="The Big Picture zo slajdov: build (Gradle), test (JUnit), scan (SAST + secrets), publish (Artifactory), containerize (Docker), deploy (Kubernetes). Deň 1: build, test a publish. Deň 2: scan a containerize. Deň 3: deploy." />
+
+| Deň 1 — Foundations (začiatočník) | Deň 2 — Security & Containers (mierne pokročilý) | Deň 3 — Deployment & Ops (pokročilý) |
+| --- | --- | --- |
+| Git a GitLab, `.gitlab-ci.yml`, build a test, publikovanie do Artifactory, merge requesty | bezpečnostné skeny (SAST, Secret Detection), kontajnery a Dockerfile, Docker v Artifactory, organizácia pipeline | Kubernetes a CaaS@DTIT, prostredia, deploy stage, optimalizácia, samoobsluha a Keysmith |
+
+Ciele pipeline do 3. dňa: build zo zdrojákov, automatické testy, bezpečnostné skeny, publikovanie artefaktov do Artifactory, build a push Docker obrazu, nasadenie na Kubernetes (CaaS@DTIT). A na konci **žiadne uložené tajomstvá** — Keysmith nahradí uložený token, s ktorým sa začína.
+
+**Organizácia (zo slajdov):** doobeda teória a vedené cvičenia, poobede samostatná práca, domáce úlohy nepovinné (riešenia ráno). Tímy po 3–4 ľuďoch s kapitánom, každý na vlastnej vetve, spolupráca cez merge requesty. Moduly označené ako *Stretch* sú nepovinné, pre zaostávajúcich sú pripravené *catch-up* vetvy. Otázky a kód do chatu (kód v blokoch s troma spätnými apostrofmi).
+
+## Otestuj sa
+
+<Question q="Aký je rozdiel medzi Continuous Delivery a Continuous Deployment?">
+Pri **Delivery** je kód vždy nasaditeľný, ale do produkcie sa ide cez **ručnú bránu** (niekto klikne). Pri **Deployment** ide každá zmena, ktorá prejde pipeline, do produkcie **automaticky** — preto treba vysokú dôveru v testy.
+</Question>
+
+<Question q="Vymenuj štyri metriky DORA. Ktoré merajú rýchlosť a ktoré stabilitu?">
+Rýchlosť: **deployment frequency** a **lead time for changes**. Stabilita: **change failure rate** a **time to restore service**.
+</Question>
+
+<Question q="Čo znamená „shift left“ v kontexte bezpečnosti?">
+Presunúť bezpečnostné kontroly **dopredu** (doľava na časovej osi) — skenovať už pri commite a v pipeline, nie až pred vydaním. Oprava je vtedy lacnejšia.
+</Question>
+
+<Question q="Ktorý nástroj platformy Magenta CICD ukladá artefakty a ktorý ich skenuje?">
+Ukladá **Artifactory** (JFrog). Zraniteľnosti a licencie v nich hľadá **JFrog XRay**, automaticky pri pushi.
+</Question>
+
+<Question q="Čo je namespace v Kubernetes?">
+Virtuálny oddiel klastra — izolovaný priestor (napr. pre tím), v ktorom sú jeho pody, služby a ďalšie objekty.
+</Question>
+
+<Question q="Na čo slúži Keysmith a na čo Secret Share?">
+**Keysmith** vydá pipeline krátkodobý (1 h) token do Artifactory, takže netreba ukladať dlhodobý token v premennej. **Secret Share** pošle tajomstvo človeku cez **jednorazový odkaz**.
+</Question>
+
+## Cvičenia
+
+### 1.1 · Zaraď nástroj
+
+Ku každej situácii priraď nástroj platformy: (a) pipeline potrebuje heslo do Artifactory a nechceš ho ukladať, (b) kolegovi treba poslať heslo k testovaciemu účtu, (c) niekto commitol AWS kľúč do repozitára mimo pipeline, (d) obraz v registri obsahuje balík so známou CVE, (e) treba vytvoriť service account pre tím.
+
+<p class="practises">Precvičíš: nástroje Magenta CICD.</p>
+
+<Solution>
+(a) **Keysmith**, (b) **Secret Share**, (c) **GitGuardian** (skenuje všetky repozitáre nepretržite, nielen v pipeline), (d) **JFrog XRay**, (e) **CI/CD Portal**.
+</Solution>
+
+### 1.2 · Delivery alebo Deployment?
+
+Tím má pipeline: build → unit testy → integračné testy → nasadenie na staging automaticky → nasadenie do produkcie po kliknutí vedúceho. Ide o Continuous Delivery, alebo Continuous Deployment? Čo by musel tím zmeniť, aby to bol ten druhý?
+
+<p class="practises">Precvičíš: CI, Continuous Delivery, Continuous Deployment.</p>
+
+<Solution>
+**Continuous Delivery** — produkcia má ručnú bránu. Na Continuous Deployment treba bránu odstrániť (produkcia sa nasadí automaticky po zelenej pipeline) a mať testy, ktorým tím verí natoľko, že zastavia zlú zmenu namiesto človeka.
+</Solution>

@@ -1,0 +1,61 @@
+---
+title: Zdroje
+description: Z čoho vznikla ktorá kapitola workshopu Magenta CI/CD — záznam slajdov a môj projekt v GitLabe — čo bolo overené, čo v poznámkach zámerne chýba a opravy oproti slajdom.
+kind: sources
+sidebar:
+  order: 99
+---
+
+Workshop **Magenta CICD Hands-on** (tri dni, 11.–13. 11. 2026). Prezentácie boli v Slidev a nedali sa exportovať, preto som ich 12. 12. 2026 prešiel v prehliadači a nahral obrazovku. Záznam nemá zvuk ani výklad trénera. Poznámky vznikli z textu slajdov (OCR zo snímok, každý slajd prečítaný, diagramy skontrolované na snímkach) a z môjho projektu TeleCoffee v GitLabe (súbory a história commitov, prečítané v prehliadači). Text zo slajdov je preložený a usporiadaný, anglické citácie v kurzíve sú doslovne zo slajdov. Čo nie je zo slajdov ani z môjho projektu, je pri texte označené.
+
+:::note[Čo v poznámkach zámerne chýba]
+Adresy firemných služieb (GitLab, Artifactory a jeho zrkadlo, CI/CD Portal, CaaS a order portál, dokumentácia, Secret Share, stránka s prezentáciami) — v kóde sú `<gitlab>`, `<artifactory>`, `<mirror>`, `<caas-domain>`. Ďalej mená repozitárov v Artifactory (`<team>-…-local`), tag runnera (`<runner-tag>`), cluster issuer (`<cluster-issuer>`), meno service accountu skupiny (`service_account_<group>_<account>` ako na slajde), cesta k projektu školenia, môj namespace a meno v obraze (`<namespace>`, `<meno>`). Zo záznamu žiadne snímky — v prehliadači boli vidieť záložky a karty. Diagramy zo slajdov sú prepísané do textu a tabuliek. Fiktívne údaje z README TeleCoffee (e-mail, IP servera) sa nepreberajú.
+:::
+
+:::caution[Čo bolo a nebolo overené]
+**Overené:** všetky YAML bloky v kapitolách parsuje `checkyaml`. Cez **CI Lint API** GitLabu workshopu (validácia bez spustenia pipeline, aj *dry run* na `main`) prešla kompletná pipeline z 13. kapitoly a môj výsledný `.gitlab-ci.yml` (obe *valid*). Dry run ďalej ukázal: `when: manual` na úrovni jobu vedľa `rules` dá ručný job s `allow_failure: true`, `when: manual` v pravidle bez `allow_failure` dá `allow_failure: false`, pravidlá `workflow` z 5. kapitoly sú platné a include šablóny skenu bez stage `test` skončí chybou *secret_detection job: chosen stage test does not exist*. Lokálne (`envsubst` z GNU gettext 1.0): render slučka z deploy jobu, prázdna hodnota pri preklepe v mene premennej, `envsubst` so zoznamom premenných. Príklad `config.json` s base64 z 8. kapitoly.
+
+**Neoverené (bez platformy):** všetko, čo potrebuje Magenta CICD — beh jobov na runneroch, Gradle build a publish (Gradle lokálne nie je), oprava testu v Jave, `docker build` a Kaniko (lokálne nie je Docker), XRay, Renovate, GitGuardian a push protection, Keysmith, `kubectl` proti CaaS a správanie Gatekeepera. Toto je zo slajdov, z `k8s/README.md` projektu a z toho, že pipeline v mojom projekte na workshope prešli.
+:::
+
+## Materiály
+
+| Materiál | Obsah |
+| --- | --- |
+| záznam obrazovky (16 min 54 s, bez zvuku, 12. 12. 2026) | prechod všetkými prezentáciami: predštúdium a moduly 1.1–3.5, spolu ~200 slajdov. Slajdy modulu 3.3 sa najprv nenačítali (chyba Slidev), v závere záznamu sú doplnené |
+| môj projekt v GitLabe (TeleCoffee) | `.gitlab-ci.yml`, `ci/security.yml`, `Dockerfile`, `build.gradle`, `k8s/` (manifesty a `README.md`), `README.md` aplikácie; 28 commitov 11.–13. 11. (vrátane merge commitov a MR z vetvy `fix/test-run`) |
+| [Predefined CI/CD variables ↗](https://docs.gitlab.com/ci/variables/predefined_variables/) a [workflow rules ↗](https://docs.gitlab.com/ci/yaml/workflow/) | dokumentácia GitLabu — odkaz zo slajdu a riešenie dvojitých pipeline |
+
+## Z čoho je ktorá kapitola
+
+| Kapitola | Zdroj |
+| --- | --- |
+| [01 · DevOps a nástroje](/devops-notes/magenta-cicd/devops-a-nastroje/) | záznam 00:00–00:43 (prehľad prezentácií, predštúdium *DevOps Basics*, 15 slajdov), 00:48–01:30 (modul 1.1 *Welcome & Platform Overview*, 14 slajdov); README projektu (opis TeleCoffee a API) |
+| [02 · Skupiny, vetvy, premenné](/devops-notes/magenta-cicd/gitlab-zaklady/) | záznam 01:32–02:49 (modul 1.2 *GitLab Fundamentals*, 17 slajdov); README projektu (poznámka o porte a `--no-daemon`); prvý commit projektu |
+| [03 · Prvá pipeline](/devops-notes/magenta-cicd/prva-pipeline/) | záznam 02:52–03:50 (modul 1.3 *Your First Pipeline*, 19 slajdov); commity 11. 11. (build, test, oprava testu na vetve `fix/test-run` a jej diff) |
+| [04 · Artifactory](/devops-notes/magenta-cicd/artifactory/) | záznam 03:54–04:45 (modul 1.4 *Artifactory*, 13 slajdov); `build.gradle` projektu; `.gitlab-ci.yml` po commite *Added new stage publish* |
+| [05 · Merge requesty](/devops-notes/magenta-cicd/merge-requesty/) | záznam 04:52–05:30 (modul 1.5 *Merge Requests*, 11 slajdov); MR z vetvy `fix/test-run` v histórii; riešenie dvojitých pipeline z dokumentácie GitLabu |
+| [06 · Bezpečnostné skeny](/devops-notes/magenta-cicd/bezpecnost/) | záznam 05:42–06:40 (modul 2.2 *Security Scanning*, 22 slajdov); `build.gradle` (staré závislosti), commity 12. 11. (include šablón, `ci/security.yml`) |
+| [07 · Kontajnery a Kaniko](/devops-notes/magenta-cicd/kontajnery/) | záznam 06:50–08:10 (modul 2.3 *Containers*, 21 slajdov); `Dockerfile` projektu a commit *fix: Dockerfile*; `.gitlab-ci.yml` s `--no-push` (12. 11.) |
+| [08 · Docker v Artifactory](/devops-notes/magenta-cicd/docker-v-artifactory/) | záznam 08:19–09:00 (modul 2.4 *Artifactory Docker Repos*, 11 slajdov); job `containerize` s `before_script` (12. 11. poobede, neskôr zakomentovaný) |
+| [09 · include, needs, rules, cache](/devops-notes/magenta-cicd/pokrocila-pipeline/) | záznam 09:06–09:55 (modul 2.5 *Advanced Pipeline Patterns*, 13 slajdov); `.gitlab-ci.yml` po commite *fix: improved main pipeline* (12. 11. večer) |
+| [10 · Kubernetes a CaaS](/devops-notes/magenta-cicd/kubernetes-caas/) | záznam 10:04–11:20 (modul 3.2 *Kubernetes & CaaS@DTIT*, 20 slajdov); `k8s/deployment.yaml`, `service.yaml`, `ingress.yaml` a `k8s/README.md` projektu; commit *Added deploy stage and job* |
+| [11 · Prostredia a Stop](/devops-notes/magenta-cicd/prostredia/) | záznam 11:28–12:10 a 14:48–15:55 (modul 3.3 *Environments & Deployment*, 12 slajdov; v prvom prechode chyby načítania); commity *Added stop-staging job* a nasledujúce (13. 11.) |
+| [12 · Portal a Keysmith](/devops-notes/magenta-cicd/keysmith/) | záznam 12:48–13:20 a 15:09–16:30 (modul 3.4 *CI/CD Portal & Keysmith*, 11 slajdov); joby `publish` a `containerize` s Keysmith v projekte (13. 11. 11:50–13:00) |
+| [13 · Kompletná pipeline](/devops-notes/magenta-cicd/kompletna-pipeline/) | záznam 13:26–14:30 (modul 3.5 *Complete Pipeline & GitOps*, 17 slajdov); výsledný `.gitlab-ci.yml` projektu (posledný commit 13. 11. 13:00); kompletná pipeline zostavená z mojich jobov a overená CI Lint API |
+
+Moduly 2.1 a 3.1 v prehľade prezentácií nie sú (deň 2 začína modulom 2.2, deň 3 modulom 3.2). Ukážku ladenia na konci 1. dňa a rekapituláciu 2. dňa slajdy len ohlasujú.
+
+## Opravy a doplnenia oproti slajdom
+
+1. **Dvojité pipeline pri MR (modul 1.5).** Pravidlá `if: $CI_PIPELINE_SOURCE == "merge_request_event"` a `if: $CI_COMMIT_BRANCH` spustia pri pushi do vetvy s otvoreným MR dve pipeline. Doplnené riešenie cez `workflow: rules` z dokumentácie GitLabu.
+2. **„Rolling Update (Default)“ (modul 3.3)** ukazuje `maxSurge: 1`, `maxUnavailable: 0`. Predvolené hodnoty Kubernetes sú 25 % / 25 %. Slajdová varianta je rolling update bez výpadku.
+3. **`when: manual` vedľa `rules` (moduly 3.3 a 3.5).** Modul 3.3 zdôrazňuje, že `when` patrí do pravidla, modul 3.5 má na slajde *Smart Rules* `when: manual` na úrovni jobu. CI Lint ukázal, že GitLab prijme oboje a job je ručný. Poznámky používajú `when` v pravidle (jednoznačné, s vlastným `allow_failure`).
+4. **Kompletný `.gitlab-ci.yml` (modul 3.5)** je na slajdoch skrátený a slajd sám varuje, že sa nemá kopírovať. V 13. kapitole je celý súbor zostavený z mojich jobov.
+5. **Záložná verzia v `build.gradle`**: slajd `'0.0.1-SNAPSHOT'`, projekt `project.version` (`1.0.0-SNAPSHOT`) — na ňu sa odvoláva `COPY` v `Dockerfile`.
+6. **Môj `Dockerfile`**: samostatný `RUN unset HTTP_PROXY …` nemá účinok (nový shell pre každý `RUN`). Prvá verzia mala pri Gradle `--network host`, prepínač Dockeru, ktorý Gradle nepozná — opravené commitom *fix: Dockerfile*.
+7. **npm publish (modul 1.4)** — riadky boli na slajde orezané. Koniec príkazu (`_authToken=${ARTIFACTORY_TOKEN}`, cesta registra) je doplnený podľa bežného tvaru.
+8. **Kaniko** — slajdy ho odporúčajú (`v1.22.0`). Doplnené mimo slajdov: pôvodný repozitár od Googlu je od roku 2025 archivovaný.
+9. **Tri spôsoby proti opakovaniu (modul 1.3)** — slajd ukazuje kód pre `default` a `extends`, YAML kotvy len spomína. Rozdiel v zlučovaní (`extends` hlboko, kotva `<<:` len prvú úroveň) je doplnený.
+10. **Moja výsledná pipeline** nemá build, test ani skeny (zakomentované pri ladení 3. dňa) a `publish` je za deployom. Je uvedená tak, ako je, so zoznamom opráv. Stop job má `IMAGE_NAME` so `.../` zo slajdu — na mazanie to nevadí.
+11. **Prečo test prešiel u Klausa a v CI nie (modul 1.3)** — slajd to necháva na diskusiu. Odpoveď v 3. kapitole vychádza z komentára v teste (počet strojov závisí od iných testov) a je to môj výklad.

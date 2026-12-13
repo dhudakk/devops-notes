@@ -1,0 +1,378 @@
+---
+title: Kubernetes a CaaS@DTIT
+description: Modul 3.2 — úrovne abstrakcie IaaS/CaaS/PaaS/FaaS, CaaS@DTIT a free tier, objekty Kubernetes, manifesty TeleCoffee (Deployment so securityContext, limitmi a sondami, Service, Ingress s cert-manager), kubeconfig ako File premenná, deploy job s envsubst a image pull secret.
+kind: chapter
+day: 3
+sidebar:
+  order: 10
+  label: 10 · Kubernetes a CaaS
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+import Pipeline from '../../../components/Pipeline.astro';
+
+<KeyPoints>
+- **CaaS@DTIT** = spravovaný „vanilla“ Kubernetes vo firme (Namespace-as-a-Service aj Cluster-as-a-Service). Free tier: projekt na testovacom klastri cez order portál, zmaže sa po **90 dňoch**.
+- Tri objekty pre aplikáciu: **Deployment** (pody), **Service** (`ClusterIP`, stabilný bod) a **Ingress** (HTTPS zvonku, certifikát cez cert-manager). Manifesty sú v `k8s/` s premennými `${NAMESPACE}`, `${IMAGE_NAME}`, `${IMAGE_TAG}`, `${INGRESS_HOST}`.
+- CaaS **Gatekeeper** odmietne pod bez `securityContext` (non-root UID 1000, `drop: ALL`, read-only root FS, `RuntimeDefault` seccomp). Kvôli read-only FS treba `emptyDir` na `/tmp`. Kvóta free tier ~200m CPU → `replicas: 1`, `maxSurge: 0`, `startupProbe` na pomalý štart JVM.
+- **kubeconfig** ide do CI/CD premennej `KUBE_CONFIG` typu **File** (viac riadkov, maskovanie nejde) a **Protected**. Job: `export KUBECONFIG="$KUBE_CONFIG"`.
+- Deploy job: pull secret z `ARTIFACTORY_PULL_CONFIG` (`create --dry-run=client -o yaml | kubectl apply -f -`), **envsubst** do `rendered/`, `kubectl apply -f rendered/`, `kubectl rollout status`. Pull secret potrebuje **trvalý read-only** token, nie Keysmith.
+</KeyPoints>
+
+Modul 3.2 *Kubernetes & CaaS@DTIT* (90 min, pokročilý). Podrobne o Kubernetes je kurz [Kubernetes](/devops-notes/kubernetes/).
+
+## Kde je CaaS
+
+| | IaaS | CaaS | PaaS | FaaS |
+| --- | --- | --- | --- | --- |
+| príklady | OTC, AWS | CaaS@DTIT | AppAgile (OpenShift) | OpenFaaS, Lambda |
+| spravuješ | VM, disky, sieť | kontajnery, služby | aplikácie, routy | funkcie, triggre |
+| kompromis | viac kontroly | ideál pre CI/CD | pohodlnejšie | najpohodlnejšie |
+
+Doľava viac kontroly a zodpovednosti, doprava viac pohodlia a menej zodpovednosti.
+
+| CaaS@DTIT | |
+| --- | --- |
+| čo | spravovaný vanilla Kubernetes |
+| ponuka | Namespace-as-a-Service, Cluster-as-a-Service |
+| kde | TPC, OTC, AWS, GCP |
+| bezpečnostné triedy | DE3, DE4, VS-NfD, DE6 (dedikované) |
+| free tier | áno — testovací klaster (RKE2 Test DE3) cez order portál, automaticky zmazaný po 90 dňoch |
+| vendor lock-in | žiadny — štandardný Kubernetes |
+| CI/CD | Magenta CICD + Artifactory |
+
+## Kubernetes — tri objekty pre dnešok
+
+<Pipeline steps={['Ingress', 'Service', ['Pod 1', 'Pod 2', 'Pod 3']]} caption="The Big Picture: v namespace tímu vedie Ingress (telecoffee-<meno>.<caas-domain>) na Service (stabilná IP, rozkladá záťaž) a tá na pody, ktoré spravuje Deployment." />
+
+| Objekt | Účel | Prirovnanie |
+| --- | --- | --- |
+| Namespace | izolovaný priestor (oblasť tímu) | priečinok |
+| Pod | jedna bežiaca inštancia kontajnera | proces |
+| Deployment | spravuje pody (škálovanie, update, rollback) | dozorca |
+| Service | stabilný sieťový bod pre pody | telefónne číslo |
+| Ingress | prístup zvonku cez HTTP/HTTPS | recepčná |
+| ConfigMap | konfigurácia (nie tajná) | súbor s nastaveniami |
+| Secret | citlivé dáta (tokeny, heslá) | trezor |
+
+## Manifesty TeleCoffee
+
+Manifesty dostal každý pripravené v priečinku `k8s/` — mení sa len hodnota štyroch premenných. Toto sú súbory z môjho projektu (zhodné so slajdmi, komentáre skrátené):
+
+```yaml title="k8s/deployment.yaml"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: telecoffee
+  namespace: ${NAMESPACE}
+  labels:
+    app: telecoffee
+spec:
+  replicas: 1                  # free-tier namespace pojme ~1 malý pod
+  selector:
+    matchLabels:
+      app: telecoffee
+  strategy:
+    # maxSurge 0 → rollout nikdy nezdvojnásobí CPU kvótu
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app: telecoffee
+    spec:
+      # CaaS Gatekeeper tento blok VYŽADUJE (politika pods-allowed-user-ranges)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        supplementalGroups:
+          - 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: telecoffee
+          image: ${IMAGE_NAME}:${IMAGE_TAG}
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: "production"
+          resources:           # na kvótu free tier (requests.cpu spolu 200m)
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "250m"
+          securityContext:     # politiky Gatekeepera na úrovni kontajnera
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:        # read-only root FS → Tomcat potrebuje zapisovateľný /tmp
+            - name: tmp-volume
+              mountPath: /tmp
+          startupProbe:        # pomalý štart JVM pri 250m CPU: až 30 × 5 s = 150 s
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            periodSeconds: 5
+      volumes:
+        - name: tmp-volume
+          emptyDir:
+            sizeLimit: 64Mi
+      imagePullSecrets:
+        - name: artifactory-registry-secret
+```
+
+Prečo to tak je (slajdy a `k8s/README.md`):
+
+- **Gatekeeper** (admission politiky CaaS) **odmietne** pod bez `securityContext`: `runAsNonRoot`, UID/GID 1000 (musí byť v rozsahu 1–65535), `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, `capabilities.drop: [ALL]`, `seccompProfile: RuntimeDefault`. Pri úpravách ho **nemaž**.
+- **`emptyDir` na `/tmp`** — read-only root FS by nedovolil vstavanému Tomcatu v Spring Boote zapisovať pracovný priečinok.
+- **Kvóta free tier** je ~200m CPU requestov na namespace. Pri rolloute so surge by na chvíľu bežali dva pody (2 × 100m + nový pod by kvótu prekročil a bol odmietnutý) — preto `maxSurge: 0`, `maxUnavailable: 1`: starý pod sa najprv zastaví.
+- **`startupProbe`** — pri 250m CPU štartuje Spring Boot aj vyše 30 s. Samotná `livenessProbe` by kontajner zabila uprostred štartu (connection refused) a reštartovala by ho donekonečna. Liveness a readiness začnú až po úspechu startupProbe.
+- `/actuator/health` je endpoint Spring Boot Actuatoru (závislosť `spring-boot-starter-actuator` v `build.gradle`).
+
+```yaml title="k8s/service.yaml"
+apiVersion: v1
+kind: Service
+metadata:
+  name: telecoffee
+  namespace: ${NAMESPACE}
+  labels:
+    app: telecoffee
+spec:
+  type: ClusterIP              # NodePort Gatekeeper blokuje
+  selector:
+    app: telecoffee            # pody deploymentu
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+      name: http
+```
+
+```yaml title="k8s/ingress.yaml"
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: telecoffee
+  namespace: ${NAMESPACE}
+  annotations:
+    cert-manager.io/cluster-issuer: <cluster-issuer>
+    cert-manager.io/private-key-algorithm: ECDSA
+    cert-manager.io/private-key-size: "384"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: ${INGRESS_HOST}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: telecoffee
+                port:
+                  number: 80
+  tls:
+    - hosts:
+        - ${INGRESS_HOST}
+      secretName: telecoffee-tls
+```
+
+- `*.<caas-domain>` už smeruje cez wildcard DNS na CaaS. ACME issuer CaaS (cert-manager) vydá certifikát pre tvoj host do secretu `telecoffee-tls` → aplikácia beží na **HTTPS**. Kým certifikát nie je hotový, ingress controller použije starý zdieľaný wildcard certifikát.
+- Wildcard alebo prázdny host je odmietnutý — `INGRESS_HOST` musí byť konkrétne meno a **jedinečné na klastri** (nikdy ho nezdieľaj s kolegom).
+- **NetworkPolicy netreba**: CaaS má default-deny len na **odchádzajúcu** prevádzku (DNS, prevádzka v klastri a von na :80/:443 sú povolené). Prichádzajúca prevádzka cez ingress do podov blokovaná nie je.
+
+## Klaster a kubeconfig
+
+1. Začni na CaaS portáli — odkazy na order portál a portály klastrov.
+2. Objednaj free-tier projekt v **order portáli** (RKE2 Test → testovací klaster → Free-Tier).
+3. Otvor portál testovacieho RKE2 klastra.
+4. Prihlás sa účtom Magenta CICD (Keycloak).
+5. Vyber klaster.
+6. **Kubeconfig File** → skopíruj alebo stiahni.
+
+**Ako CI/CD premenná** (*Settings → CI/CD → Variables*): kľúč `KUBE_CONFIG`, hodnota = celý kubeconfig, typ **File** (kubeconfig má viac riadkov — maskovanie nefunguje), príznak **Protected**.
+
+## Deploy job
+
+```yaml title=".gitlab-ci.yml — deploy"
+deploy:
+  stage: deploy
+  image:
+    name: <mirror>/hub.docker.com/alpine/k8s:1.31.0
+    entrypoint: [""]
+  tags:
+    - <runner-tag>
+  variables:
+    NAMESPACE: "<namespace>"
+    IMAGE_NAME: "<artifactory>/<team>-docker-local/telecoffee-<meno>"
+    IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
+    INGRESS_HOST: "telecoffee-<meno>.<caas-domain>"
+  before_script:
+    - export KUBECONFIG="$KUBE_CONFIG"
+  script:
+    - kubectl create secret generic artifactory-registry-secret --type=kubernetes.io/dockerconfigjson
+        --from-file=.dockerconfigjson="$ARTIFACTORY_PULL_CONFIG" -n "$NAMESPACE"
+        --dry-run=client -o yaml | kubectl apply -f -
+    - mkdir -p rendered
+    - for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+    - cat rendered/*.yaml
+    - kubectl apply -f rendered/ -n "$NAMESPACE"
+    - kubectl rollout status deployment/telecoffee -n "$NAMESPACE" --timeout=180s
+  environment:
+    name: staging
+    url: https://${INGRESS_HOST}
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+```
+
+Obraz `alpine/k8s` obsahuje `kubectl` aj `envsubst`. `IMAGE_TAG` = SHA commitu — pipeline nasadí presne obraz, ktorý v tej istej pipeline zostavila. Stop tlačidlo pre prostredie pribudne v [11 · Prostredia](/devops-notes/magenta-cicd/prostredia/).
+
+### Vyrenderovanie manifestov
+
+`kubectl` premenné `${…}` v manifestoch nevyplní — job ich vyrenderuje najprv:
+
+| Riadok | Čo robí |
+| --- | --- |
+| `for f in k8s/*.yaml; do envsubst …` | nahradí každé `${…}` hodnotou premennej jobu, zapíše do `rendered/` |
+| `cat rendered/*.yaml` | vypíše presne to, čo ide do klastra — prvé miesto, kam sa pozrieť, keď deploy zlyhá |
+| `kubectl apply -f rendered/` | aplikuje celý priečinok — nový manifest nevyžaduje zmenu jobu |
+
+Pridaj `rendered/` do `.gitignore`. Stop job (modul 3.3) robí rovnaký render, aby `apply` aj `delete` dostali rovnaký vstup.
+
+Overené lokálne (`envsubst` z GNU gettext): z `namespace: ${NAMESPACE}` sa pri `NAMESPACE=anna-telecoffee` stane `namespace: anna-telecoffee`. `envsubst` bez argumentov nahradí **každú** premennú v tvare `$X`/`${X}` — nenastavená premenná sa zmení na **prázdny reťazec** (napr. preklep v mene premennej jobu → prázdny `namespace`). Preto `cat rendered/*.yaml`.
+
+### Image pull secret
+
+Klaster potrebuje prístup na stiahnutie súkromného obrazu `telecoffee-<meno>` z Artifactory. Pull secret je **trvalý objekt v klastri**, takže potrebuje **trvalý, read-only** token — nie krátkodobý token Keysmith. Ten po ~1 h vyprší a pri ďalšom reštarte alebo škálovaní podu by prišiel `ImagePullBackOff`.
+
+```bash
+# ARTIFACTORY_PULL_CONFIG: read-only service account, File premenná skupiny od trénera
+kubectl create secret generic artifactory-registry-secret \
+  --type=kubernetes.io/dockerconfigjson \
+  --from-file=.dockerconfigjson="$ARTIFACTORY_PULL_CONFIG" \
+  -n "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+```
+
+Deploy job secret vytvorí alebo aktualizuje **pri každom behu** — ručne ho nikdy nevytváraš. `create --dry-run=client -o yaml` len vygeneruje YAML a `apply` ho vytvorí alebo zmení — príkaz je **idempotentný** (funguje pri prvom nasadení aj keď secret už existuje a sám sa opraví, ak sa namespace znova vytvorí). V Deployment ho používa `imagePullSecrets: - name: artifactory-registry-secret`.
+
+## Úloha z workshopu (Exercise 3.1)
+
+1. Objednaj free-tier projekt v order portáli.
+2. Stiahni kubeconfig z portálu klastra.
+3. Ulož ho ako File premennú `KUBE_CONFIG` v GitLab CI/CD.
+4. Pridaj manifesty `k8s/` do repozitára.
+5. Pridaj stage `deploy`, ktorá vyrenderuje manifesty a aplikuje `rendered/`.
+
+Hotovo, keď `kubectl rollout status` uspeje, na Ingress URL beží Fleet Dashboard na Kubernetes a prostredie je vidno v *Operate → Environments*. *The same app you first ran by hand on Day 1 is now deployed to the cloud by your pipeline — zero manual steps.* Môj commit *Added deploy stage and job* je z 13. 11. ráno.
+
+<Pipeline steps={['code', 'build', 'test', 'scan', 'publish', 'image', 'deploy']} caption="„You did it! TeleCoffee is live“ — celá cesta v jednej pipeline." />
+
+## Otestuj sa
+
+<Question q="Prečo sa kubeconfig ukladá ako premenná typu File a nie Variable s Masked?">
+Kubeconfig má viac riadkov a GitLab viacriadkovú hodnotu nevie maskovať. Typ File ju zapíše do súboru a premenná obsahuje cestu — presne to čaká `KUBECONFIG`.
+</Question>
+
+<Question q="Čo spraví Gatekeeper s podom bez `securityContext`?">
+Odmietne ho (admission politika). Pod sa nevytvorí a v udalostiach ReplicaSetu je dôvod zamietnutia.
+</Question>
+
+<Question q="Prečo je v deployment `emptyDir` na `/tmp`?">
+`readOnlyRootFilesystem: true` zakáže zápis do súborového systému kontajnera, ale Tomcat v Spring Boote potrebuje zapisovateľný pracovný priečinok v `/tmp`. `emptyDir` je malý zapisovateľný zväzok len pre pod.
+</Question>
+
+<Question q="Na čo je `startupProbe`, keď už je `livenessProbe`?">
+Pri obmedzenom CPU štartuje JVM dlho. Liveness by kontajner zabíjala ešte počas štartu. StartupProbe dá aplikácii až 150 s (30 × 5 s) a liveness/readiness začnú až po jej úspechu.
+</Question>
+
+<Question q="Prečo `maxSurge: 0` a `maxUnavailable: 1`?">
+Kvóta free tier (~200m CPU requestov) neunesie dva pody naraz. So surge by nový pod počas rolloutu prekročil kvótu a bol odmietnutý. Takto sa starý pod najprv zastaví, potom sa spustí nový (krátky výpadok).
+</Question>
+
+<Question q="Prečo pull secret nepoužíva token z Keysmith?">
+Pull secret žije v klastri dlhodobo — Kubernetes ťahá obraz znova pri každom reštarte či škálovaní, aj o hodiny neskôr. Token Keysmith po hodine vyprší → `ImagePullBackOff`. Treba trvalý read-only token.
+</Question>
+
+<Question q="Prečo nestačí `kubectl apply -f k8s/`?">
+Manifesty obsahujú `${NAMESPACE}`, `${IMAGE_NAME}` a ďalšie premenné a `kubectl` ich nedosadí. Najprv ich treba vyrenderovať (`envsubst`) do `rendered/`.
+</Question>
+
+<Question q="Ako je `kubectl create secret … --dry-run=client -o yaml | kubectl apply -f -` idempotentné?">
+`create` s `--dry-run=client` nič nevytvorí, len vypíše YAML. `apply` objekt vytvorí, ak neexistuje, alebo ho aktualizuje. Obyčajný `create` by pri druhom behu zlyhal na *AlreadyExists*.
+</Question>
+
+## Cvičenia
+
+### 10.1 · Vyrenderuj manifesty lokálne
+
+Bez klastra: vytvor priečinok `k8s/` so `service.yaml` (z kapitoly), nastav `NAMESPACE` a spusti render slučku z deploy jobu. Potom premenuj premennú na `NAMESPCE` (preklep) a pozri sa, čo vznikne.
+
+<p class="practises">Precvičíš: `envsubst`, render slučka, ladenie cez `cat`.</p>
+
+<Solution>
+```bash
+export NAMESPACE=anna-telecoffee
+mkdir -p rendered
+for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+grep namespace rendered/service.yaml
+#   namespace: anna-telecoffee
+
+unset NAMESPACE; export NAMESPCE=anna-telecoffee
+for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+grep namespace rendered/service.yaml
+#   namespace:
+```
+
+S preklepom zostane `namespace` prázdny — `kubectl apply -n` by objekt dal do namespace z `-n`, ale chyba by sa ľahko prehliadla. `envsubst` sa dá obmedziť na zoznam premenných: `envsubst '$NAMESPACE $IMAGE_NAME $IMAGE_TAG $INGRESS_HOST'` — ostatné `$…` nechá tak.
+</Solution>
+
+### 10.2 · ConfigMap pre aplikáciu
+
+Pridaj do `k8s/` ConfigMap `telecoffee-config` s kľúčom `SPRING_PROFILES_ACTIVE: production` a v deployment ho načítaj cez `envFrom` namiesto `env`. Zmení sa niečo v deploy jobe?
+
+<p class="practises">Precvičíš: ConfigMap, `envFrom`, `kubectl apply -f rendered/`.</p>
+
+<Solution>
+```yaml title="k8s/configmap.yaml"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: telecoffee-config
+  namespace: ${NAMESPACE}
+data:
+  SPRING_PROFILES_ACTIVE: "production"
+```
+
+```yaml title="k8s/deployment.yaml (výrez kontajnera)"
+          envFrom:
+            - configMapRef:
+                name: telecoffee-config
+```
+
+Deploy job sa **nemení** — render slučka berie všetky `k8s/*.yaml` a `kubectl apply -f rendered/` aplikuje celý priečinok.
+</Solution>

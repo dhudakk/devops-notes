@@ -1,0 +1,259 @@
+---
+title: Artifactory — Publishing the Build
+description: Module 1.4 — where artifacts live (GitLab, Artifactory, Git LFS), local/remote/virtual repositories, service accounts and the problems of a stored token, publishing from Gradle (maven-publish), Maven and npm, finding artifacts, and why the -plain.jar is published.
+kind: chapter
+day: 1
+sidebar:
+  order: 4
+  label: 04 · Artifactory
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- **GitLab artifacts** are short-lived (hours/days) — for passing data between stages and debugging. **Artifactory** is long-term, versioned package storage consumed by other builds and deployments.
+- Artifactory repositories: **local** (you push here), **remote** (a cache of external repositories, e.g. Maven Central), **virtual** (one URL for local + remote). New repositories: **CI/CD Portal → Groups → your group → Artifactory repositories**.
+- The pipeline logs in to Artifactory as a **service account** (`service_account_<group>[_<suffix>]`, it exists in both GitLab and Artifactory). Its token lasts ~a year — **it expires, it leaks, it's shared**. Keysmith replaces it on day 3.
+- `build.gradle` with the `maven-publish` plugin reads `ARTIFACTORY_USER`, `ARTIFACTORY_TOKEN` (a masked group variable), and `ARTIFACTORY_REPO`; the version = `CI_PIPELINE_ID`. The job just runs `gradle publish`.
+- What gets published is `telecoffee-<pipeline-id>-plain.jar` — our classes only, no dependencies. The runnable fat JAR (`bootJar`) ends up in the Docker image on day 2.
+</KeyPoints>
+
+Module 1.4 *Artifactory — Publish Your Build* (75 min, beginner).
+
+## Where artifacts live
+
+| Storage | Purpose | Lifetime | Access |
+| --- | --- | --- | --- |
+| GitLab artifacts | pass data between stages, debugging | hours/days | the pipeline UI |
+| **Artifactory** | versioned package publication | long-term | URL, API, build tools |
+| Git LFS | large binary files in the repo | permanent | `git clone` |
+
+Artifactory has two "shelves": **packages** (JARs, Python wheels, npm, NuGet — consumed by other builds) and **Docker images** (consumed by Kubernetes and runners — day 2). **JFrog Artifactory** is a universal artifact repository.
+
+### Repository types
+
+| LOCAL | REMOTE | VIRTUAL |
+| --- | --- | --- |
+| you push artifacts here | caches external repos (Maven Central, npmjs) | a single URL combining local + remote |
+| e.g. `<team>-maven-local` | e.g. `jcenter-remote` | e.g. `<team>-maven` |
+
+New repository: **CI/CD Portal → Groups → your group → Artifactory repositories tab**. (In the workshop the trainer had it ready.)
+
+## Service accounts
+
+**What:** machine identities tied to the top-level group — for pipelines, not humans.
+**Where:** **CI/CD Portal → Groups → your group → Service accounts → Create new service account**.
+
+- name `service_account_<group>[_<suffix>]`,
+- created in **both GitLab and Artifactory** at once,
+- token: on the account, **Manage API Tokens → JFrog**, valid for a year, **must be rotated**.
+
+The traditional flow: `build.gradle` reads `ARTIFACTORY_USER` and `ARTIFACTORY_TOKEN` from the group CI/CD variables the trainer set (token masked), and `ARTIFACTORY_REPO` from the job. *You still have a secret stored. It will leak someday.* (from the slides)
+
+### The secret your pipeline uses
+
+The trainer stored a real token in a group variable — your pipeline can use it, you never see it. A normal starting point, with normal problems:
+
+| It expires | It leaks | It's shared |
+| --- | --- | --- |
+| valid ~1 year, someone has to remember to rotate it | copied into a chat, echoed in a script, forked into another project | one token, many jobs — no way to tell which job used it |
+
+The platform's answer is **Keysmith** (module 3.4): the pipeline mints an Artifactory token valid for one hour from its own GitLab identity, and the stored token is deleted entirely — [12 · CI/CD Portal and Keysmith](/devops-notes/en/magenta-cicd/keysmith/).
+
+## Publishing from Gradle
+
+The `maven-publish` plugin and the repository in `build.gradle` (already prepared in the TeleCoffee project):
+
+```groovy title="build.gradle (excerpt)"
+plugins {
+    id 'java'
+    id 'maven-publish'
+}
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            from components.java
+            groupId = 'de.telekom.training'
+            artifactId = project.name
+            version = System.getenv('CI_PIPELINE_ID') ?: '0.0.1-SNAPSHOT'
+        }
+    }
+    repositories {
+        maven {
+            url = "https://<artifactory>/artifactory/${System.getenv('ARTIFACTORY_REPO')}"
+            credentials {
+                username = System.getenv('ARTIFACTORY_USER') ?: ''
+                password = System.getenv('ARTIFACTORY_TOKEN') ?: ''
+            }
+        }
+    }
+}
+```
+
+- **Version = pipeline ID** — every pipeline publishes a new version, nothing is overwritten. Outside CI (no variable) the fallback version is used. (My project's fallback is `project.version`, i.e. `1.0.0-SNAPSHOT`; the slide has `'0.0.1-SNAPSHOT'`.)
+- Credentials come from **environment variables** — no secret in the file.
+- `<artifactory>` is the company Artifactory address in these notes.
+
+### Maven and npm — quick reference
+
+```xml title="pom.xml — Maven"
+<distributionManagement>
+  <repository>
+    <id>artifactory</id>
+    <url>https://<artifactory>/artifactory/<team>-maven-local</url>
+  </repository>
+</distributionManagement>
+```
+
+```yaml title=".gitlab-ci.yml — npm publish"
+publish:
+  stage: publish
+  image: <mirror>/hub.docker.com/node:20-alpine
+  script:
+    - echo "//<artifactory>/artifactory/api/npm/<team>-npm-local/:_authToken=${ARTIFACTORY_TOKEN}" > .npmrc
+    - npm publish --registry https://<artifactory>/artifactory/api/npm/<team>-npm-local/
+```
+
+(The npm lines ran off the edge of the slide — the end of the `echo` command is filled in from the usual `.npmrc` form.)
+
+## Finding your artifacts
+
+1. Open Artifactory.
+2. **Artifactory → Artifacts**.
+3. Browse or quick-search by name or pipeline ID.
+
+```text
+<team>-maven-local/
+└── de/telekom/training/
+    └── telecoffee/
+        ├── 12345/                         ← pipeline ID as version
+        │   ├── telecoffee-12345-plain.jar ← classes only (see below)
+        │   ├── telecoffee-12345.pom
+        │   └── telecoffee-12345.module
+        └── 12346/
+            └── ...
+```
+
+Each artifact has properties: build info, pipeline ID, commit SHA, XRay scan results.
+
+**Why `-plain.jar`:** Spring Boot splits the build into the `jar` task (this "plain" library JAR — our classes only, no dependencies) and `bootJar` (the runnable fat JAR). The plain JAR is published to the Maven repository. The runnable artifact is the **Docker image** from day 2.
+
+## Workshop task (Exercise 1.4)
+
+1. **Settings → CI/CD → Variables → Group variables (inherited)**: `ARTIFACTORY_USER` and `ARTIFACTORY_TOKEN` are listed (names only, no values).
+2. Add a `publish` stage with `gradle publish`. Set `ARTIFACTORY_REPO` inline in the job's `variables:` — it isn't a secret.
+3. Find your JAR in Artifactory.
+
+Done when the publish stage is green, `telecoffee-<pipeline-id>-plain.jar` is in Artifactory, and the token never shows in the job log (it's masked). Publish **only from `main`**:
+
+```yaml
+publish:
+  stage: publish
+  variables:
+    ARTIFACTORY_REPO: <team>-maven-local
+  script:
+    - gradle publish
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+```
+
+The stored token stays for now — on day 3 Keysmith replaces it and the trainer deletes the group variable.
+
+My commit *Added new stage publish* (afternoon of 11 Nov 2026) had a job with just `script: gradle publish` (no `variables` or `rules`). The whole `.gitlab-ci.yml` at the end of day 1:
+
+```yaml title=".gitlab-ci.yml (my project, end of day 1)"
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+
+stages:
+  - build
+  - test
+  - publish
+
+build:
+  stage: build
+  script:
+    - gradle assemble
+  artifacts:
+    paths: [build/libs/]
+    expire_in: 1 day
+
+test:
+  stage: test
+  script:
+    - gradle test
+  artifacts:
+    reports:
+      junit: build/test-results/test/*.xml
+    when: always
+
+publish:
+  stage: publish
+  script:
+    - gradle publish
+```
+
+## Test yourself
+
+<Question q="Why aren't GitLab artifacts enough — why Artifactory?">
+GitLab artifacts are short-lived (`expire_in`) and tied to a pipeline — for passing data between stages. Artifactory keeps **versioned** packages long-term and serves them to other builds and tools over a URL and an API.
+</Question>
+
+<Question q="What are local, remote, and virtual repositories?">
+**Local** — you publish your own artifacts there. **Remote** — a cache (proxy) of an external repository such as Maven Central. **Virtual** — one URL combining several local and remote repositories.
+</Question>
+
+<Question q="Why is the published version `CI_PIPELINE_ID`?">
+Every pipeline has a unique ID, so every publication is a new version and nothing is overwritten. The version also tells you which pipeline produced it.
+</Question>
+
+<Question q="What three problems does a service account token stored in a variable have?">
+It **expires** (a year, rotation gets forgotten), it **leaks** (chat, echoed in a script, copied into another project), it's **shared** (you can't tell which job used it).
+</Question>
+
+<Question q="Why is the `-plain.jar` published to the Maven repository and not the runnable JAR?">
+The plain JAR (`jar`) holds only the project's classes — that's a library for other builds. The runnable fat JAR (`bootJar`) with all dependencies is deployed differently — inside a Docker image.
+</Question>
+
+<Question q="Where do you create a new Artifactory repository for the team?">
+In the **CI/CD Portal**: Groups → your group → Artifactory repositories tab.
+</Question>
+
+## Exercises
+
+### 4.1 · Publish only from main
+
+Complete the `publish` job so that it runs in stage `publish` only on `main`, has `ARTIFACTORY_REPO` = `<team>-maven-local`, and doesn't run if the tests fail.
+
+<p class="practises">Practises: `rules`, job `variables`, stage order.</p>
+
+<Solution>
+```yaml
+stages: [build, test, publish]
+
+publish:
+  stage: publish
+  variables:
+    ARTIFACTORY_REPO: <team>-maven-local
+  script:
+    - gradle publish
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+```
+
+The third condition holds by itself: stage `publish` comes after `test` and starts only when the whole `test` stage succeeds.
+</Solution>
+
+### 4.2 · Find the bug
+
+The publish job fails and the Gradle error shows the URL `https://<artifactory>/artifactory/null/…`. What's missing?
+
+<p class="practises">Practises: `System.getenv` in `build.gradle`, job variables.</p>
+
+<Solution>
+The **`ARTIFACTORY_REPO`** variable — `System.getenv('ARTIFACTORY_REPO')` returned `null` and Groovy put it into the string. Set it in the job's `variables:` (or the project's).
+</Solution>

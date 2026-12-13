@@ -1,0 +1,322 @@
+---
+title: Containers and Kaniko
+description: Module 2.3 — the "works on my machine" problem, containers vs. VMs, Docker concepts, a basic and a multi-stage Dockerfile, layers and caching, building images in CI with Kaniko (vs. DinD), image tagging, security, hardened images, and choosing a base image.
+kind: chapter
+day: 2
+sidebar:
+  order: 7
+  label: 07 · Containers and Kaniko
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+
+<KeyPoints>
+- A container packs the code, runtime (JRE 17), libraries, OS packages, and configuration into one portable unit — it runs the same on a laptop, in CI, on a test server, and in production. Unlike a VM it has no OS of its own, it **shares the kernel**.
+- **Multi-stage Dockerfile**: a `builder` stage (Gradle + JDK) builds the `bootJar`, the production stage (JRE only) copies the finished JAR → ~180 MB instead of ~800 MB, no build tools in production, running as a **non-root** user.
+- Layers are cached — order instructions **from least to most frequently changing**.
+- In CI the image is built with **Kaniko** — no Docker daemon, no privileged container. `--no-push` = build only, no upload.
+- Tag = the **commit SHA** (`$CI_COMMIT_SHORT_SHA`) — immutable and traceable. `latest` isn't for production. Prefer **hardened** images from the MCC catalogue over raw Docker Hub.
+</KeyPoints>
+
+Module 2.3 *Containers* (60 min, intermediate). More on Docker in the [Docker](/devops-notes/en/docker/) course.
+
+## The "works on my machine" problem
+
+| Developer's laptop | Production server | |
+| --- | --- | --- |
+| Java 17 | Java 11 | different version |
+| Ubuntu 22.04 | RHEL 8 | different OS |
+| Gradle 8.4 | Gradle 7.6 | different tools |
+| Node.js 20 | Node.js 16 | different runtime |
+| "It works here!" | "It crashes!" | |
+
+**The fix:** a container image holds the application code, the runtime (JRE 17), dependencies (libraries), OS packages (minimal Linux), and configuration — and runs identically on a developer laptop, in the CI/CD pipeline, on a test server, and in the production cluster.
+
+### Containers vs. VMs
+
+| Virtual machines | Containers |
+| --- | --- |
+| App + **guest OS** (~1 GB) on a hypervisor | App + **libraries only** (~MB) on a **shared kernel** |
+| ❌ each VM = a full OS copy (GBs) | ✅ no OS duplication |
+| ❌ minutes to boot | ✅ starts in milliseconds |
+| ✅ strong isolation | ✅ hundreds per host |
+
+## Docker concepts
+
+| Concept | Description |
+| --- | --- |
+| Image | a read-only template (blueprint for containers) |
+| Container | a running instance of an image |
+| Dockerfile | instructions to build an image |
+| Registry | image storage (here Artifactory) |
+| Tag | version label (`v1.2.3`, `latest`, commit SHA) |
+| Layer | each Dockerfile instruction creates a cached layer |
+
+Naming: `registry-url / repository / image-name : tag`, for example `<artifactory>/<team>-docker-local/backend:abc123f`.
+
+## Dockerfile
+
+```dockerfile title="A basic Dockerfile"
+# Start from a base image
+FROM <mirror>/hub.docker.com/eclipse-temurin:17-jre-alpine
+
+# Set the working directory
+WORKDIR /app
+
+# Copy the built artifact
+COPY build/libs/my-application.jar app.jar
+
+# Document the port
+EXPOSE 8080
+
+# Command to run when the container starts
+CMD ["java", "-jar", "app.jar"]
+```
+
+Key instructions: `FROM`, `WORKDIR`, `COPY`, `RUN`, `EXPOSE`, `ENV`, `CMD`, `ENTRYPOINT`.
+
+### Multi-stage build
+
+Small, secure production images. This is the `Dockerfile` in my project (identical to the slide except for the `unset` line):
+
+```dockerfile title="Dockerfile"
+# ─── Stage 1: BUILD ──────────────────────────────────────
+FROM <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine AS builder
+WORKDIR /build
+COPY . ./
+RUN unset HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy
+RUN gradle bootJar --no-daemon   # bootJar only — avoids extra *-plain.jar
+
+# ─── Stage 2: PRODUCTION ─────────────────────────────────
+FROM <mirror>/hub.docker.com/eclipse-temurin:17-jre-alpine
+WORKDIR /app
+# Copy the runnable jar by exact name (no wildcard → Kaniko-safe; version from build.gradle)
+COPY --from=builder /build/build/libs/telecoffee-1.0.0-SNAPSHOT.jar app.jar
+
+# Security: run as non-root
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+USER appuser
+
+EXPOSE 8080
+CMD ["java", "-jar", "app.jar"]
+```
+
+- **`AS builder`** names the first stage. **`COPY --from=builder`** takes only the finished JAR from it — Gradle, the JDK, the sources, and the cache never reach the final image.
+- **`bootJar`** instead of `build` — only the runnable JAR is produced, no `-plain.jar`. The JAR is copied by its **exact name** (version from `build.gradle`), no wildcard — that works reliably in Kaniko too.
+- **`USER appuser`** — the app doesn't run as root.
+- The `RUN unset …` line in my file **does nothing**: every `RUN` runs in a new shell, so `unset` doesn't affect the next `RUN`. If the proxy variables really had to go, `unset` would have to be in the same `RUN` as `gradle` (`RUN unset … && gradle bootJar …`).
+- The first version had `gradle bootJar --no-daemon --stacktrace --network host` — `--network host` is a `docker build`/`docker run` option that Gradle doesn't know. The commit *fix: Dockerfile* removed it.
+
+### Why multi-stage
+
+| Single-stage (~800 MB) | Multi-stage (~180 MB) |
+| --- | --- |
+| JDK (300 MB), Gradle (200 MB), sources, build cache, the app | JRE only (150 MB), the app (30 MB), minimal OS |
+
+✅ smaller = faster pull ✅ less attack surface ✅ no build tools in production.
+
+### Layers and caching
+
+```dockerfile
+FROM <mirror>/hub.docker.com/eclipse-temurin:17-jre-alpine   # layer 1 (cached)
+WORKDIR /app                                                  # layer 2 (cached)
+COPY build/libs/app.jar app.jar                               # layer 3 (rebuilt if the JAR changes)
+CMD ["java", "-jar", "app.jar"]                               # layer 4 (cached)
+```
+
+**Rule:** order instructions from **least** to **most** frequently changing. When a layer changes, every layer after it is rebuilt.
+
+## Building images in CI
+
+### Kaniko
+
+```yaml title=".gitlab-ci.yml — build without push (module 2.3)"
+variables:
+  REGISTRY: "<artifactory>"
+  DOCKER_REPO: "<team>-docker-local"
+  IMAGE_NAME: "${REGISTRY}/${DOCKER_REPO}/telecoffee-<name>"
+
+containerize:                   # Module 2.3 — build only, no push yet
+  stage: containerize
+  image:
+    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
+    entrypoint: [""]
+  script:
+    - /kaniko/executor
+      --context ${CI_PROJECT_DIR}
+      --dockerfile ${CI_PROJECT_DIR}/Dockerfile
+      --destination ${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}
+      --no-push
+      --tarPath image.tar
+```
+
+- Kaniko needs **no Docker daemon** — no privileged containers.
+- `--no-push` builds and tags the image without uploading it (`--tarPath` saves it as a file). Module 2.4 pushes to Artifactory — just drop `--no-push`.
+- The `…-debug` image has a shell (busybox), which the GitLab runner needs to run `script`. `entrypoint: [""]` turns off the default entrypoint (the `executor` itself).
+- A multi-line command in a YAML list item is one string — the lines are joined with spaces.
+
+| | Docker-in-Docker | Kaniko |
+| --- | --- | --- |
+| privileged mode | yes | no |
+| security | lower | higher |
+| speed | fast | fast |
+| complexity | moderate | simple |
+| recommended for Magenta CICD | ⚠️ | ✅ |
+
+A note beyond the slides: Google's original Kaniko repository has been archived since 2025 (development continues in forks). The workshop uses `v1.22.0` from the mirror.
+
+### Image tagging
+
+| Strategy | Example | When |
+| --- | --- | --- |
+| commit SHA | `my-app:a1b2c3d` | traceability (recommended) |
+| semantic version | `my-app:1.2.3` | releases |
+| pipeline ID | `my-app:12345` | debugging |
+| branch name | `my-app:feature-x` | development |
+| `latest` | `my-app:latest` | convenience — ⚠️ not for prod |
+
+**Best: an immutable commit-pinned tag** — `--destination ${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}`. Push only unique SHA tags: on day 3 you switch to ephemeral Keysmith tokens, and they **lack the Delete permission** needed to overwrite a mutable tag like `:latest` (you get a 403). Unique tags always succeed.
+
+## Image security
+
+| Practice | Why |
+| --- | --- |
+| minimal hardened base images | smaller attack surface, fewer CVEs |
+| run as non-root | limits the damage if compromised |
+| never store secrets in images | they're visible in the layers |
+| pin base image versions | reproducible builds |
+| scan regularly | XRay does it automatically |
+| update base images | security patches |
+
+```dockerfile
+FROM <mirror>/hub.docker.com/eclipse-temurin:17.0.10_7-jre-alpine
+RUN addgroup -S app && adduser -S app -G app
+USER app
+COPY --chown=app:app build/libs/app.jar app.jar
+```
+
+### Hardened images in the company
+
+DevSecOps and the MCC community maintain pre-hardened, CI-built, XRay-scanned images — prefer them over raw Docker Hub images.
+
+| Base images | Community images |
+| --- | --- |
+| minimal OS built from scratch, nothing else | built on the base images by the community |
+| alpine, debian-slim, rockylinux, ubuntu | jdk, jre, nginx, nodejs, python, tomcat |
+| `<mirror>/mcicd-internal-oci/base/<image>:<tag>` | `<mirror>/mcicd-internal-oci/community/<image>:<tag>` |
+
+No authentication needed through the mirror, the CVE status is published per image, and anyone can contribute a new image (it's a community project). The catalogue: MagentaCICD documentation → *Hardened Images → Community Images*.
+
+### Choosing a base image
+
+| Source | Path after `<mirror>/` | Use when |
+| --- | --- | --- |
+| MCC base | `mcicd-internal-oci/base/<image>:<tag>` | you need a bare, hardened OS |
+| MCC community | `mcicd-internal-oci/community/<image>:<tag>` | a hardened runtime exists (jre, nodejs, python, nginx…) |
+| Docker Hub mirror | `hub.docker.com/<image>:<tag>` | nothing hardened fits (e.g. `gradle`) |
+| gcr / quay / ghcr mirrors | `gcr.io/…`, `quay.io/…`, `ghcr.io/…` | tool images (e.g. Kaniko) |
+
+- ❌ **Avoid `bitnami/*`** — Bitnami's free container catalogue was retired in 2025 (moved to the paid "Bitnami Secure Images"; the free set is legacy and unmaintained). Don't build new pipelines on it.
+- The workshop stayed with the Docker Hub mirror for `gradle` and `eclipse-temurin` so the examples are copy-pasteable. In a real project check the MCC catalogue first.
+
+## Workshop task (Exercise 2.2)
+
+**Part A — on the host:**
+
+1. Write a multi-stage `Dockerfile`.
+2. `docker build -t telecoffee-<name>:local .`
+3. `docker run -p <your-port>:8080 …` → open the Fleet Dashboard from a container.
+
+**Part B — in the pipeline:**
+
+4. Add a `containerize` job (Kaniko, `--no-push`) with the target repository `<team>-docker-local`.
+5. Push the `Dockerfile` → the pipeline builds the image in CI (no upload yet — pushing is module 2.4).
+
+Done when the dashboard is identical to your day-1 local run ("works anywhere"), the image builds on the host and in CI, and the name `telecoffee-<name>` is unique per participant — the same name is reused in 2.3 and on day 3. In my project: *Added Dockerfile* and *fix: Dockerfile* (12 Nov, after lunch); the `containerize` job with `--no-push` was there since the morning.
+
+## Test yourself
+
+<Question q="Why is a container smaller and faster than a VM?">
+It has no operating system of its own — it shares the host kernel and carries only the app and its libraries (MB instead of GB). So it starts in milliseconds and hundreds fit on one host.
+</Question>
+
+<Question q="What does `COPY --from=builder` do in a multi-stage Dockerfile?">
+It copies a file from the earlier stage named `builder` (here the finished JAR) into the current stage. Only the last stage ends up in the final image — the build tools stay in `builder`.
+</Question>
+
+<Question q="Why is the JAR copied by its exact name in the Dockerfile and not as `*.jar`?">
+A wildcard would also match a `-plain.jar` (if one is built) and per the slide it isn't "Kaniko-safe". The exact name (with the version from `build.gradle`) is unambiguous. `bootJar` also produces only the runnable JAR.
+</Question>
+
+<Question q="Why Kaniko and not Docker-in-Docker?">
+DinD needs a privileged container (with a Docker daemon) — a security risk on shared runners. Kaniko builds the image in an ordinary container with no daemon.
+</Question>
+
+<Question q="Why tag an image with the commit SHA and not `latest`?">
+The SHA is **immutable** and says exactly which commit the image comes from (traceability, rollback). `latest` gets overwritten, you don't know what's in it, and Keysmith tokens can't overwrite it (no Delete permission → 403).
+</Question>
+
+<Question q='What does `entrypoint: [""]` do on the Kaniko image?'>
+It cancels the image's default entrypoint (`/kaniko/executor`) so the GitLab runner can start its shell and the commands from `script`.
+</Question>
+
+<Question q="How do you order Dockerfile instructions for caching?">
+From least to most frequently changing — e.g. the base, installing dependencies, and only at the end copying your own code/JAR. A changed layer rebuilds every layer after it.
+</Question>
+
+## Exercises
+
+### 7.1 · Multi-stage for another app
+
+Write a multi-stage `Dockerfile` for a Node.js app: the build stage from `node:20` (via the mirror) runs `npm ci` and `npm run build` (output in `dist/`); the production stage from `node:20-alpine` copies `dist/` and `package*.json`, installs production dependencies only, runs as non-root, and starts `node dist/server.js` on port 3000.
+
+<p class="practises">Practises: multi-stage, `COPY --from`, non-root, layer order.</p>
+
+<Solution>
+```dockerfile
+FROM <mirror>/hub.docker.com/node:20 AS builder
+WORKDIR /build
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM <mirror>/hub.docker.com/node:20-alpine
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --omit=dev
+COPY --from=builder /build/dist ./dist
+USER node
+EXPOSE 3000
+CMD ["node", "dist/server.js"]
+```
+
+`package*.json` and `npm ci` come before `COPY . .` — dependencies change rarely, so their layer stays cached when the code changes. The `node` image ships a ready `node` user. On Magenta CICD you'd rather take `nodejs` from the MCC community catalogue.
+</Solution>
+
+### 7.2 · A Kaniko job
+
+Write a `containerize` job that builds the image from the `Dockerfile` in the repository root, tags it with the commit SHA **and** the branch name, and doesn't upload it yet.
+
+<p class="practises">Practises: Kaniko, `--destination`, `--no-push`, predefined variables.</p>
+
+<Solution>
+```yaml
+containerize:
+  stage: containerize
+  image:
+    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
+    entrypoint: [""]
+  script:
+    - /kaniko/executor
+      --context "${CI_PROJECT_DIR}"
+      --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
+      --destination "${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
+      --destination "${IMAGE_NAME}:${CI_COMMIT_REF_SLUG}"
+      --no-push
+```
+
+`--destination` can be repeated. For the branch name `CI_COMMIT_REF_SLUG` (no slashes, lowercase) is better than `CI_COMMIT_REF_NAME`. Careful: the branch tag gets overwritten on the next push — with Keysmith tokens that push would fail (403).
+</Solution>

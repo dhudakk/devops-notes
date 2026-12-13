@@ -1,0 +1,263 @@
+---
+title: GitLab — skupiny, vetvy a premenné
+description: Modul 1.2 — hierarchia skupín a projektov, roly a dedenie práv, Owner v každej podskupine, feature branch workflow, chránené vetvy, Git cez SSH, prenesenie TeleCoffee do GitLabu a CI/CD premenné (kde, typy, preddefinované).
+kind: chapter
+day: 1
+sidebar:
+  order: 2
+  label: 02 · Skupiny, vetvy, premenné
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+import Pipeline from '../../../components/Pipeline.astro';
+
+<KeyPoints>
+- **Skupina** (group) je organizačný kontajner — práva, premenné a runnery v nej platia pre všetko vnútri. **Projekt** = Git repozitár + CI/CD + issues + wiki + register obrazov. Top-level skupinu objednáva CI/CD Portal.
+- Práva sa **dedia smerom dole**. Roly: Guest → Reporter → Developer (push do nechránených vetiev, MR) → Maintainer (chránené vetvy, nastavenia) → Owner (všetko). Každá (pod)skupina má mať **aspoň jedného, lepšie dvoch Ownerov**.
+- **Feature branch workflow**: vetva z `main` → commity → push → merge request → review + zelená pipeline → merge. Do `main` nepushuje nikto priamo (**chránená vetva**).
+- Tajomstvá patria do **CI/CD premenných** (skupina alebo projekt), nie do repozitára. **Masked** = skryté v logu, **Protected** = len na chránených vetvách/tagoch, **Environment scope** = len pre dané prostredie.
+- GitGuardian skenuje všetky repozitáre — natvrdo zapísané tajomstvo sa nájde a nahlási.
+</KeyPoints>
+
+Modul 1.2 *GitLab Fundamentals* (60 min, začiatočník). Prvá praktická časť workshopu: TeleCoffee sa dostane do Gitu a GitLabu.
+
+## Hierarchia: skupiny a projekty
+
+```text
+Top-Level Group                  ← objednaná cez CI/CD Portal
+├── Subgroup: team-alpha
+│   ├── Project: backend-service
+│   ├── Project: frontend-app
+│   └── Project: infrastructure
+├── Subgroup: team-beta
+│   └── Project: data-pipeline
+└── Project: shared-templates
+```
+
+- **Skupina** — organizačný kontajner. Práva, premenné a runnery sa zdieľajú so všetkým vnútri.
+- **Projekt** — Git repozitár + CI/CD + issues + wiki + register obrazov.
+
+Na workshope mal každý tím podskupinu v skupine školenia a v nej každý účastník vlastný projekt `<meno>`.
+
+### Prístupové práva a dedenie
+
+Práva tečú **smerom dole** — rola na úrovni skupiny platí pre všetky projekty v nej. Príklad zo slajdu: Anna je Maintainer top-level skupiny, Bob a Charlie sú Developeri v `team-alpha` → v projektoch `backend` a `frontend` je Anna Maintainer, Bob a Charlie Developeri.
+
+| Rola | Hlavné práva |
+| --- | --- |
+| Guest | vidí issues, číta wiki |
+| Reporter | stiahne kód, vidí pipeline |
+| Developer | push do **nechránených** vetiev, vytvára merge requesty |
+| Maintainer | push do **chránených** vetiev, spravuje nastavenia projektu |
+| Owner | plná kontrola vrátane deštruktívnych operácií |
+
+### Pravidlo: Owner v každej (pod)skupine
+
+Iba **Owner** môže pridávať a odoberať členov a meniť roly, vytvárať podskupiny a presúvať projekty, spravovať CI/CD premenné a runnery na úrovni skupiny, zapínať funkcie skupiny (napr. GitLab Duo) a zmazať skupinu. Zdedené Owner práva z top-level skupiny na každodennú prácu nestačia — tím bez vlastného Ownera musí kvôli každej zmene eskalovať na Ownera top-level skupiny.
+
+- Nastavenie: **podskupina → Manage → Members → Invite members → rola Owner**.
+- Podmienky používania Magenta CICD robia Ownerov zodpovednými za prideľovanie rolí, pravidelné kontroly oprávnení a riešenie nálezov z GitGuardianu. Skupina bez Ownera nemá zodpovednú osobu.
+- Dobrá prax: **aspoň dvaja Owneri** — jeden je single point of failure (dovolenka, choroba, odchod).
+
+## Feature branch workflow
+
+<Pipeline steps={['vetva z main', 'commity', 'push vetvy', 'merge request', 'review + CI', 'merge do main']} />
+
+```bash title="Základné príkazy (zo slajdov)"
+# Klonovanie projektu
+git clone git@<gitlab>:training/team-alpha/my-project.git
+
+# Nová vetva a prepnutie na ňu
+git checkout -b feature/add-build-stage
+
+# Pridanie a commit zmien
+git add .
+git commit -m "Add build stage to pipeline"
+
+# Push vetvy do GitLabu
+git push origin feature/add-build-stage
+
+# Aktualizácia vetvy podľa najnovšej main
+git fetch origin
+git rebase origin/main
+```
+
+Pre začiatočníkov slajd odporúča hru [Oh My Git! ↗](https://ohmygit.org) (30 minút, zadarmo). Podrobne o Gite je kurz [Git](/devops-notes/git/).
+
+### Chránené vetvy
+
+Do `main` sa **nikdy nepushuje priamo**. **Settings → Repository → Protected branches**:
+
+| Nastavenie pre `main` | Odporúčanie |
+| --- | --- |
+| Allowed to merge | Maintainers |
+| Allowed to push | No one |
+| Require approval | 1+ schvaľovateľ |
+| Pipeline must succeed | áno |
+
+Chráni pred force-pushom (prepisovaním histórie), priamym pushom bez MR, náhodným zmazaním vetvy a obídením review. (Pipeline a schválenia sa nastavujú pri merge requestoch — [05 · Merge requesty](/devops-notes/magenta-cicd/merge-requesty/).)
+
+## Git cez SSH
+
+Školiaci server je na intranete, kde GitLab prijíma SSH — token netreba:
+
+```bash
+git config --global user.name "<Your Name>"
+git config --global user.email "<your-email>"
+ssh-keygen -t ed25519 -C "<your-email> training host"
+cat ~/.ssh/id_ed25519.pub
+```
+
+Verejný kľúč vlož v GitLabe: **avatar → Edit profile → SSH Keys → Add new key** (s dátumom expirácie). Overenie:
+
+```bash
+ssh -T git@<gitlab>    # → Welcome to GitLab, @<you>!
+```
+
+Vytvor **nový** kľúč — `~/.ssh/id_rsa` na serveri je tvoj prihlasovací kľúč na server, ten nepoužívaj.
+
+## Prenesenie TeleCoffee do GitLabu
+
+TeleCoffee ešte nie je v Gite, je to priečinok na serveri. Tri spôsoby, ako dostať kód do GitLabu:
+
+| Spôsob | Kedy |
+| --- | --- |
+| `git init` + push | existujúci kód, ktorý ešte nie je v Gite (tento workshop) |
+| vetva v tom istom projekte | členovia tímu spolupracujú na jednom projekte |
+| fork (kópia do tvojho namespace) | prispievaš do cudzieho existujúceho projektu |
+
+```bash
+cd ~/telecoffee
+git init -b main && git add . && git commit -m "Import TeleCoffee starter"
+# v podskupine tímu vytvor PRÁZDNY projekt, potom:
+git remote add origin git@<gitlab>:<group>/<project>.git
+git push -u origin main
+```
+
+Projekt v GitLabe vytvor **prázdny (bez README)** — inak prvý `git push` narazí na konflikt (vzdialená vetva má commit, ktorý lokálna nemá).
+
+### Úloha z workshopu (Exercise 1.1)
+
+**A — spusti aplikáciu:** SSH na školiaci server a
+
+```bash
+SERVER_PORT=<your-port> ./gradlew bootRun --no-daemon
+```
+
+Potom `http://<host>:<your-port>` → Fleet Dashboard. Server zdieľa viac ľudí, preto vlastný port (30000–32767; len tie sú z prehliadača dostupné) — pri predvolenom 8080 príde *Port 8080 was already in use*. `--no-daemon` je povinné: bez neho každý príkaz Gradle nechá v pozadí démona JVM (~1 GB) a pri plnej miestnosti dôjde serveru pamäť. Aplikáciu po skončení zastav cez Ctrl+C.
+
+**B — prenes ju do GitLabu:** SSH kľúč do GitLabu, `git init -b main`, push do nového prázdneho projektu v podskupine tímu, vytvor si vlastnú feature vetvu. Môj projekt má prvý commit *Initial version* (11. 11. 2026 dopoludnia).
+
+## CI/CD premenné
+
+### Kde sa nastavujú
+
+| Miesto | Platí pre | Na čo |
+| --- | --- | --- |
+| **Group → Settings → CI/CD → Variables** | všetky projekty v skupine | zdieľané prístupové údaje, URL |
+| **Project → Settings → CI/CD → Variables** | jeden projekt | tajomstvá projektu |
+| `.gitlab-ci.yml` (`variables:`) | pipeline | **necitlivé** predvolené hodnoty |
+
+Vlastnosti premennej:
+
+- **Masked** — hodnota je v logu jobu skrytá. Pre tokeny.
+- **Protected** — premenná je dostupná len v pipeline na **chránených** vetvách a tagoch.
+- **Environment scope** — premenná platí len pre konkrétne prostredie (napr. `staging`). Použitie v [11 · Prostredia](/devops-notes/magenta-cicd/prostredia/).
+
+Typ premennej môže byť aj **File** — GitLab zapíše hodnotu do dočasného súboru a premenná obsahuje **cestu** k nemu (použije sa pre kubeconfig na 3. deň).
+
+### Čo áno a čo nie
+
+```yaml title="❌ ZLE: tajomstvo v repozitári"
+variables:
+  ARTIFACTORY_TOKEN: "<token>"        # token zapísaný v .gitlab-ci.yml
+  DB_PASSWORD: "TeleCoffee2019!"
+```
+
+Správne: token ako maskovaná (a chránená) premenná v nastaveniach skupiny alebo projektu, v `.gitlab-ci.yml` len odkaz `$ARTIFACTORY_TOKEN`. **GitGuardian skenuje všetky repozitáre firmy** — natvrdo zapísané tajomstvá nájde a nahlási ([06 · Bezpečnostné skeny](/devops-notes/magenta-cicd/bezpecnost/#gitguardian)).
+
+### Preddefinované premenné
+
+GitLab ich dáva do každého jobu sám:
+
+| Premenná | Hodnota |
+| --- | --- |
+| `CI_COMMIT_SHA` | celý hash commitu |
+| `CI_COMMIT_SHORT_SHA` | skrátený hash (8 znakov) |
+| `CI_PIPELINE_ID` | jedinečné číslo pipeline |
+| `CI_PROJECT_NAME` | meno projektu |
+| `CI_REGISTRY_IMAGE` | cesta do registra obrazov projektu |
+| `CI_MERGE_REQUEST_IID` | číslo MR (v MR pipeline) |
+| `CI_DEFAULT_BRANCH` | zvyčajne `main` |
+
+Úplný zoznam: [Predefined CI/CD variables ↗](https://docs.gitlab.com/ci/variables/predefined_variables/).
+
+## Otestuj sa
+
+<Question q="Aký je rozdiel medzi skupinou a projektom v GitLabe?">
+**Skupina** je kontajner na organizáciu — jej členovia, premenné a runnery platia pre všetko vnútri. **Projekt** je konkrétny repozitár s CI/CD, issues, wiki a registrom obrazov.
+</Question>
+
+<Question q="Anna je Maintainer top-level skupiny. Akú rolu má v projekte v podskupine team-alpha?">
+Maintainer — práva sa dedia smerom dole na všetky podskupiny a projekty.
+</Question>
+
+<Question q="Prečo nestačí, že je tím pod top-level skupinou s Ownerom?">
+Zdedené Owner práva má len Owner top-level skupiny. Tím bez vlastného Ownera nemôže sám pridať člena, zmeniť rolu ani nastaviť premennú skupiny — pri každej zmene musí eskalovať. Navyše chýba zodpovedná osoba (role, kontroly prístupov, nálezy GitGuardianu).
+</Question>
+
+<Question q="Prečo sa projekt pri prenose existujúceho kódu vytvára bez README?">
+Lebo s README by mala vzdialená `main` commit, ktorý lokálny repozitár nemá, a prvý `git push` by bol odmietnutý (histórie sa rozchádzajú).
+</Question>
+
+<Question q="Čo spraví Masked a čo Protected pri CI/CD premennej?">
+**Masked** skryje hodnotu v logu jobu. **Protected** dá premennú len pipeline na chránených vetvách a tagoch — feature vetva ju neuvidí.
+</Question>
+
+<Question q="Kam patrí URL Artifactory a kam token do Artifactory?">
+URL nie je citlivá — môže byť v `variables:` v `.gitlab-ci.yml`. Token patrí do CI/CD premennej (masked, ideálne protected) v nastaveniach skupiny alebo projektu.
+</Question>
+
+## Cvičenia
+
+### 2.1 · Prenes existujúci priečinok do GitLabu
+
+Máš priečinok `~/app` so súbormi, ktorý nie je v Gite, a prázdny projekt `git@<gitlab>:<group>/app.git`. Napíš príkazy: inicializácia s vetvou `main`, prvý commit, napojenie na GitLab, push a vytvorenie vlastnej vetvy `feature/<meno>`, ktorú tiež pushneš.
+
+<p class="practises">Precvičíš: `git init -b`, `git remote add`, `git push -u`, feature vetva.</p>
+
+<Solution>
+```bash
+cd ~/app
+git init -b main
+git add .
+git commit -m "Import app"
+git remote add origin git@<gitlab>:<group>/app.git
+git push -u origin main
+git checkout -b feature/<meno>
+git push -u origin feature/<meno>
+```
+
+Celé sa to dá vyskúšať aj lokálne: namiesto GitLabu použi „holý“ repozitár `git init --bare /tmp/app.git` a `git remote add origin /tmp/app.git`.
+</Solution>
+
+### 2.2 · Oprav premenné
+
+V `.gitlab-ci.yml` je:
+
+```yaml
+variables:
+  ARTIFACTORY_URL: "https://<artifactory>"
+  ARTIFACTORY_TOKEN: "<token>"
+  ARTIFACTORY_REPO: "<team>-maven-local"
+```
+
+Čo z toho tam môže zostať, čo treba presunúť a s akými vlastnosťami? A čo treba urobiť s tokenom, ktorý už je v histórii Gitu?
+
+<p class="practises">Precvičíš: CI/CD premenné, Masked, Protected, rotácia tajomstva.</p>
+
+<Solution>
+`ARTIFACTORY_URL` a `ARTIFACTORY_REPO` nie sú tajomstvá — môžu zostať. `ARTIFACTORY_TOKEN` zmaž zo súboru a nastav ako CI/CD premennú projektu alebo skupiny s **Masked** (a **Protected**, ak sa publikuje len z `main`). Token, ktorý bol commitnutý, je **prezradený** aj po zmazaní (zostáva v histórii) — treba ho **hneď zrušiť a vydať nový** (rotovať).
+</Solution>

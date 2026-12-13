@@ -1,0 +1,61 @@
+---
+title: Sources
+description: Where each chapter of the Magenta CI/CD workshop comes from — the slide recording and my GitLab project — what was checked, what is deliberately left out, and corrections to the slides.
+kind: sources
+sidebar:
+  order: 99
+---
+
+The **Magenta CICD Hands-on** workshop (three days, 11–13 Nov 2026). The presentations were built with Slidev and couldn't be exported, so on 12 Dec 2026 I paged through them in the browser and recorded the screen. The recording has no sound and no trainer commentary. The notes come from the slide text (OCR of the frames, every slide read, diagrams checked on the frames) and from my TeleCoffee project in GitLab (files and commit history, read in the browser). The slide text is translated and reorganised; English quotes in italics are verbatim from the slides. Anything that is neither from the slides nor from my project is marked where it appears.
+
+:::note[What is deliberately left out]
+The addresses of company services (GitLab, Artifactory and its mirror, the CI/CD Portal, CaaS and the order portal, the documentation, Secret Share, the presentation site) — in code they're `<gitlab>`, `<artifactory>`, `<mirror>`, `<caas-domain>`. Also the Artifactory repository names (`<team>-…-local`), the runner tag (`<runner-tag>`), the cluster issuer (`<cluster-issuer>`), the group's service account name (`service_account_<group>_<account>` as on the slide), the training project path, and my namespace and name in the image (`<namespace>`, `<name>`). No frames from the recording — the browser showed bookmarks and tabs. The slide diagrams are rewritten as text and tables. The fictional details in the TeleCoffee README (an e-mail, a server IP) aren't copied.
+:::
+
+:::caution[What was and wasn't checked]
+**Checked:** `checkyaml` parses every YAML block in the chapters. The workshop GitLab's **CI Lint API** (validation without running a pipeline, also a *dry run* on `main`) accepted the complete pipeline from chapter 13 and my final `.gitlab-ci.yml` (both *valid*). The dry run also showed: a job-level `when: manual` next to `rules` gives a manual job with `allow_failure: true`; `when: manual` inside a rule without `allow_failure` gives `allow_failure: false`; the `workflow` rules from chapter 5 are valid; and including a scan template without a `test` stage fails with *secret_detection job: chosen stage test does not exist*. Locally (`envsubst` from GNU gettext 1.0): the deploy job's render loop, the empty value from a typo in a variable name, and `envsubst` with a list of variables. The base64 `config.json` example from chapter 8.
+
+**Not checked (no platform access):** everything that needs Magenta CICD — jobs on the runners, the Gradle build and publish (no Gradle locally), the Java test fix, `docker build` and Kaniko (no Docker locally), XRay, Renovate, GitGuardian and push protection, Keysmith, `kubectl` against CaaS, and Gatekeeper's behaviour. That part comes from the slides, the project's `k8s/README.md`, and the fact that the pipelines in my project passed during the workshop.
+:::
+
+## Materials
+
+| Material | Content |
+| --- | --- |
+| screen recording (16 min 54 s, no sound, 12 Dec 2026) | a pass through every presentation: the pre-study and modules 1.1–3.5, about 200 slides in total. The module 3.3 slides failed to load at first (a Slidev error); they're filled in at the end of the recording |
+| my GitLab project (TeleCoffee) | `.gitlab-ci.yml`, `ci/security.yml`, `Dockerfile`, `build.gradle`, `k8s/` (manifests and `README.md`), the app's `README.md`; 28 commits 11–13 Nov (including merge commits and the MR from branch `fix/test-run`) |
+| [Predefined CI/CD variables ↗](https://docs.gitlab.com/ci/variables/predefined_variables/) and [workflow rules ↗](https://docs.gitlab.com/ci/yaml/workflow/) | the GitLab documentation — the link from the slide and the fix for duplicate pipelines |
+
+## Where each chapter comes from
+
+| Chapter | Source |
+| --- | --- |
+| [01 · DevOps and tools](/devops-notes/en/magenta-cicd/devops-a-nastroje/) | recording 00:00–00:43 (the presentation index, the pre-study *DevOps Basics*, 15 slides), 00:48–01:30 (module 1.1 *Welcome & Platform Overview*, 14 slides); the project README (TeleCoffee and its API) |
+| [02 · Groups, branches, variables](/devops-notes/en/magenta-cicd/gitlab-zaklady/) | recording 01:32–02:49 (module 1.2 *GitLab Fundamentals*, 17 slides); the project README (the note on ports and `--no-daemon`); the project's first commit |
+| [03 · First pipeline](/devops-notes/en/magenta-cicd/prva-pipeline/) | recording 02:52–03:50 (module 1.3 *Your First Pipeline*, 19 slides); the commits of 11 Nov (build, test, the test fix on branch `fix/test-run` and its diff) |
+| [04 · Artifactory](/devops-notes/en/magenta-cicd/artifactory/) | recording 03:54–04:45 (module 1.4 *Artifactory*, 13 slides); the project's `build.gradle`; `.gitlab-ci.yml` after the commit *Added new stage publish* |
+| [05 · Merge requests](/devops-notes/en/magenta-cicd/merge-requesty/) | recording 04:52–05:30 (module 1.5 *Merge Requests*, 11 slides); the MR from branch `fix/test-run` in the history; the duplicate-pipeline fix from the GitLab documentation |
+| [06 · Security scanning](/devops-notes/en/magenta-cicd/bezpecnost/) | recording 05:42–06:40 (module 2.2 *Security Scanning*, 22 slides); `build.gradle` (the old dependencies), the commits of 12 Nov (template includes, `ci/security.yml`) |
+| [07 · Containers and Kaniko](/devops-notes/en/magenta-cicd/kontajnery/) | recording 06:50–08:10 (module 2.3 *Containers*, 21 slides); the project's `Dockerfile` and the commit *fix: Dockerfile*; `.gitlab-ci.yml` with `--no-push` (12 Nov) |
+| [08 · Docker in Artifactory](/devops-notes/en/magenta-cicd/docker-v-artifactory/) | recording 08:19–09:00 (module 2.4 *Artifactory Docker Repos*, 11 slides); the `containerize` job with `before_script` (afternoon of 12 Nov, later commented out) |
+| [09 · include, needs, rules, cache](/devops-notes/en/magenta-cicd/pokrocila-pipeline/) | recording 09:06–09:55 (module 2.5 *Advanced Pipeline Patterns*, 13 slides); `.gitlab-ci.yml` after the commit *fix: improved main pipeline* (evening of 12 Nov) |
+| [10 · Kubernetes and CaaS](/devops-notes/en/magenta-cicd/kubernetes-caas/) | recording 10:04–11:20 (module 3.2 *Kubernetes & CaaS@DTIT*, 20 slides); the project's `k8s/deployment.yaml`, `service.yaml`, `ingress.yaml`, and `k8s/README.md`; the commit *Added deploy stage and job* |
+| [11 · Environments and Stop](/devops-notes/en/magenta-cicd/prostredia/) | recording 11:28–12:10 and 14:48–15:55 (module 3.3 *Environments & Deployment*, 12 slides; loading errors in the first pass); the commit *Added stop-staging job* and the ones after it (13 Nov) |
+| [12 · Portal and Keysmith](/devops-notes/en/magenta-cicd/keysmith/) | recording 12:48–13:20 and 15:09–16:30 (module 3.4 *CI/CD Portal & Keysmith*, 11 slides); the `publish` and `containerize` jobs with Keysmith in the project (13 Nov, 11:50–13:00) |
+| [13 · Complete pipeline](/devops-notes/en/magenta-cicd/kompletna-pipeline/) | recording 13:26–14:30 (module 3.5 *Complete Pipeline & GitOps*, 17 slides); the project's final `.gitlab-ci.yml` (last commit 13 Nov, 13:00); the complete pipeline assembled from my jobs and checked with the CI Lint API |
+
+Modules 2.1 and 3.1 aren't in the presentation index (day 2 starts with module 2.2, day 3 with module 3.2). The debugging demo at the end of day 1 and the day-2 wrap-up are only announced on the slides.
+
+## Corrections and additions to the slides
+
+1. **Duplicate pipelines with MRs (module 1.5).** The rules `if: $CI_PIPELINE_SOURCE == "merge_request_event"` and `if: $CI_COMMIT_BRANCH` start two pipelines on a push to a branch with an open MR. Added the `workflow: rules` fix from the GitLab documentation.
+2. **"Rolling Update (Default)" (module 3.3)** shows `maxSurge: 1`, `maxUnavailable: 0`. The Kubernetes defaults are 25 % / 25 %. The slide's variant is a zero-downtime rolling update.
+3. **`when: manual` next to `rules` (modules 3.3 and 3.5).** Module 3.3 stresses that `when` belongs inside the rule; module 3.5's *Smart Rules* slide has a job-level `when: manual`. CI Lint showed GitLab accepts both and the job is manual. The notes put `when` inside the rule (unambiguous, with its own `allow_failure`).
+4. **The complete `.gitlab-ci.yml` (module 3.5)** is abridged on the slides, and the slide itself warns against copying it. Chapter 13 has the whole file assembled from my jobs.
+5. **The fallback version in `build.gradle`**: the slide has `'0.0.1-SNAPSHOT'`, the project `project.version` (`1.0.0-SNAPSHOT`) — the version the `COPY` in the `Dockerfile` relies on.
+6. **My `Dockerfile`**: a separate `RUN unset HTTP_PROXY …` has no effect (a new shell for every `RUN`). The first version passed `--network host` to Gradle, a Docker option Gradle doesn't know — fixed by the commit *fix: Dockerfile*.
+7. **npm publish (module 1.4)** — the lines were cut off on the slide. The end of the command (`_authToken=${ARTIFACTORY_TOKEN}`, the registry path) is filled in from the usual form.
+8. **Kaniko** — the slides recommend it (`v1.22.0`). Added beyond the slides: Google's original repository has been archived since 2025.
+9. **Three ways to reduce repetition (module 1.3)** — the slide shows code for `default` and `extends` and only mentions YAML anchors. The merging difference (`extends` deep, the anchor `<<:` first level only) is added.
+10. **My final pipeline** has no build, test, or scans (commented out while debugging on day 3), and `publish` comes after the deploy. It's shown as it is, with a list of fixes. The stop job has the slide's `IMAGE_NAME` with `.../` — harmless for deleting.
+11. **Why the test passed for Klaus and not in CI (module 1.3)** — the slide leaves it for discussion. The answer in chapter 3 builds on the comment in the test (the number of machines depends on other tests) and is my interpretation.

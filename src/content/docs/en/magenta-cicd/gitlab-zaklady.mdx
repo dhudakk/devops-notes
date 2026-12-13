@@ -1,0 +1,263 @@
+---
+title: GitLab — Groups, Branches, and Variables
+description: Module 1.2 — the group and project hierarchy, roles and inherited permissions, an Owner in every subgroup, the feature branch workflow, protected branches, Git over SSH, moving TeleCoffee into GitLab, and CI/CD variables (where, types, predefined).
+kind: chapter
+day: 1
+sidebar:
+  order: 2
+  label: 02 · Groups, branches, variables
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+import Pipeline from '../../../../components/Pipeline.astro';
+
+<KeyPoints>
+- A **group** is an organisational container — its permissions, variables, and runners apply to everything inside. A **project** = a Git repository + CI/CD + issues + wiki + container registry. Top-level groups are ordered through the CI/CD Portal.
+- Permissions are **inherited downwards**. Roles: Guest → Reporter → Developer (push to unprotected branches, MRs) → Maintainer (protected branches, settings) → Owner (everything). Every (sub)group should have **at least one, better two Owners**.
+- **Feature branch workflow**: branch from `main` → commits → push → merge request → review + green pipeline → merge. Nobody pushes to `main` directly (**protected branch**).
+- Secrets belong in **CI/CD variables** (group or project), not in the repository. **Masked** = hidden in the job log, **Protected** = only on protected branches/tags, **Environment scope** = only for a given environment.
+- GitGuardian scans every repository — a hardcoded secret will be found and reported.
+</KeyPoints>
+
+Module 1.2 *GitLab Fundamentals* (60 min, beginner). The first hands-on part of the workshop: TeleCoffee gets into Git and GitLab.
+
+## Hierarchy: groups and projects
+
+```text
+Top-Level Group                  ← ordered via the CI/CD Portal
+├── Subgroup: team-alpha
+│   ├── Project: backend-service
+│   ├── Project: frontend-app
+│   └── Project: infrastructure
+├── Subgroup: team-beta
+│   └── Project: data-pipeline
+└── Project: shared-templates
+```
+
+- **Group** — an organisational container. Permissions, variables, and runners are shared with everything inside.
+- **Project** — a Git repository + CI/CD + issues + wiki + container registry.
+
+In the workshop each team had a subgroup inside the training group, and in it every participant had their own project `<name>`.
+
+### Access rights and inheritance
+
+Permissions flow **downwards** — a role granted on a group applies to every project inside it. The slide's example: Anna is Maintainer of the top-level group, Bob and Charlie are Developers in `team-alpha` → in the `backend` and `frontend` projects Anna is Maintainer, Bob and Charlie are Developers.
+
+| Role | Key permissions |
+| --- | --- |
+| Guest | view issues, read the wiki |
+| Reporter | pull code, view pipelines |
+| Developer | push to **unprotected** branches, create MRs |
+| Maintainer | push to **protected** branches, manage project settings |
+| Owner | full control including destructive operations |
+
+### Rule: one Owner per (sub)group
+
+Only an **Owner** can add and remove members and change roles, create subgroups and transfer projects, manage group-level CI/CD variables and runners, enable group features (e.g. GitLab Duo), and delete the group. Owner rights inherited from the top-level group aren't enough for day-to-day work — a team without its own Owner has to escalate to the top-level Owner for every change.
+
+- How: **subgroup → Manage → Members → Invite members → role Owner**.
+- The Magenta CICD terms of use make Owners responsible for role assignment, regular access reviews, and fixing GitGuardian findings. A group without an Owner has no accountable person.
+- Good practice: **at least two Owners** — one is a single point of failure (holidays, sickness, leavers).
+
+## Feature branch workflow
+
+<Pipeline steps={['branch from main', 'commits', 'push branch', 'merge request', 'review + CI', 'merge to main']} />
+
+```bash title="Essential commands (from the slides)"
+# Clone a project
+git clone git@<gitlab>:training/team-alpha/my-project.git
+
+# Create and switch to a new branch
+git checkout -b feature/add-build-stage
+
+# Stage and commit changes
+git add .
+git commit -m "Add build stage to pipeline"
+
+# Push the branch to GitLab
+git push origin feature/add-build-stage
+
+# Update your branch with the latest main
+git fetch origin
+git rebase origin/main
+```
+
+For beginners the slide recommends the game [Oh My Git! ↗](https://ohmygit.org) (30 minutes, free). Git in depth is the [Git](/devops-notes/en/git/) course.
+
+### Protected branches
+
+`main` is **never pushed to directly**. **Settings → Repository → Protected branches**:
+
+| Setting for `main` | Recommendation |
+| --- | --- |
+| Allowed to merge | Maintainers |
+| Allowed to push | No one |
+| Require approval | 1+ approver |
+| Pipeline must succeed | yes |
+
+It protects against force-pushing (rewriting history), direct pushes without an MR, accidental deletion, and bypassing code review. (The pipeline and approvals are configured for merge requests — [05 · Merge requests](/devops-notes/en/magenta-cicd/merge-requesty/).)
+
+## Git over SSH
+
+The training host is on the intranet, where GitLab accepts SSH — no token needed:
+
+```bash
+git config --global user.name "<Your Name>"
+git config --global user.email "<your-email>"
+ssh-keygen -t ed25519 -C "<your-email> training host"
+cat ~/.ssh/id_ed25519.pub
+```
+
+Paste the public key in GitLab: **avatar → Edit profile → SSH Keys → Add new key** (with an expiration date). Check:
+
+```bash
+ssh -T git@<gitlab>    # → Welcome to GitLab, @<you>!
+```
+
+Create a **new** key — `~/.ssh/id_rsa` on the host is your login key for the host, don't reuse it.
+
+## Moving TeleCoffee into GitLab
+
+TeleCoffee isn't in Git yet — it's a folder on the host. Three ways to get code into GitLab:
+
+| Approach | When |
+| --- | --- |
+| `git init` + push | existing code not yet in Git (this workshop) |
+| a branch in the same project | team members collaborating on one project |
+| fork (a copy in your namespace) | contributing to someone else's existing project |
+
+```bash
+cd ~/telecoffee
+git init -b main && git add . && git commit -m "Import TeleCoffee starter"
+# create an EMPTY project in your team subgroup, then:
+git remote add origin git@<gitlab>:<group>/<project>.git
+git push -u origin main
+```
+
+Create the GitLab project **empty (no README)** — otherwise the first `git push` hits a conflict (the remote branch has a commit the local one doesn't).
+
+### Workshop task (Exercise 1.1)
+
+**A — run it:** SSH to the training host and
+
+```bash
+SERVER_PORT=<your-port> ./gradlew bootRun --no-daemon
+```
+
+Then `http://<host>:<your-port>` → the Fleet Dashboard. Several people share the host, hence your own port (30000–32767; only those are reachable from the browser) — with the default 8080 you get *Port 8080 was already in use*. `--no-daemon` is a must: without it every Gradle command leaves a background daemon JVM (~1 GB) running, and with a full room the host runs out of memory. Stop the app with Ctrl+C when you're done.
+
+**B — onboard it:** your SSH key into GitLab, `git init -b main`, push to a new empty project in the team subgroup, create your own feature branch. My project's first commit is *Initial version* (morning of 11 Nov 2026).
+
+## CI/CD variables
+
+### Where to set them
+
+| Location | Scope | Use |
+| --- | --- | --- |
+| **Group → Settings → CI/CD → Variables** | every project in the group | shared credentials, URLs |
+| **Project → Settings → CI/CD → Variables** | one project | project-specific secrets |
+| `.gitlab-ci.yml` (`variables:`) | the pipeline | **non-sensitive** defaults |
+
+Variable flags:
+
+- **Masked** — the value is hidden in job logs. For tokens.
+- **Protected** — available only in pipelines on **protected** branches and tags.
+- **Environment scope** — the variable applies only to a given environment (e.g. `staging`). Used in [11 · Environments](/devops-notes/en/magenta-cicd/prostredia/).
+
+A variable can also be of type **File** — GitLab writes the value to a temporary file and the variable holds its **path** (used for the kubeconfig on day 3).
+
+### Do's and don'ts
+
+```yaml title="❌ BAD: a secret committed to the repo"
+variables:
+  ARTIFACTORY_TOKEN: "<token>"        # a token written into .gitlab-ci.yml
+  DB_PASSWORD: "TeleCoffee2019!"
+```
+
+Right: the token as a masked (and protected) variable in the group or project settings, and only the reference `$ARTIFACTORY_TOKEN` in `.gitlab-ci.yml`. **GitGuardian scans every company repository** — hardcoded secrets are detected and reported ([06 · Security scanning](/devops-notes/en/magenta-cicd/bezpecnost/#gitguardian)).
+
+### Predefined variables
+
+GitLab provides these in every job:
+
+| Variable | Value |
+| --- | --- |
+| `CI_COMMIT_SHA` | full commit hash |
+| `CI_COMMIT_SHORT_SHA` | short commit hash (8 characters) |
+| `CI_PIPELINE_ID` | unique pipeline number |
+| `CI_PROJECT_NAME` | project name |
+| `CI_REGISTRY_IMAGE` | the project's container registry path |
+| `CI_MERGE_REQUEST_IID` | MR number (in an MR pipeline) |
+| `CI_DEFAULT_BRANCH` | usually `main` |
+
+Full list: [Predefined CI/CD variables ↗](https://docs.gitlab.com/ci/variables/predefined_variables/).
+
+## Test yourself
+
+<Question q="What is the difference between a group and a project in GitLab?">
+A **group** is an organising container — its members, variables, and runners apply to everything inside. A **project** is a concrete repository with CI/CD, issues, a wiki, and a container registry.
+</Question>
+
+<Question q="Anna is Maintainer of the top-level group. What role does she have in a project in the team-alpha subgroup?">
+Maintainer — permissions are inherited down to every subgroup and project.
+</Question>
+
+<Question q="Why isn't it enough that the team sits under a top-level group with an Owner?">
+Inherited Owner rights belong to the top-level Owner only. A team without its own Owner can't add a member, change a role, or set a group variable by itself — every change needs escalation. And there is no accountable person (roles, access reviews, GitGuardian findings).
+</Question>
+
+<Question q="Why is the project created without a README when importing existing code?">
+With a README the remote `main` would have a commit the local repository doesn't, and the first `git push` would be rejected (the histories diverge).
+</Question>
+
+<Question q="What do Masked and Protected do on a CI/CD variable?">
+**Masked** hides the value in the job log. **Protected** gives the variable only to pipelines on protected branches and tags — a feature branch won't see it.
+</Question>
+
+<Question q="Where does the Artifactory URL go, and where the Artifactory token?">
+The URL isn't sensitive — it can live in `variables:` in `.gitlab-ci.yml`. The token belongs in a CI/CD variable (masked, ideally protected) in the group or project settings.
+</Question>
+
+## Exercises
+
+### 2.1 · Move an existing folder into GitLab
+
+You have a folder `~/app` with files, not in Git, and an empty project `git@<gitlab>:<group>/app.git`. Write the commands: initialise with branch `main`, first commit, connect to GitLab, push, and create your own branch `feature/<name>`, which you push too.
+
+<p class="practises">Practises: `git init -b`, `git remote add`, `git push -u`, a feature branch.</p>
+
+<Solution>
+```bash
+cd ~/app
+git init -b main
+git add .
+git commit -m "Import app"
+git remote add origin git@<gitlab>:<group>/app.git
+git push -u origin main
+git checkout -b feature/<name>
+git push -u origin feature/<name>
+```
+
+You can try the whole thing locally too: instead of GitLab use a bare repository `git init --bare /tmp/app.git` and `git remote add origin /tmp/app.git`.
+</Solution>
+
+### 2.2 · Fix the variables
+
+`.gitlab-ci.yml` contains:
+
+```yaml
+variables:
+  ARTIFACTORY_URL: "https://<artifactory>"
+  ARTIFACTORY_TOKEN: "<token>"
+  ARTIFACTORY_REPO: "<team>-maven-local"
+```
+
+What can stay, what has to move and with which flags? And what do you do about a token that is already in the Git history?
+
+<p class="practises">Practises: CI/CD variables, Masked, Protected, rotating a secret.</p>
+
+<Solution>
+`ARTIFACTORY_URL` and `ARTIFACTORY_REPO` aren't secrets — they can stay. Delete `ARTIFACTORY_TOKEN` from the file and set it as a project or group CI/CD variable with **Masked** (and **Protected** if you only publish from `main`). A token that was committed is **exposed** even after deletion (it stays in the history) — **revoke it and issue a new one** (rotate it) right away.
+</Solution>

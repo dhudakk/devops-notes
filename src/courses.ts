@@ -94,6 +94,16 @@ export const courses: Course[] = [
     },
   },
   {
+    id: 'magenta-cicd',
+    abbr: 'MC',
+    status: 'active',
+    label: { sk: 'Magenta CI/CD workshop', en: 'Magenta CI/CD Workshop' },
+    summary: {
+      sk: 'Trojdňový hands-on workshop na firemnej platforme Magenta CICD: aplikácia TeleCoffee od Gitu po Kubernetes — build a test v GitLab CI, publikovanie do Artifactory, merge requesty, bezpečnostné skeny, Docker obraz cez Kaniko, organizácia pipeline, nasadenie na CaaS, prostredia so Stop tlačidlom a Keysmith namiesto uložených tokenov.',
+      en: 'A three-day hands-on workshop on the company Magenta CICD platform: the TeleCoffee app from Git to Kubernetes — build and test in GitLab CI, publishing to Artifactory, merge requests, security scans, a Docker image with Kaniko, organising the pipeline, deploying to CaaS, environments with a Stop button, and Keysmith instead of stored tokens.',
+    },
+  },
+  {
     id: 'ansible',
     abbr: 'An',
     status: 'active',

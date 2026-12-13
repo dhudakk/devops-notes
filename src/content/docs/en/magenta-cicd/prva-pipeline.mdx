@@ -1,0 +1,351 @@
+---
+title: The First Pipeline — Build and Test
+description: Module 1.3 — the Artifactory image mirror, a minimal pipeline, the structure of .gitlab-ci.yml, stages and parallel jobs, job anatomy, runners on Kubernetes, default and extends, artifacts and the JUnit report, a red test and its fix.
+kind: chapter
+day: 1
+sidebar:
+  order: 3
+  label: 03 · First pipeline
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+import Pipeline from '../../../../components/Pipeline.astro';
+
+<KeyPoints>
+- Magenta CICD runners **can't reach Docker Hub**. Every image goes through the **mirror** `<mirror>/hub.docker.com/<image>:<tag>`. Without the prefix the job fails with `ImagePullBackOff`.
+- Stages run **one after another**, jobs in the same stage run **in parallel**. Each job runs in a **fresh container** (a pod on Kubernetes) that is thrown away afterwards. The runner is picked with `tags`.
+- Repetition goes away with **`default:`** (for all jobs) or **`extends:`** with a hidden job `.name` (for a group of jobs). `extends` beats YAML anchors.
+- **Artifacts** pass files between stages. A job automatically downloads the artifacts of **all earlier stages**. `reports: junit` shows test results in GitLab and in the MR; `when: always` uploads them even on failure.
+- The first red test isn't a workshop mistake: the test assumed exactly 3 machines and CI had 6. CI exposed a **brittle test**.
+</KeyPoints>
+
+Module 1.3 *Your First Pipeline: Build & Test* (75 min, beginner). Goal: the first `.gitlab-ci.yml` for TeleCoffee (Gradle, Java 17).
+
+## Image mirror — read this first
+
+Magenta CICD runners **cannot pull from Docker Hub directly**. Always use the trusted Artifactory mirror:
+
+```text
+<mirror>/hub.docker.com/<image>:<tag>
+```
+
+```yaml
+image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+image: <mirror>/hub.docker.com/node:20-bookworm
+image: <mirror>/hub.docker.com/python:3.12-slim
+```
+
+*Forget the prefix? Job fails with `ImagePullBackOff`. We've all done it.* (from the slides). Other registries are mirrored the same way (`gcr.io/…`, `quay.io/…`, `ghcr.io/…`) — for example the Kaniko image on day 2. In these notes `<mirror>` is the address of the Artifactory mirror.
+
+## The minimal pipeline
+
+```yaml title=".gitlab-ci.yml"
+stages:
+  - build
+  - test
+
+build-job:
+  stage: build
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  script:
+    - gradle assemble
+
+test-job:
+  stage: test
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  script:
+    - gradle test
+```
+
+*That's a complete, working CI pipeline. Everything from here is layering on conveniences.* (from the slides)
+
+### Structural map
+
+```yaml title=".gitlab-ci.yml — map"
+stages:          # ORDER of stages (left to right in the UI)
+  - build
+  - test
+  - deploy
+
+variables:       # global variables (available in all jobs)
+  KEY: "value"
+
+default:         # default settings applied to all jobs
+  image: ...
+  tags: [...]
+
+job-name:        # a job = a unit of work
+  stage: build
+  image: ...
+  script:        # REQUIRED — commands to run
+    - command1
+  artifacts:     # files for later stages
+    paths: [build/]
+```
+
+### Stages and parallelism
+
+<Pipeline steps={[['build-java', 'build-docs'], ['unit-test', 'lint'], 'deploy-app']} caption="The build, test, and deploy stages from the slide. Stages run sequentially — the next one starts only when the previous one succeeds. Jobs in the same stage run in parallel if runner capacity allows." />
+
+### Anatomy of a job
+
+```yaml
+my-job:
+  stage: build
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags:
+    - <runner-tag>            # which runner runs the job
+  before_script:              # runs before the main script
+    - echo "Setting up..."
+  script:                     # REQUIRED — main commands
+    - gradle build
+  after_script:               # always runs (even on failure)
+    - echo "Cleaning up..."
+  artifacts:                  # files to keep
+    paths:
+      - build/libs/*.jar
+    expire_in: 1 week
+```
+
+## Runners
+
+Where jobs actually run: the GitLab server keeps a job queue and **assigns** jobs to shared runners in a **Kubernetes cluster**. For each job the runner starts a **pod** with the job's image (e.g. `build-job` with `gradle:8.4-jdk17-alpine` and `gradle assemble`, next to it `test-job` with `gradle test`).
+
+- **Tags pick the runner** — the workshop uses one tag for the Kubernetes runners (`<runner-tag>` in these notes).
+- **A fresh container per job** — the pod is destroyed when the job ends, nothing persists between jobs. Hence artifacts (and cache, [09 · Organising the pipeline](/devops-notes/en/magenta-cicd/pokrocila-pipeline/#cache)).
+
+## DRY — don't repeat yourself
+
+```yaml title="❌ BAD: image and tags in every job"
+build-job:
+  stage: build
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+  script: [gradle assemble]
+
+test-job:
+  stage: test
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+  script: [gradle test]
+```
+
+The slide *Three Ways to Reduce Repetition* shows two of them in code and only mentions the third (YAML anchors `&`/`*`):
+
+```yaml title="✅ default — concise, applies to all jobs"
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+
+build-job:
+  stage: build
+  script: [gradle assemble]
+
+test-job:
+  stage: test
+  script: [gradle test]
+```
+
+```yaml title="✅ extends — best for groups of related jobs"
+.gradle-base:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+  before_script:
+    - export GRADLE_USER_HOME=$(pwd)/.gradle
+
+build-job:
+  extends: .gradle-base
+  stage: build
+  script: [gradle assemble]
+```
+
+A job whose name starts with a dot (`.gradle-base`) is **hidden** — it never runs on its own, it's a template. *Prefer `extends` over YAML anchors — clearer and supports deep merging* (from the slides): `extends` also merges nested keys (e.g. `variables`), while the anchor merge `<<: *x` merges the first level only.
+
+## Artifacts
+
+Every job runs in a fresh container. Files for the next stage must be saved as **artifacts**:
+
+```yaml
+build-job:
+  stage: build
+  script:
+    - gradle assemble
+  artifacts:
+    paths:
+      - build/libs/        # directory to preserve
+    expire_in: 1 day
+
+test-job:
+  stage: test
+  script:
+    - gradle test          # build/libs/ is auto-downloaded
+  artifacts:
+    reports:
+      junit: build/test-results/test/*.xml   # shows in the MR
+```
+
+No `needs` or `dependencies` required here — a job **automatically downloads the artifacts of every earlier stage**. You add `dependencies` only to **limit** what's downloaded, and `needs` for DAG pipelines ([09](/devops-notes/en/magenta-cicd/pokrocila-pipeline/#needs--dag)).
+
+| Type | Purpose |
+| --- | --- |
+| `paths` | generic files and directories |
+| `reports:junit` | test results — inline in the MR |
+| `reports:coverage_report` | code coverage — in the MR |
+| `reports:sast` | SAST findings → Security dashboard |
+| `reports:dependency_scanning` | vulnerable dependencies → Security dashboard |
+
+`when: always` uploads the artifacts **even when the job fails** — exactly what you want for test reports.
+
+## Workshop tasks
+
+### Exercise 1.2 — build stage
+
+```yaml title=".gitlab-ci.yml"
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+
+stages:
+  - build
+
+build:
+  stage: build
+  script:
+    - gradle assemble
+  artifacts:
+    paths: [build/libs/]
+    expire_in: 1 day
+```
+
+Done when the pipeline is green and the JAR can be downloaded from the job's artifacts.
+
+### Exercise 1.3 — test stage
+
+**Part A:** add a `test` stage with a JUnit report:
+
+```yaml
+stages:
+  - build
+  - test
+
+test:
+  stage: test
+  script:
+    - gradle test
+  artifacts:
+    reports:
+      junit: build/test-results/test/*.xml
+    when: always
+```
+
+*Expect this to go red. That's not a mistake — it's Part B.* One test fails, `filterByStatus()`. The JUnit report in GitLab (the pipeline's *Tests* tab):
+
+```text
+Expected: a collection with size <3>
+     but: collection size was <6>
+```
+
+The test hard-codes **exactly 3** ONLINE machines instead of checking what the endpoint does. CI catches this brittle assumption — a quick local run might not. *This is the first thing your pipeline ever told you that you didn't already know. That's the whole value of CI.* (from the slides)
+
+**Part B — the fix:**
+
+1. Open the failed job and read the **JUnit report in the UI**, not the raw log.
+2. Find `filterByStatus()` in `CoffeeMachineControllerTest.java`.
+3. Replace the brittle `hasSize(3)` with **behaviour** — the list isn't empty and every machine in it is ONLINE:
+
+```java title="CoffeeMachineControllerTest.java — filterByStatus()"
+        .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(1))))
+        .andExpect(jsonPath("$[*].status", everyItem(is("ONLINE"))));
+```
+
+4. Commit, push, and the pipeline turns green.
+
+In my project I made the fix on branch `fix/test-run` and merged it with a merge request (11 Nov, 12:48). The slide's discussion question: *why did this pass on Klaus's laptop and fail in CI?* The comment in the test hints at the answer: the number of machines at test time isn't 3 — it depends on what other tests added to the shared in-memory database and in which order they ran; locally only this test, or a different order, may have run. A test that depends on incidental state is brittle.
+
+At the end of day 1 (before publishing) my `.gitlab-ci.yml` had the `build`, `test`, and `publish` stages exactly as on the slides — `publish` is in [04 · Artifactory](/devops-notes/en/magenta-cicd/artifactory/).
+
+## Test yourself
+
+<Question q="Why does a job with `image: gradle:8.4-jdk17-alpine` fail on Magenta CICD, and how do you fix it?">
+The runners can't reach Docker Hub, so the image can't be pulled (`ImagePullBackOff`). It needs the mirror prefix: `image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine`.
+</Question>
+
+<Question q="Which job key is required?">
+`script` — the commands the job runs.
+</Question>
+
+<Question q="Jobs `build-java` and `build-docs` are in stage build, `unit-test` in stage test. How do they run?">
+`build-java` and `build-docs` in parallel (if a runner is free). `unit-test` starts only after **both** succeed — a stage waits for the whole previous stage.
+</Question>
+
+<Question q="A file created in the build job is missing in the test job. Why, and what do you do?">
+Every job runs in a fresh container that is discarded afterwards. Save the file in the build job as `artifacts: paths:`. The test job in a later stage downloads it automatically.
+</Question>
+
+<Question q="Why `when: always` on the JUnit report?">
+Artifacts are uploaded only on success by default. The report is most useful exactly when tests fail — `when: always` uploads it on failure too.
+</Question>
+
+<Question q="What is `.gradle-base` and why doesn't it run?">
+A hidden job (its name starts with a dot). GitLab doesn't run it — it's a template other jobs inherit with `extends: .gradle-base`.
+</Question>
+
+<Question q="What is the difference between `default:` and `extends:`?">
+`default:` applies to **every** job in the pipeline. `extends:` uses the template only in jobs that name it — good for a **group** of related jobs (e.g. all Gradle jobs but not Kaniko).
+</Question>
+
+## Exercises
+
+### 3.1 · Rewrite the pipeline with extends
+
+Rewrite the minimal pipeline (build + test, both with the mirrored Gradle image and the runner tag) so that `image`, `tags`, and `GRADLE_USER_HOME` are written only once in a hidden job. Build saves `build/libs/` for 1 day, test uploads the JUnit report even on failure.
+
+<p class="practises">Practises: hidden job, `extends`, `artifacts`, `reports: junit`, `when: always`.</p>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+stages: [build, test]
+
+.gradle-base:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+  variables:
+    GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
+
+build:
+  extends: .gradle-base
+  stage: build
+  script:
+    - gradle assemble
+  artifacts:
+    paths: [build/libs/]
+    expire_in: 1 day
+
+test:
+  extends: .gradle-base
+  stage: test
+  script:
+    - gradle test
+  artifacts:
+    reports:
+      junit: build/test-results/test/*.xml
+    when: always
+```
+</Solution>
+
+### 3.2 · Fix a brittle test
+
+A test of `GET /api/v1/machines?status=MAINTENANCE` checks `jsonPath("$", hasSize(2))`. Rewrite the assertions so they test the filter's behaviour, not the number of machines in the database.
+
+<p class="practises">Practises: behavioural assertions, `everyItem`, `greaterThanOrEqualTo`.</p>
+
+<Solution>
+```java
+        .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(1))))
+        .andExpect(jsonPath("$[*].status", everyItem(is("MAINTENANCE"))));
+```
+
+If the test prepares its own data (inserts a machine under maintenance), `greaterThanOrEqualTo(1)` always holds. The second assertion is what matters — the filter must not return a machine in another state.
+</Solution>

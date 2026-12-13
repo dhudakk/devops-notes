@@ -1,0 +1,351 @@
+---
+title: Prvá pipeline — build a test
+description: Modul 1.3 — zrkadlo obrazov v Artifactory, minimálna pipeline, štruktúra .gitlab-ci.yml, stage a paralelné joby, anatómia jobu, runnery na Kubernetes, default a extends, artefakty a JUnit report, červený test a jeho oprava.
+kind: chapter
+day: 1
+sidebar:
+  order: 3
+  label: 03 · Prvá pipeline
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+import Pipeline from '../../../components/Pipeline.astro';
+
+<KeyPoints>
+- Runnery Magenta CICD **nemajú prístup na Docker Hub**. Každý obraz ide cez **zrkadlo** `<mirror>/hub.docker.com/<image>:<tag>`. Bez prefixu job padne na `ImagePullBackOff`.
+- Stage bežia **za sebou**, joby v jednej stage **paralelne**. Každý job beží v **novom kontajneri** (pod na Kubernetes), po jobe sa zahodí. Runner sa vyberá cez `tags`.
+- Opakovanie odstráni **`default:`** (pre všetky joby) alebo **`extends:`** so skrytým jobom `.meno` (pre skupinu jobov). `extends` je lepší než YAML kotvy.
+- Súbory medzi stage odovzdávajú **artefakty**. Job si automaticky stiahne artefakty **všetkých skorších stage**. `reports: junit` ukáže výsledky testov v GitLabe aj v MR, `when: always` ich nahrá aj pri neúspechu.
+- Prvý červený test nie je chyba workshopu: test predpokladal presne 3 stroje, v CI ich bolo 6. CI odhalilo **krehký test**.
+</KeyPoints>
+
+Modul 1.3 *Your First Pipeline: Build & Test* (75 min, začiatočník). Cieľ: prvý `.gitlab-ci.yml` pre TeleCoffee (Gradle, Java 17).
+
+## Zrkadlo obrazov — prečítaj ako prvé
+
+Runnery Magenta CICD **nemôžu sťahovať priamo z Docker Hubu**. Vždy treba použiť dôveryhodné zrkadlo v Artifactory:
+
+```text
+<mirror>/hub.docker.com/<image>:<tag>
+```
+
+```yaml
+image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+image: <mirror>/hub.docker.com/node:20-bookworm
+image: <mirror>/hub.docker.com/python:3.12-slim
+```
+
+*Forget the prefix? Job fails with `ImagePullBackOff`. We've all done it.* (zo slajdov). Rovnako sa zrkadlia aj iné registre (`gcr.io/…`, `quay.io/…`, `ghcr.io/…`) — napríklad obraz Kaniko na 2. deň. `<mirror>` je v týchto poznámkach adresa zrkadla Artifactory.
+
+## Minimálna pipeline
+
+```yaml title=".gitlab-ci.yml"
+stages:
+  - build
+  - test
+
+build-job:
+  stage: build
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  script:
+    - gradle assemble
+
+test-job:
+  stage: test
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  script:
+    - gradle test
+```
+
+*That's a complete, working CI pipeline. Everything from here is layering on conveniences.* (zo slajdov)
+
+### Štruktúra súboru
+
+```yaml title=".gitlab-ci.yml — mapa"
+stages:          # PORADIE stage (v UI zľava doprava)
+  - build
+  - test
+  - deploy
+
+variables:       # globálne premenné (vo všetkých jobov)
+  KEY: "value"
+
+default:         # predvolené nastavenia pre všetky joby
+  image: ...
+  tags: [...]
+
+job-name:        # job = jednotka práce
+  stage: build
+  image: ...
+  script:        # POVINNÉ — príkazy
+    - command1
+  artifacts:     # súbory pre ďalšie stage
+    paths: [build/]
+```
+
+### Stage a paralelizmus
+
+<Pipeline steps={[['build-java', 'build-docs'], ['unit-test', 'lint'], 'deploy-app']} caption="Stage build, test, deploy zo slajdu. Stage bežia za sebou — ďalšia začne, až keď predošlá uspeje. Joby v jednej stage bežia paralelne, ak to dovolí kapacita runnerov." />
+
+### Anatómia jobu
+
+```yaml
+my-job:
+  stage: build
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags:
+    - <runner-tag>            # ktorý runner job vykoná
+  before_script:              # pred hlavným skriptom
+    - echo "Setting up..."
+  script:                     # POVINNÉ — hlavné príkazy
+    - gradle build
+  after_script:               # beží vždy (aj pri chybe)
+    - echo "Cleaning up..."
+  artifacts:                  # súbory, ktoré sa uchovajú
+    paths:
+      - build/libs/*.jar
+    expire_in: 1 week
+```
+
+## Runnery
+
+Kde joby naozaj bežia: GitLab server má frontu jobov a **priraďuje** ich zdieľaným runnerom v **Kubernetes klastri**. Pre každý job runner spustí **pod** s obrazom jobu (napr. `build-job` s `gradle:8.4-jdk17-alpine` a `gradle assemble`, vedľa `test-job` s `gradle test`).
+
+- **Runner sa vyberá cez `tags`** — na workshope jeden tag pre Kubernetes runnery (v poznámkach `<runner-tag>`).
+- **Nový kontajner pre každý job** — po skončení jobu sa pod zničí, medzi jobmi nič nezostane. Preto treba artefakty (a cache, [09 · Organizácia pipeline](/devops-notes/magenta-cicd/pokrocila-pipeline/#cache)).
+
+## DRY — neopakuj sa
+
+```yaml title="❌ ZLE: image a tags v každom jobe"
+build-job:
+  stage: build
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+  script: [gradle assemble]
+
+test-job:
+  stage: test
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+  script: [gradle test]
+```
+
+Slajd *Three Ways to Reduce Repetition* ukazuje dva spôsoby v kóde a tretí (YAML kotvy `&`/`*`) len spomína:
+
+```yaml title="✅ default — stručné, platí pre všetky joby"
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+
+build-job:
+  stage: build
+  script: [gradle assemble]
+
+test-job:
+  stage: test
+  script: [gradle test]
+```
+
+```yaml title="✅ extends — najlepšie pre skupiny príbuzných jobov"
+.gradle-base:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+  before_script:
+    - export GRADLE_USER_HOME=$(pwd)/.gradle
+
+build-job:
+  extends: .gradle-base
+  stage: build
+  script: [gradle assemble]
+```
+
+Job s bodkou na začiatku (`.gradle-base`) je **skrytý** — sám sa nespustí, slúži ako šablóna. *Prefer `extends` over YAML anchors — clearer and supports deep merging* (zo slajdov): `extends` zlúči aj vnorené kľúče (napr. `variables`), kotva `<<: *x` zlučuje len prvú úroveň.
+
+## Artefakty
+
+Každý job beží v novom kontajneri. Súbory pre ďalšiu stage treba uložiť ako **artefakty**:
+
+```yaml
+build-job:
+  stage: build
+  script:
+    - gradle assemble
+  artifacts:
+    paths:
+      - build/libs/        # priečinok, ktorý sa uchová
+    expire_in: 1 day
+
+test-job:
+  stage: test
+  script:
+    - gradle test          # build/libs/ sa stiahne automaticky
+  artifacts:
+    reports:
+      junit: build/test-results/test/*.xml   # zobrazí sa v MR
+```
+
+Netreba `needs` ani `dependencies` — job si **automaticky stiahne artefakty zo všetkých skorších stage**. `dependencies` sa pridá len na **obmedzenie** sťahovania, `needs` pri DAG pipeline ([09](/devops-notes/magenta-cicd/pokrocila-pipeline/#needs--dag)).
+
+| Typ | Na čo |
+| --- | --- |
+| `paths` | všeobecné súbory a priečinky |
+| `reports:junit` | výsledky testov — priamo v MR |
+| `reports:coverage_report` | pokrytie kódu — v MR |
+| `reports:sast` | nálezy SAST → Security dashboard |
+| `reports:dependency_scanning` | zraniteľné závislosti → Security dashboard |
+
+`when: always` nahrá artefakty **aj keď job zlyhá** — presne to chceš pri test reportoch.
+
+## Úlohy z workshopu
+
+### Exercise 1.2 — build stage
+
+```yaml title=".gitlab-ci.yml"
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+
+stages:
+  - build
+
+build:
+  stage: build
+  script:
+    - gradle assemble
+  artifacts:
+    paths: [build/libs/]
+    expire_in: 1 day
+```
+
+Hotovo, keď je pipeline zelená a JAR sa dá stiahnuť z artefaktov jobu.
+
+### Exercise 1.3 — test stage
+
+**Časť A:** pridaj stage `test` s JUnit reportom:
+
+```yaml
+stages:
+  - build
+  - test
+
+test:
+  stage: test
+  script:
+    - gradle test
+  artifacts:
+    reports:
+      junit: build/test-results/test/*.xml
+    when: always
+```
+
+*Expect this to go red. That's not a mistake — it's Part B.* Zlyhá jeden test, `filterByStatus()`. JUnit report v GitLabe (záložka *Tests* v pipeline):
+
+```text
+Expected: a collection with size <3>
+     but: collection size was <6>
+```
+
+Test natvrdo počíta s **presne 3** strojmi v stave ONLINE namiesto toho, aby overil, čo endpoint robí. CI túto krehkú predpoklad odhalí — rýchly lokálny beh nemusí. *This is the first thing your pipeline ever told you that you didn't already know. That's the whole value of CI.* (zo slajdov)
+
+**Časť B — oprava:**
+
+1. Otvor zlyhaný job a čítaj **JUnit report v UI**, nie surový log.
+2. Nájdi `filterByStatus()` v `CoffeeMachineControllerTest.java`.
+3. Krehkú podmienku `hasSize(3)` nahraď **správaním** — zoznam nie je prázdny a všetky stroje v ňom sú ONLINE:
+
+```java title="CoffeeMachineControllerTest.java — filterByStatus()"
+        .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(1))))
+        .andExpect(jsonPath("$[*].status", everyItem(is("ONLINE"))));
+```
+
+4. Commit, push, pipeline zozelenie.
+
+V mojom projekte som opravu spravil na vetve `fix/test-run` a zlúčil merge requestom (11. 11. o 12:48). Diskusná otázka zo slajdu: *prečo to prešlo na Klausovom notebooku a v CI nie?* Komentár v teste naznačuje odpoveď: počet strojov v čase testu nie je 3, ale závisí od toho, čo do zdieľanej databázy v pamäti pridali iné testy a v akom poradí bežali — lokálne mohol bežať len tento test alebo iné poradie. Test, ktorý závisí od náhodného stavu, je krehký.
+
+Na konci 1. dňa (pred publikovaním) mal môj `.gitlab-ci.yml` stage `build`, `test` a `publish` presne v tvare zo slajdov — `publish` je v [04 · Artifactory](/devops-notes/magenta-cicd/artifactory/).
+
+## Otestuj sa
+
+<Question q="Prečo job s `image: gradle:8.4-jdk17-alpine` na Magenta CICD zlyhá a ako to opravíš?">
+Runnery nemajú prístup na Docker Hub, obraz sa nestiahne (`ImagePullBackOff`). Treba prefix zrkadla: `image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine`.
+</Question>
+
+<Question q="Ktorý kľúč jobu je povinný?">
+`script` — príkazy, ktoré job vykoná.
+</Question>
+
+<Question q="Jobs `build-java` a `build-docs` sú v stage build, `unit-test` v stage test. Ako pobežia?">
+`build-java` a `build-docs` paralelne (ak je voľný runner). `unit-test` začne až po úspechu **oboch** — stage čaká na celú predošlú stage.
+</Question>
+
+<Question q="Súbor vytvorený v jobe build v test jobe chýba. Prečo a čo s tým?">
+Každý job beží v novom kontajneri a po jobe sa zahodí. Súbor treba v build jobe uložiť ako `artifacts: paths:`. Test job v neskoršej stage si ho stiahne automaticky.
+</Question>
+
+<Question q="Prečo pri JUnit reporte `when: always`?">
+Artefakty sa predvolene nahrávajú len pri úspechu. Report je najužitočnejší práve vtedy, keď testy padnú — `when: always` ho nahrá aj pri zlyhaní.
+</Question>
+
+<Question q="Čo je `.gradle-base` a prečo sa nespustí?">
+Skrytý job (meno začína bodkou). GitLab ho nespustí — je to šablóna, z ktorej iné joby dedia cez `extends: .gradle-base`.
+</Question>
+
+<Question q="Aký je rozdiel medzi `default:` a `extends:`?">
+`default:` platí pre **všetky** joby v pipeline. `extends:` použije šablónu len v jobe, ktorý ho uvedie — vhodné pre **skupinu** príbuzných jobov (napr. všetky Gradle joby, ale nie Kaniko).
+</Question>
+
+## Cvičenia
+
+### 3.1 · Prepíš pipeline s extends
+
+Prepíš minimálnu pipeline (build + test, obidve s Gradle obrazom zo zrkadla a tagom runnera) tak, aby sa `image`, `tags` a `GRADLE_USER_HOME` písali iba raz cez skrytý job. Build nech uloží `build/libs/` na 1 deň, test nech nahrá JUnit report aj pri chybe.
+
+<p class="practises">Precvičíš: skrytý job, `extends`, `artifacts`, `reports: junit`, `when: always`.</p>
+
+<Solution>
+```yaml title=".gitlab-ci.yml"
+stages: [build, test]
+
+.gradle-base:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+  variables:
+    GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
+
+build:
+  extends: .gradle-base
+  stage: build
+  script:
+    - gradle assemble
+  artifacts:
+    paths: [build/libs/]
+    expire_in: 1 day
+
+test:
+  extends: .gradle-base
+  stage: test
+  script:
+    - gradle test
+  artifacts:
+    reports:
+      junit: build/test-results/test/*.xml
+    when: always
+```
+</Solution>
+
+### 3.2 · Oprav krehký test
+
+Test endpointu `GET /api/v1/machines?status=MAINTENANCE` overuje `jsonPath("$", hasSize(2))`. Prepíš podmienky tak, aby testovali správanie filtra, nie počet strojov v databáze.
+
+<p class="practises">Precvičíš: behaviorálne asercie, `everyItem`, `greaterThanOrEqualTo`.</p>
+
+<Solution>
+```java
+        .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(1))))
+        .andExpect(jsonPath("$[*].status", everyItem(is("MAINTENANCE"))));
+```
+
+Ak test sám pripraví dáta (vloží stroj v údržbe), `greaterThanOrEqualTo(1)` platí vždy. Rozhoduje druhá podmienka — filter nesmie vrátiť stroj v inom stave.
+</Solution>
