@@ -1,0 +1,81 @@
+---
+import { getCollection } from 'astro:content';
+import { exerciseMinutes, formatMinutes, hrefOf, toLang } from '../lib/notes';
+
+/** Which prep page (tac/priprava/<id>) is done on which day, with its TAC minutes. */
+const days = [
+  ['git', 'docker'],
+  ['gitlab', 'kubernetes'],
+  ['ansible', 'terraform'],
+];
+
+const lang = toLang(Astro.locals.starlightRoute.lang);
+const text =
+  lang === 'en'
+    ? { day: 'Day', tool: 'Tool', count: 'Exercises', time: 'Time', total: 'All three days' }
+    : { day: 'Deň', tool: 'Nástroj', count: 'Cvičenia', time: 'Čas', total: 'Všetky tri dni' };
+
+const all = await getCollection('docs');
+const rows = days.map((ids, i) => {
+  const tools = ids.map((id) => {
+    const slug = `tac/priprava/${id}`;
+    const entry = (lang === 'en' && all.find((e) => e.id === `en/${slug}`)) || all.find((e) => e.id === slug);
+    if (!entry) throw new Error(`Missing prep page ${slug}`);
+    const minutes = exerciseMinutes(entry.body);
+    return {
+      label: entry.data.title.replace(/ – príprava$| prep$/, ''),
+      href: hrefOf(slug, lang),
+      count: minutes.length,
+      total: minutes.reduce((a, b) => a + b, 0),
+    };
+  });
+  return { day: i + 1, tools, total: tools.reduce((a, t) => a + t.total, 0) };
+});
+const count = rows.flatMap((r) => r.tools).reduce((a, t) => a + t.count, 0);
+const total = rows.reduce((a, r) => a + r.total, 0);
+---
+
+<table>
+  <thead>
+    <tr>
+      <th>{text.day}</th>
+      <th>{text.tool}</th>
+      <th>{text.count}</th>
+      <th>{text.time}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {
+      rows.map((row) =>
+        row.tools.map((tool, i) => (
+          <tr>
+            {i === 0 && (
+              <td rowspan={row.tools.length}>
+                <strong>{row.day}</strong>
+                <br />~{formatMinutes(row.total)}
+              </td>
+            )}
+            <td>
+              <a href={tool.href}>{tool.label}</a>
+            </td>
+            <td>{tool.count}</td>
+            <td>~{formatMinutes(tool.total)}</td>
+          </tr>
+        )),
+      )
+    }
+  </tbody>
+  <tfoot>
+    <tr>
+      <td colspan="2">
+        <strong>{text.total}</strong>
+      </td>
+      <td>
+        <strong>{count}</strong>
+      </td>
+      <td>
+        <strong>~{formatMinutes(total)}</strong>
+      </td>
+    </tr>
+  </tfoot>
+</table>

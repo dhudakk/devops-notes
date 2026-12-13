@@ -1,0 +1,78 @@
+---
+title: Príprava na skúšku
+description: Kratšia verzia stránky Cvičenia pre šesť úloh na TAC. Pri každom nástroji výber cvičení v poradí kurzu, od základov, spolu približne 11 hodín na tri dni. Aj ako si pripraviť prostredie.
+kind: tac
+sidebar:
+  order: 0
+  label: Prehľad
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import PrepTable from '../../../../components/PrepTable.astro';
+
+<KeyPoints>
+- Je to kratšia verzia stránky [Cvičenia](/devops-notes/cvicenia/): pri každom nástroji iba cvičenia, ktoré zodpovedajú úlohám na TAC.
+- Cvičenia idú **v poradí kapitol kurzu**, od základov k náročnejším. Rob ich za sebou.
+- Spolu približne **11 hodín**, rozdelené na tri dni. Pri každom cvičení je odhad času, zadanie aj riešenie.
+</KeyPoints>
+
+<PrepTable />
+
+Časy sú odhady pre niekoho, kto látku z kurzu pozná a píše riešenie sám. Keď ti cvičenie trvá oveľa dlhšie, vráť sa ku kapitole, z ktorej je (odkaz je nad každou skupinou cvičení).
+
+## Ako na to
+
+1. **Pred nástrojom** si prelistuj jeho [kostru](/devops-notes/tac/), aby si vedel, čo kde nájdeš.
+2. **Cvičenia rob za sebou** a riešenie otvor, až keď máš vlastné. Keď sa zasekneš na viac ako päť minút, pozri riešenie, pochop ho a napíš znova sám.
+3. **Chyby si zapisuj** jedným riadkom. Tretí deň večer si ich prečítaj — to je tvoj osobný ťahák na skúšku.
+
+## Prostredie
+
+Všetko pobeží na tvojom počítači. Na GitLab potrebuješ projekt s runnerom — v Magenta CI/CD (obrazy zo zrkadla `<mirror>/hub.docker.com/…`, tag runnera) alebo na gitlab.com.
+
+```bash title="Nástroje (macOS)" wrap
+brew install kubectl k3d ansible hashicorp/tap/terraform
+# Docker Desktop (alebo Colima) musí bežať
+docker run --rm hello-world
+k3d cluster create tac          # Kubernetes (K3s) v Dockeri, ako na kurze
+kubectl get nodes
+terraform version
+```
+
+Na Ansible stačia tri kontajnery Ubuntu namiesto virtuálok. Ansible sa k nim pripája cez Docker, nie cez SSH:
+
+```bash title="Hosty pre Ansible" wrap
+for h in web1 web2 db1; do
+  docker run -d --name $h ubuntu:24.04 sleep infinity
+  docker exec $h sh -c 'apt-get update && apt-get install -y python3 sudo'
+done
+```
+
+```ini title="hosts" wrap
+[web]
+web1
+web2
+
+[db]
+db1
+
+[all:vars]
+ansible_connection=community.docker.docker
+```
+
+`ansible all -m ping` má vrátiť `pong` z troch hostov. Mená hostov a skupín v cvičeniach (`ubuntu`, `webservers`, …) si prispôsob. V kontajneri nebeží systemd, takže modul `service` tu nefunguje — vybrané cvičenia ho nepotrebujú.
+
+Ďalšie drobnosti:
+
+- Pri Git cvičeniach s „druhým clonom“ naklonuj ten istý projekt ešte raz do iného priečinka: `git clone <url> kolega`.
+- Wheel pre Docker 12.2 a 13.1 stiahneš podľa kapitoly [Balenie aplikácie](/devops-notes/docker/balenie-aplikacie/).
+- Terraform beží lokálne s providerom `hashicorp/local`. Pri 4.2 (VM v OTC) stačí `terraform init` a `terraform validate` — bez prístupu do cloudu `plan` neprejde.
+
+## Čo sa do výberu nedostalo
+
+- **Teória a otázky na premýšľanie** — na skúške sú iba praktické úlohy.
+- **Inštalácia a infraštruktúra** — vlastný runner, SSH kľúče, AWX, Portainer, vlastný register. Na TAC je prostredie pripravené.
+- **Cvičenia, ktoré potrebujú cloud alebo stroje z kurzu** (disky a load balancer v OTC, RHEL).
+- **Dlhé nadstavby** (Ansible rola `mariadb_conf`, perzistencia v Kubernetes, Ingress) — užitočné, ale na základnú úroveň skúšky sa neoplatia v pomere k času.
+
+Všetky sú stále na stránke [Cvičenia](/devops-notes/cvicenia/).

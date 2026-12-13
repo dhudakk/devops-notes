@@ -20,6 +20,7 @@ export interface Course {
  */
 export const sectionLabels: Record<string, { sk: string; en: string }> = {
   mudrosti: { sk: 'Mirekove múdrosti', en: "Mirek's wisdoms" },
+  priprava: { sk: 'Príprava', en: 'Prep' },
 };
 
 export const courses: Course[] = [
