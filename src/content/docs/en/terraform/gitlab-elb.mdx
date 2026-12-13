@@ -1,0 +1,371 @@
+---
+title: GitLab — the load balancer, job order, and cleanup
+description: The load balancer in the pipeline (manifest/04-elb), ordering with needs and optional, needs vs. dependencies, moving from two directories to one with for_each (03-multiple-instances), unhealthy members and re-creating the load balancer, the final .gitlab-ci.yml, deleting everything, and manual changes outside Terraform.
+kind: chapter
+day: 4
+sidebar:
+  order: 14
+  label: 14 · Load balancer in CI
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+import Question from '../../../../components/Question.astro';
+import Solution from '../../../../components/Solution.astro';
+import Pipeline from '../../../../components/Pipeline.astro';
+
+<KeyPoints>
+- The load balancer is another directory, **`manifest/04-elb`** (`provider.tf` and `backend.tf` from the repository, `locals.tf` and `elb.tf` from the bastion), with its own `plan_elb` and `apply_elb` stages.
+- The load balancer plan must **wait for the VM apply**: `needs: [{ job: apply:…, optional: true }]`. `optional` avoids an error when the VM job isn't in the pipeline (a change only in the ELB).
+- **`needs`** is newer and more powerful than `dependencies` — it controls the order and the artifact downloads. In new code only `needs` (and `rules` instead of `only`).
+- Moving to one directory with `for_each`: first **delete** the VMs in `01`/`02` (free the IPs), then create `03-multiple-instances`, and only at the end comment out the old jobs.
+- Load balancer members *unhealthy* after the VMs are re-created → **re-create the load balancer** (comment out/uncomment `elb.tf`, or `-replace`). At the end of the course: delete `03` and the ELB in the pipeline, then **`terraform destroy` in `00-tenant-base`** on the bastion.
+</KeyPoints>
+
+## The load balancer in the pipeline
+
+First both VMs are deleted in the pipeline (comment out `instance.tf` in `01` and `02` → merge request → apply). The task simulates a deployment from scratch: VMs first, then the load balancer.
+
+```text
+manifest/04-elb/
+├── provider.tf   ← from 01/02 (empty provider, credentials from CI/CD variables)
+├── backend.tf    ← from 01/02, a NEW UUID
+├── locals.tf     ← from the bastion (05-elb-apache), weight = 1 for both nodes
+└── elb.tf        ← from the bastion, unchanged (except names)
+```
+
+`provider.tf` and `backend.tf` are the same for a VM, a load balancer, or a database. To Terraform everything is a resource, and the `opentelekomcloud` provider can do everything OTC offers. Only the `key` in the backend changes.
+
+Before pushing, **uncomment** `instance.tf` in both `01` and `02` — so one pipeline creates the VMs and the load balancer.
+
+```yaml title=".gitlab-ci.yml (additions)"
+stages:
+  - plan_vm
+  - apply_vm
+  - plan_elb
+  - apply_elb
+
+plan:elb:
+  stage: plan_elb
+  script:
+    - cd ./manifest/04-elb
+    - terraform init
+    - terraform plan -out=$PLAN
+  artifacts:
+    paths:
+      - ./manifest/04-elb/$PLAN
+  needs:
+    - job: apply:01-simple_instance
+      optional: true
+    - job: apply:02-simple_instance
+      optional: true
+  only:
+    changes:
+      - manifest/04-elb/**/*
+    refs:
+      - merge_requests
+      - main
+
+apply:elb:
+  stage: apply_elb
+  script:
+    - cd ./manifest/04-elb
+    - terraform init
+    - terraform apply -input=false $PLAN
+    - terraform state list
+  needs:
+    - plan:elb
+  when: manual
+  only:
+    changes:
+      - manifest/04-elb/**/*
+    refs:
+      - main
+```
+
+<Pipeline steps={[['plan:01', 'plan:02'], ['apply:01', 'apply:02'], 'plan:elb', 'apply:elb']} caption="On main: the VM plans in parallel, the VM applies in parallel (manual), the load balancer plan only after them, finally a manual apply." />
+
+- **`needs` with `job`** — `plan:elb` starts only when `apply:01-…` and `apply:02-…` have finished. Without it the load balancer plan (and then apply) would run in parallel with the VM plans. Someone would click apply on the ELB before the VMs, and the load balancer would point at IPs where nothing runs yet. The pipeline should be **foolproof** — don't rely on colleagues clicking in the right order.
+- **`optional: true`** — if the `apply:…` job **isn't** in the pipeline (only `04-elb` changed, so the VM jobs weren't created because of `only: changes`), `needs` causes no configuration error and the load balancer plan starts right away.
+- The load balancer plan passes even if the VMs aren't running yet — it doesn't know. The apply would pass too; the health check would just report the members as *unhealthy*.
+- The job name in `needs` must match the job name exactly (one participant had `apply:03-…` as the job and `apply:03-instances` in `needs` → the ELB plan didn't wait).
+
+Check: the VMs show *Best training Ever* on their IPs; the load balancer on `http://<IP_ELB>:8080` alternates between them.
+
+### needs vs. dependencies
+
+A participant's question:
+
+| | `dependencies` | `needs` |
+| --- | --- | --- |
+| what it controls | only **which artifacts** are downloaded | the **order** (the job starts right after the listed jobs, even across stages) **and** the artifacts |
+| status | older, still valid | newer, recommended |
+
+Whatever goes through `dependencies` works with `needs`, not the other way round. Don't combine them in one job. In new code only `needs`. The lecturer had AI rewrite old code ("refactor `dependencies` to `needs`") — `only` can be turned into `rules` the same way.
+
+## One directory with for_each
+
+The last task: instead of two directories `01` and `02`, one **`03-multiple-instances`** with both VMs via `for_each` ([chapter 9](/devops-notes/en/terraform/for-each/)). The order:
+
+1. **Delete the VMs in `01` and `02`** — comment out `instance.tf`, merge request, apply. Otherwise the IPs are taken.
+2. **Create `manifest/03-multiple-instances`** — from the bastion's `02-multiple-instances-refactored`: `instances.tf`, `locals.tf` (only **two** IPs — the third is the load balancer VIP), `install-httpd-ubuntu.yml`, `index.html`. `provider.tf` and `backend.tf` (a new UUID) from `01`.
+3. The same edits as for `01`: `openstack_` → `opentelekomcloud_`, the disk as `…_blockstorage_volume_v2` without `enable_online_resize`, the disk attachment on v2, `user_data` commented out.
+4. In `.gitlab-ci.yml` the `plan:03-multiple-instances` and `apply:03-…` jobs, and `needs` in `plan:elb` on `apply:03-…`.
+5. Only once `01` and `02` are deleted: **comment out** their jobs in `.gitlab-ci.yml` (not delete — the history is in Git, but a comment is quicker). Whoever comments them out earlier has no way left to delete those VMs.
+
+It can be done in one pipeline too (run the `01`/`02` delete jobs first, `03` after). The lecturer recommends two steps.
+
+The load balancer needn't be deleted — while the VMs are gone it reports them *unhealthy*, and once they're back it should find them by itself.
+
+### Unhealthy members
+
+In practice, after the VMs were re-created the members stayed *unhealthy*, or the load balancer sent traffic to only one node although both pages worked. The lecturer had seen this before: **re-creating the load balancer** helped:
+
+1. comment out `elb.tf` → merge request → apply (*6 to destroy*),
+2. uncomment → merge request → apply. Add a fake commit in `03` too, so one pipeline shows the order `03` → `plan:elb` → `apply:elb`.
+
+**`terraform apply -replace=…`** (or the older `terraform taint`) would do it in one step. But the pipeline has no such command, and the lecturer's team uses it only rarely. Or play with the **weight** ([chapter 10](/devops-notes/en/terraform/elb/#weight-0-node-maintenance)). The lecturer added that it ought to work without this, but T Cloud "isn't the Mercedes of clouds".
+
+If an apply fails and you rerun it from an old pipeline, it may report *Saved plan is stale* — the state changed in the meantime. Run the **plan** again, then apply.
+
+## The final .gitlab-ci.yml
+
+This is what the file in my project looked like at the end of the course (the `01`/`02` jobs already removed). The `destroy:…` jobs, for deleting without commenting out code, aren't in the recording — they were added to the project afterwards:
+
+```yaml title=".gitlab-ci.yml"
+image:
+  name: $CI_REGISTRY_IMAGE/terraform:1.5.7-alpine
+
+variables:
+  PLAN: plan.tfplan
+  ANSIBLE_FORCE_COLOR: "true"
+
+stages:
+  - plan_vm
+  - apply_vm
+  - plan_elb
+  - apply_elb
+  - destroy
+
+plan:03-multiple-instances:
+  stage: plan_vm
+  script:
+    - cd ./manifest/03-multiple-instances
+    - terraform init
+    - terraform plan -out=$PLAN
+  artifacts:
+    paths:
+      - ./manifest/03-multiple-instances/$PLAN
+  only:
+    changes:
+      - manifest/03-multiple-instances/**/*
+    refs:
+      - merge_requests
+      - main
+
+apply:03-multiple-instances:
+  stage: apply_vm
+  script:
+    - cd ./manifest/03-multiple-instances
+    - cat "${SSH_PRIVATE_KEY}" > ~/.ssh/id_ed25519
+    - chmod 600 ~/.ssh/*
+    - terraform init
+    - terraform apply -input=false $PLAN
+    - terraform state list
+  needs:
+    - plan:03-multiple-instances
+  when: manual
+  only:
+    changes:
+      - manifest/03-multiple-instances/**/*
+    refs:
+      - main
+
+plan:elb:
+  stage: plan_elb
+  script:
+    - cd ./manifest/04-elb
+    - terraform init
+    - terraform plan -out=$PLAN
+  artifacts:
+    paths:
+      - ./manifest/04-elb/$PLAN
+  needs:
+    - job: apply:03-multiple-instances
+      optional: true
+  only:
+    changes:
+      - manifest/04-elb/**/*
+    refs:
+      - merge_requests
+      - main
+
+apply:elb:
+  stage: apply_elb
+  script:
+    - cd ./manifest/04-elb
+    - terraform init
+    - terraform apply -input=false $PLAN
+    - terraform state list
+  needs:
+    - plan:elb
+  when: manual
+  only:
+    changes:
+      - manifest/04-elb/**/*
+    refs:
+      - main
+
+destroy:03-multiple-instances:
+  stage: destroy
+  script:
+    - cd ./manifest/03-multiple-instances
+    - terraform init
+    - terraform plan -destroy
+    - terraform destroy -auto-approve -input=false
+  needs: []
+  when: manual
+  only:
+    changes:
+      - manifest/03-multiple-instances/**/*
+      - .gitlab-ci.yml
+    refs:
+      - main
+
+destroy:elb:
+  stage: destroy
+  script:
+    - cd ./manifest/04-elb
+    - terraform init
+    - terraform plan -destroy
+    - terraform destroy -auto-approve -input=false
+  needs: []
+  when: manual
+  only:
+    changes:
+      - manifest/04-elb/**/*
+      - .gitlab-ci.yml
+    refs:
+      - main
+```
+
+- **`destroy:…`** — a manual job: `plan -destroy` prints what will be deleted, and `destroy -auto-approve` deletes it (in CI there's nobody to type `yes`). `needs: []` — the job waits for nothing and can start immediately. Careful: the code stays unchanged, so the next `apply` creates everything again. The declarative way (commenting out) keeps code and reality in step.
+- When destroying, delete the load balancer first, then the VMs (or run both — the load balancer doesn't depend on the VMs, it would just be left without members).
+
+## Cleaning up at the end
+
+The lecturer asked everyone to **delete everything** after the course, because the exam runs in the same environment:
+
+1. In GitLab comment out `instances.tf` in `03` and `elb.tf` in `04` → merge request → apply (*10 to destroy*, *6 to destroy*). **Code is never deleted** — just uncomment it and in a month everything is back.
+2. Only then on the bastion: `cd ~/00-tenant-base && terraform destroy` — the keypair and security groups. Last, because the other projects' data sources read from them.
+
+Whoever doesn't delete leaves the lecturer to delete keypairs, security groups, and VMs by hand in the console. Access to the GitLab project and the bastion stayed with the participants for six months.
+
+### Manual changes outside Terraform
+
+Building things by hand in the console (60 machines from a list) reminds the lecturer of times when today you'd "get a warning letter" for it. Once something is created by hand, it's hard to get into Terraform — the lecturer's team tried **import**ing existing resources a few times and gave up. Better to delete the manual resource and create it again from code.
+
+You can **try** something by hand (add a rule to a security group, check with `nc`), but delete it right away and write it into the code. Otherwise a colleague adds the same thing to Terraform, it fails on the duplicate, and it becomes *"Terraform is bad"*.
+
+Terraform can manage Windows VMs too — the lecturer's team creates them this way.
+
+## Test yourself
+
+<Question q="Why does `plan:elb` have the `apply:…` jobs in `needs`, and what does `optional: true` do?">
+So the load balancer plan (and apply) runs only after the VMs are created — otherwise it could be created first and point at non-existent IPs. `optional: true` avoids a configuration error when the `apply:…` job isn't in the pipeline (a change only in `04-elb`).
+</Question>
+
+<Question q="What's the difference between `needs` and `dependencies`?">
+`dependencies` only sets which artifacts a job downloads. `needs` also sets the order (the job starts right after the listed ones, without waiting for the whole stage) and downloads their artifacts. `needs` is newer and recommended.
+</Question>
+
+<Question q="In what order do you move from `01` + `02` to `03-multiple-instances` with the same IPs?">
+First delete the VMs in `01` and `02` (comment out `instance.tf`, apply) to free the IPs. Then create `03` and its jobs. Only at the end comment out the `01`/`02` jobs in `.gitlab-ci.yml`.
+</Question>
+
+<Question q="After the VMs were re-created, the load balancer members are *unhealthy* though the pages on the VMs work. What do you do?">
+Re-create the load balancer — comment out `elb.tf`, apply (deletion), uncomment, apply. In one step: `terraform apply -replace=<address>`.
+</Question>
+
+<Question q="How does a `destroy:…` job (`terraform destroy -auto-approve`) differ from commenting out the code?">
+Destroy deletes the infrastructure, but the code stays — the next apply creates it again and the code doesn't match reality. Commenting out changes code and reality together and goes through a merge request with a plan.
+</Question>
+
+<Question q="Why is `00-tenant-base` deleted last?">
+It holds the keypair and security groups that the other projects read through data sources. As long as VMs and the load balancer exist, these must exist too.
+</Question>
+
+## Exercises
+
+### 14.1 · Job order, locally
+
+Without GitLab: in one directory create two `terraform_data` resources "vm" and "elb" so that "elb" is created only after "vm", although it doesn't refer to "vm" directly.
+
+<p class="practises">Practises: `depends_on` — Terraform's counterpart of `needs`.</p>
+
+<Solution>
+
+```hcl
+resource "terraform_data" "vm" {
+  input = "vm"
+}
+
+resource "terraform_data" "elb" {
+  input      = "elb"
+  depends_on = [terraform_data.vm]
+}
+```
+
+```bash
+terraform apply -auto-approve
+# terraform_data.vm: Creation complete…
+# terraform_data.elb: Creating…
+```
+
+Within one project, `depends_on` (or a reference) handles the order. Between projects (directories with their own state) the pipeline must handle it — `needs`.
+
+</Solution>
+
+### 14.2 · A pipeline with rules
+
+Rewrite `plan:elb` from `only` to `rules` with the same behaviour (merge request or `main`, only when `manifest/04-elb/` changes).
+
+<p class="practises">Practises: `rules`, `changes`, `needs` with `optional`.</p>
+
+<Solution>
+
+```yaml
+plan:elb:
+  stage: plan_elb
+  script:
+    - cd ./manifest/04-elb
+    - terraform init
+    - terraform plan -out=$PLAN
+  artifacts:
+    paths:
+      - ./manifest/04-elb/$PLAN
+  needs:
+    - job: apply:03-multiple-instances
+      optional: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH == "main"
+      changes:
+        - manifest/04-elb/**/*
+```
+
+</Solution>
+
+### 14.3 · The full cleanup
+
+Write the exact steps to delete everything from the course at the end (GitLab and the bastion) and what to check along the way.
+
+<p class="practises">Practises: declarative deletion, order, reading the plan.</p>
+
+<Solution>
+
+1. A branch from the current `main`. Comment out everything in `manifest/03-multiple-instances/instances.tf` and `manifest/04-elb/elb.tf`. Commit, push, merge request.
+2. Check the plans in the merge request: `03` → *10 to destroy*, ELB → *6 to destroy*, nothing else.
+3. Merge → on `main` ▶ apply both.
+4. On the bastion: `cd ~/00-tenant-base && terraform plan -destroy` (check: keypair, security group, rules) → `terraform destroy`.
+5. In the OTC console check that nothing with your name is left. The other bastion directories (`01`–`05`) were already deleted on day 3.
+
+</Solution>

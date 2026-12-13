@@ -23,6 +23,8 @@ Prístup do OTC pri písaní poznámok nebol. Odskúšané je lokálne s **Terra
 
 **Nespustené (deň 3):** všetko v GitLabe (nastavenia repozitára, build obrazu cez Kaniko, Container Registry, CI/CD premenné, pipeline, merge request, squash) a v OTC (load balancer, VM v pipeline, Apache, `access.log`). `Dockerfile` nie je postavený (lokálne nie je Docker). Je prepísaný zo snímky — koniec 16. riadku (`> /usr/local/bin/terraform && chmod +x …`) bol na obrazovke orezaný a je doplnený. Firemné zrkadlá (`FROM`, obraz Kaniko) sú nahradené verejnými (`alpine:3.24`, `gcr.io/kaniko-project/executor:v1.22.0-debug`). `.gitlab-ci.yml` z 3. dňa je zostavený z finálnej verzie (`project_dir`) bez jobov pre 4. deň.
 
+**Deň 4:** `validate` pre `manifest/03-multiple-instances` (`for_each` s `opentelekomcloud`) na 1.17.3 aj 1.5.7, cvičenie 14.1 (`depends_on`), `checkyaml` pre výsledný `.gitlab-ci.yml` a ukážky `retry`/`rules`. **Nespustené:** všetko v GitLabe a OTC (paralelné joby, `needs` s `optional`, Run pipeline, rebase, draft, load balancer a jeho nové vytvorenie, joby `destroy`, mazanie `00-tenant-base`). Výsledný `.gitlab-ci.yml` je z vlastného projektu (`project_dir`). Joby `destroy:…` v ňom sú, ale v zázname sa nerozoberali.
+
 **Nespustené (deň 1):** `apply` a `destroy` v OTC (keypair, security groupy, port, VM), chyba *failed to generate fingerprint*, SSH na VM, boot a cloud-init, konzola cloudu. Výstupy `apply` a plánu VM sú zo záznamu.
 :::
 
@@ -33,6 +35,7 @@ Prístup do OTC pri písaní poznámok nebol. Odskúšané je lokálne s **Terra
 | záznam 1. dňa (4 h 41 min; prestávka 00:40–01:00, obed 02:22–03:45; koniec skôr — VM nenabootovali) | prepis zvuku (Soniox), slajdy (00:01–00:28), snímky terminálu na kontrolu výstupov |
 | záznam 2. dňa (6 h 32 min; prestávky 01:00–01:19 a 05:14–05:28, obed 02:46–03:53) | prepis zvuku (Soniox), snímky terminálu (plán s `user_data`, výstup `remote-exec`) |
 | záznam 3. dňa (6 h 58 min; prestávky 01:21–01:42 a 05:06–05:22, obed 02:52–03:57) | prepis zvuku (Soniox), snímky (`Dockerfile`, `.gitlab-ci.yml` pre Kaniko, Container Registry) |
+| záznam 4. dňa (5 h 58 min; 00:06–00:31 samostatná práca bez komentára, prestávka 01:11–01:42, obed 02:57–03:58) | prepis zvuku (Soniox) |
 | súbory z bastion servera (vlastné) | `00-tenant-base`, `01-single-instance`, `02-multiple-instances` (+ `-refactored`), `03-single-instance_remote-exec`, `04-single-instance_local-exec`, `05-elb-apache` |
 | projekt z GitLabu (vlastný) | `.gitlab-ci.yml`, `manifest/01-simple_instance` … `04-elb` |
 | [Terraform Registry ↗](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs) | dokumentácia OpenStack providera, z ktorej lektor čítal argumenty |
@@ -55,6 +58,9 @@ Prístup do OTC pri písaní poznámok nebol. Odskúšané je lokálne s **Terra
 | [10 · Load balancer](/devops-notes/terraform/elb/) | deň 3 — záznam 01:42–01:55 (locals, resourcy load balancera, dokumentácia), 01:55–02:17 (provider `opentelekomcloud`, verzie, nový priečinok), 02:17–02:43 (`init`, plán, `apply`, overenie, obsadené IP, neaplikované `sg-http`, chyba s backendom), 02:44–02:51 (váha 0, `access.log`, destroy); kód z vlastných súborov (`05-elb-apache`) |
 | [11 · GitLab a Docker obraz](/devops-notes/terraform/gitlab-image/) | deň 3 — záznam 03:57–04:02 (chránená `main`, fast-forward), 04:02–04:07 (`Dockerfile`, Kaniko, Container Registry), 04:07–04:45 (vetva, push, runner failure, pravidlá, VS Code a Git Bash), 04:59–05:04 (rozšírenie HashiCorp, find in selection); `Dockerfile` a `.gitlab-ci.yml` zo snímok 04:11–04:14 |
 | [12 · Pipeline pre Terraform](/devops-notes/terraform/gitlab-pipeline/) | deň 3 — záznam 04:45–05:06 (vetva `first_vm`, štruktúra `manifest/`, provider z prostredia, backend, `instance.tf` na `opentelekomcloud`, locals), 05:22–05:41 (playbook s `index.html`, CI/CD premenné, kľúč ako File), 05:41–05:53 (`.gitlab-ci.yml`, `only`/`rules`, `user_data`), 05:53–06:11 (merge request, chyby v2 a `enable_online_resize`, cesta obrazu), 06:12–06:36 (review, squash, `fetch` a `reset --hard`, apply), 06:36–06:57 (zmazanie zakomentovaním); kód z vlastného projektu (`project_dir`) |
+
+| [13 · Viac projektov v pipeline](/devops-notes/terraform/gitlab-viac-projektov/) | deň 4 — záznam 00:00–00:06 (zadanie: druhá VM, paralelne), 00:31–01:42 (rovnaké mená VM, chýbajúce pipeline, `only: changes`, Run pipeline, fake commit, rebase, Git z príkazového riadku, zakomentovaný `instance.tf`, Git Graph), 01:49–01:56 (push -f, synchronizácia s `main`), 02:31–02:34 (tagy obrazov, `latest`), 02:47–02:56 (`git add -A`, draft, kľúč kolegu), 04:21–04:24 (commit ako snapshot, *Browse files*), 05:33–05:36 (runnery, retry, tagy) |
+| [14 · Load balancer v pipeline](/devops-notes/terraform/gitlab-elb/) | deň 4 — záznam 01:42–02:23 (zmazanie VM, `04-elb`, stage, `needs` s `optional`), 02:24–02:27 (`needs` vs. `dependencies`, `rules`), 02:27–02:47 (provider a backend všade rovnaké, obsadené IP), 03:58–04:21 (`03-multiple-instances`, poradie krokov), 04:24–05:11 (nezdraví členovia, nové vytvorenie ELB, taint, *plan is stale*), 05:28–05:42 (upratanie, `00-tenant-base`), 05:51–05:53 (ručné zmeny, import, Windows); výsledný `.gitlab-ci.yml` z vlastného projektu |
 
 ## Opravy
 
@@ -84,3 +90,7 @@ Prístup do OTC pri písaní poznámok nebol. Odskúšané je lokálne s **Terra
 - **`---` na začiatku `.gitlab-ci.yml`** — označuje začiatok YAML dokumentu, ale je voliteľné. Súbor funguje aj bez neho.
 - **`terraform show`** — na otázku, či ukáže plán, lektor odpovedal, že ukazuje len aktuálny state. To platí bez argumentu. `terraform show <súbor plánu>` vypíše uložený plán.
 - **`-input=false`** — lektor: „neakceptuje sa žiadny iný vstup, len plán“. Presne: Terraform sa na nič interaktívne nepýta (premenné, potvrdenie). Uložený plán sa potvrdzovať nemusí.
+
+**Deň 4**
+
+- **Import „prakticky nemožný“** — lektorov tím import existujúcich resourcov skúšal a vzdal. Terraform na to má `terraform import <adresa> <id>` a od verzie 1.5 bloky `import { to = …, id = … }`, s `terraform plan -generate-config-out=generated.tf` aj s vygenerovaním kódu. Pri desiatkach resourcov je to pracné, ale možné. Rada „ručne len skúsiť a hneď zmazať“ platí.

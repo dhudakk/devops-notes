@@ -336,6 +336,30 @@ apply:01-simple_instance:
     refs: [main]
 ```
 
+```yaml title="Load balancer až po VM" wrap
+stages: [plan_vm, apply_vm, plan_elb, apply_elb]
+plan:elb:
+  stage: plan_elb
+  needs:
+    - job: apply:03-multiple-instances
+      optional: true      # nechyba, keď job VM v pipeline nie je
+  # … cd ./manifest/04-elb, init, plan -out=$PLAN
+apply:elb:
+  stage: apply_elb
+  needs: [plan:elb]
+  when: manual
+```
+
+```text title="Pipeline sa nespustila" wrap
+only: changes → len manifest/<priečinok>/**/*
+zmena len v .gitlab-ci.yml → nič
+→ Build → Pipelines → Run pipeline
+→ fake commit: "# trigger" v instance.tf / playbooku
+zelený job ≠ úspech → čítaj "Plan: N to add"
+MR "behind target" → Rebase
+MR Draft → Mark as ready
+```
+
 ```text title="CI/CD premenné projektu" wrap
 AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY   masked (S3 backend)
 OS_AUTH_URL, OS_USERNAME, OS_PASSWORD,
@@ -374,3 +398,10 @@ provider "opentelekomcloud" {}             # prázdny
 - `.gitlab-ci.yml` v **koreni** repozitára, cesty v ňom presne podľa mien priečinkov, obraz z **vlastného** registra.
 - Push na vetvu nespustí pipeline (`refs: merge_requests, main`) — treba merge request.
 - Zmazanie v pipeline: zakomentuj `instance.tf`, **nie** `backend.tf` ani `provider.tf`.
+- Kópia priečinka v CI: nové UUID, iná IP, iné meno VM a v `.gitlab-ci.yml` zmeniť **všetky** výskyty (názov jobu, `cd`, `artifacts`, `changes`, `needs`).
+- `needs` odkazuje na **presný** názov jobu — preklep = job nečaká.
+- Nové `03` s tými istými IP až po zmazaní `01`/`02`. Ich joby zakomentuj až potom.
+- Členovia ELB *unhealthy* po novej VM → load balancer vytvoriť znova (zakomentovať/odkomentovať `elb.tf`).
+- *Saved plan is stale* → spusti znova plán, potom apply.
+- Upratanie: najprv `03` a ELB v GitLabe, **až potom** `terraform destroy` v `00-tenant-base`.
+- Tagy obrazov s verziou a commitom, nikdy `latest`.

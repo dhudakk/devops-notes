@@ -1,0 +1,371 @@
+---
+title: GitLab — load balancer, poradie jobov a upratanie
+description: Load balancer v pipeline (manifest/04-elb), poradie cez needs s optional, needs vs. dependencies, prechod z dvoch priečinkov na jeden s for_each (03-multiple-instances), nezdraví členovia a nové vytvorenie load balancera, výsledný .gitlab-ci.yml, zmazanie všetkého a ručné zmeny mimo Terraformu.
+kind: chapter
+day: 4
+sidebar:
+  order: 14
+  label: 14 · Load balancer v pipeline
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+import Question from '../../../components/Question.astro';
+import Solution from '../../../components/Solution.astro';
+import Pipeline from '../../../components/Pipeline.astro';
+
+<KeyPoints>
+- Load balancer je ďalší priečinok **`manifest/04-elb`** (`provider.tf` a `backend.tf` z repozitára, `locals.tf` a `elb.tf` z bastionu) s vlastnými stage `plan_elb` a `apply_elb`.
+- Plán load balancera musí **čakať na apply VM**: `needs: [{ job: apply:…, optional: true }]`. `optional` zabráni chybe, keď job VM v pipeline nie je (zmena len v ELB).
+- **`needs`** je novší a silnejší ako `dependencies` — riadi poradie aj sťahovanie artefaktov. V novom kóde len `needs` (a `rules` namiesto `only`).
+- Prechod na jeden priečinok s `for_each`: najprv **zmazať** VM v `01`/`02` (uvoľniť IP), potom vytvoriť `03-multiple-instances`, až nakoniec zakomentovať staré joby.
+- Členovia load balancera *unhealthy* po novom vytvorení VM → load balancer **vytvoriť znova** (zakomentovať/odkomentovať `elb.tf`, alebo `-replace`). Na konci kurzu: zmazať `03` a ELB v pipeline, potom **`terraform destroy` v `00-tenant-base`** na bastione.
+</KeyPoints>
+
+## Load balancer v pipeline
+
+Najprv sa v pipeline zmažú obe VM (zakomentovať `instance.tf` v `01` aj `02` → merge request → apply). Úloha je simulovať nasadenie od nuly: najprv VM, až potom load balancer.
+
+```text
+manifest/04-elb/
+├── provider.tf   ← z 01/02 (prázdny provider, údaje z CI/CD premenných)
+├── backend.tf    ← z 01/02, NOVÉ UUID
+├── locals.tf     ← z bastionu (05-elb-apache), weight = 1 pre oba uzly
+└── elb.tf        ← z bastionu, bez zmien (okrem mien)
+```
+
+`provider.tf` a `backend.tf` sú rovnaké pre VM, load balancer aj databázu. Pre Terraform je všetko resource a provider `opentelekomcloud` vie všetko, čo OTC ponúka. Mení sa len `key` v backende.
+
+Pred pushom treba **odkomentovať** `instance.tf` v `01` aj `02` — tak sa v jednej pipeline vytvoria VM aj load balancer.
+
+```yaml title=".gitlab-ci.yml (doplnené)"
+stages:
+  - plan_vm
+  - apply_vm
+  - plan_elb
+  - apply_elb
+
+plan:elb:
+  stage: plan_elb
+  script:
+    - cd ./manifest/04-elb
+    - terraform init
+    - terraform plan -out=$PLAN
+  artifacts:
+    paths:
+      - ./manifest/04-elb/$PLAN
+  needs:
+    - job: apply:01-simple_instance
+      optional: true
+    - job: apply:02-simple_instance
+      optional: true
+  only:
+    changes:
+      - manifest/04-elb/**/*
+    refs:
+      - merge_requests
+      - main
+
+apply:elb:
+  stage: apply_elb
+  script:
+    - cd ./manifest/04-elb
+    - terraform init
+    - terraform apply -input=false $PLAN
+    - terraform state list
+  needs:
+    - plan:elb
+  when: manual
+  only:
+    changes:
+      - manifest/04-elb/**/*
+    refs:
+      - main
+```
+
+<Pipeline steps={[['plan:01', 'plan:02'], ['apply:01', 'apply:02'], 'plan:elb', 'apply:elb']} caption="Na main: plány VM paralelne, apply VM paralelne (ručne), plán load balancera až po nich, nakoniec ručný apply." />
+
+- **`needs` s `job`** — `plan:elb` sa spustí, až keď skončia `apply:01-…` a `apply:02-…`. Bez toho by plán (a potom apply) load balancera bežal paralelne s plánmi VM. Niekto by klikol apply na ELB skôr ako na VM a load balancer by mieril na IP, kde ešte nič nebeží. Pipeline má byť **blbuvzdorná** — nespoliehaj sa na to, že kolegovia budú klikať v správnom poradí.
+- **`optional: true`** — ak v pipeline job `apply:…` **nie je** (zmenil sa len `04-elb`, takže joby VM kvôli `only: changes` nevznikli), `needs` nespôsobí chybu konfigurácie a plán load balancera sa spustí hneď.
+- Plán load balancera prejde, aj keď VM ešte nebežia — nevie o tom. Apply by tiež prešiel, len health check by hlásil členov ako *unhealthy*.
+- Názov jobu v `needs` musí presne sedieť s názvom jobu (jeden účastník mal `apply:03-…` v jobe a `apply:03-instances` v `needs` → plán ELB nečakal).
+
+Kontrola: VM na svojich IP ukazujú *Best training Ever*, load balancer na `http://<IP_ELB>:8080` striedavo jednu a druhú.
+
+### needs vs. dependencies
+
+Na otázku účastníka:
+
+| | `dependencies` | `needs` |
+| --- | --- | --- |
+| čo riadi | len **ktoré artefakty** sa stiahnu | **poradie** (job začne hneď po uvedených jobov, aj mimo stage) **aj** artefakty |
+| stav | staršie, stále platné | novšie, odporúčané |
+
+Čo ide cez `dependencies`, ide aj cez `needs`, naopak nie. V jednom jobe ich nekombinuj. V novom kóde len `needs`. Lektor si starý kód nechal prepísať AI („refaktorni `dependencies` na `needs`“) — rovnako sa dá `only` prerobiť na `rules`.
+
+## Jeden priečinok s for_each
+
+Posledná úloha: namiesto dvoch priečinkov `01` a `02` jeden **`03-multiple-instances`** s oboma VM cez `for_each` ([9. kapitola](/devops-notes/terraform/for-each/)). Poradie:
+
+1. **Zmazať VM v `01` a `02`** — zakomentovať `instance.tf`, merge request, apply. Bez toho sú IP obsadené.
+2. **Vytvoriť `manifest/03-multiple-instances`** — z bastionu `02-multiple-instances-refactored`: `instances.tf`, `locals.tf` (len **dve** IP — tretia je VIP load balancera), `install-httpd-ubuntu.yml`, `index.html`. `provider.tf` a `backend.tf` (nové UUID) z `01`.
+3. Úpravy ako pri `01`: `openstack_` → `opentelekomcloud_`, disk `…_blockstorage_volume_v2` bez `enable_online_resize`, pripojenie disku na v2, `user_data` zakomentovať.
+4. V `.gitlab-ci.yml` joby `plan:03-multiple-instances` a `apply:03-…` a `needs` v `plan:elb` na `apply:03-…`.
+5. Až keď sú `01` a `02` zmazané: ich joby v `.gitlab-ci.yml` **zakomentovať** (nie zmazať — história je v Gite, ale komentár je rýchlejší). Kto ich zakomentuje skôr, nemá ako zmazať ich VM.
+
+Dá sa to aj v jednej pipeline (joby `01`/`02` so zmazaním spustiť ako prvé, `03` až potom). Lektor odporúča dva kroky.
+
+Load balancer netreba mazať — kým VM nie sú, hlási ich ako *unhealthy*, a keď sú späť, má ich nájsť sám.
+
+### Nezdraví členovia
+
+V praxi ostali po novom vytvorení VM členovia *unhealthy* alebo load balancer posielal prevádzku len na jeden uzol, hoci obe stránky fungovali. Lektor to už videl: pomohlo **load balancer vytvoriť znova**:
+
+1. zakomentovať `elb.tf` → merge request → apply (*6 to destroy*),
+2. odkomentovať → merge request → apply. Pridaj aj fake commit do `03`, aby si v jednej pipeline videl poradie `03` → `plan:elb` → `apply:elb`.
+
+V jednom kroku by to spravil **`terraform apply -replace=…`** (alebo starší `terraform taint`). V pipeline však takýto príkaz nie je a lektorov tím ho používa len výnimočne. Alebo sa hrá s **váhou** ([10. kapitola](/devops-notes/terraform/elb/#váha-0-údržba-uzla)). Lektor ešte poznamenal, že by to bez toho fungovať malo, ale T Cloud „nie je Mercedes medzi cloudmi“.
+
+Keď apply zlyhá a pustíš ho znova zo starej pipeline, môže hlásiť *Saved plan is stale* — state sa medzičasom zmenil. Spusti znova **plán** a potom apply.
+
+## Výsledný .gitlab-ci.yml
+
+Takto vyzeral súbor v mojom projekte na konci kurzu (joby `01`/`02` už odstránené). Joby `destroy:…` na zmazanie bez komentovania kódu v zázname nie sú — v projekte pribudli dodatočne:
+
+```yaml title=".gitlab-ci.yml"
+image:
+  name: $CI_REGISTRY_IMAGE/terraform:1.5.7-alpine
+
+variables:
+  PLAN: plan.tfplan
+  ANSIBLE_FORCE_COLOR: "true"
+
+stages:
+  - plan_vm
+  - apply_vm
+  - plan_elb
+  - apply_elb
+  - destroy
+
+plan:03-multiple-instances:
+  stage: plan_vm
+  script:
+    - cd ./manifest/03-multiple-instances
+    - terraform init
+    - terraform plan -out=$PLAN
+  artifacts:
+    paths:
+      - ./manifest/03-multiple-instances/$PLAN
+  only:
+    changes:
+      - manifest/03-multiple-instances/**/*
+    refs:
+      - merge_requests
+      - main
+
+apply:03-multiple-instances:
+  stage: apply_vm
+  script:
+    - cd ./manifest/03-multiple-instances
+    - cat "${SSH_PRIVATE_KEY}" > ~/.ssh/id_ed25519
+    - chmod 600 ~/.ssh/*
+    - terraform init
+    - terraform apply -input=false $PLAN
+    - terraform state list
+  needs:
+    - plan:03-multiple-instances
+  when: manual
+  only:
+    changes:
+      - manifest/03-multiple-instances/**/*
+    refs:
+      - main
+
+plan:elb:
+  stage: plan_elb
+  script:
+    - cd ./manifest/04-elb
+    - terraform init
+    - terraform plan -out=$PLAN
+  artifacts:
+    paths:
+      - ./manifest/04-elb/$PLAN
+  needs:
+    - job: apply:03-multiple-instances
+      optional: true
+  only:
+    changes:
+      - manifest/04-elb/**/*
+    refs:
+      - merge_requests
+      - main
+
+apply:elb:
+  stage: apply_elb
+  script:
+    - cd ./manifest/04-elb
+    - terraform init
+    - terraform apply -input=false $PLAN
+    - terraform state list
+  needs:
+    - plan:elb
+  when: manual
+  only:
+    changes:
+      - manifest/04-elb/**/*
+    refs:
+      - main
+
+destroy:03-multiple-instances:
+  stage: destroy
+  script:
+    - cd ./manifest/03-multiple-instances
+    - terraform init
+    - terraform plan -destroy
+    - terraform destroy -auto-approve -input=false
+  needs: []
+  when: manual
+  only:
+    changes:
+      - manifest/03-multiple-instances/**/*
+      - .gitlab-ci.yml
+    refs:
+      - main
+
+destroy:elb:
+  stage: destroy
+  script:
+    - cd ./manifest/04-elb
+    - terraform init
+    - terraform plan -destroy
+    - terraform destroy -auto-approve -input=false
+  needs: []
+  when: manual
+  only:
+    changes:
+      - manifest/04-elb/**/*
+      - .gitlab-ci.yml
+    refs:
+      - main
+```
+
+- **`destroy:…`** — ručný job: `plan -destroy` vypíše, čo sa zmaže, a `destroy -auto-approve` to zmaže (v CI nie je kto by napísal `yes`). `needs: []` — job nečaká na nič a dá sa spustiť hneď. Pozor: kód ostáva nezmenený, takže ďalší `apply` všetko vytvorí znova. Deklaratívny spôsob (zakomentovať) drží kód a realitu v súlade.
+- Pri destroy treba zmazať najprv load balancer, potom VM (alebo spustiť oba — load balancer od VM nezávisí, len by ostal bez členov).
+
+## Upratanie na konci
+
+Lektor požiadal všetkých, aby po kurze **zmazali všetko**, lebo v tom istom prostredí sa robí aj skúška:
+
+1. V GitLabe zakomentovať `instances.tf` v `03` a `elb.tf` v `04` → merge request → apply (*10 to destroy*, *6 to destroy*). **Kód sa nikdy nemaže** — stačí odkomentovať a o mesiac je všetko späť.
+2. Až potom na bastione: `cd ~/00-tenant-base && terraform destroy` — keypair a security groupy. Ako posledné, lebo z nich čerpajú data sources ostatných projektov.
+
+Kto nemaže, nechá lektorovi ručné mazanie keypairov, security group a VM v konzole. Prístup do GitLab projektu aj na bastion ostal účastníkom pol roka.
+
+### Ručné zmeny mimo Terraformu
+
+Ako sa veci vytvárali ručne v konzole (60 strojov podľa zoznamu), lektorovi pripomína časy, keď by za to dnes „dostal napomenutie“. Keď niečo raz vznikne ručne, do Terraformu sa to dostáva ťažko — **import** existujúceho resourcu lektorov tím párkrát skúšal a vzdal. Radšej ručný resource zmazať a vytvoriť znova z kódu.
+
+Ručne si môžeš niečo **vyskúšať** (pridať pravidlo do security groupy, overiť `nc`), ale hneď to zmaž a zapíš do kódu. Inak kolega pridá to isté do Terraformu, ten zlyhá na duplicite a začne sa *„Terraform je zlý“*.
+
+Terraform vie spravovať aj Windows VM — lektorov tím ich takto vytvára.
+
+## Otestuj sa
+
+<Question q="Prečo má `plan:elb` v `needs` joby `apply:…` a čo robí `optional: true`?">
+Aby plán (a apply) load balancera bežal až po vytvorení VM — inak by mohol vzniknúť skôr a mieriť na neexistujúce IP. `optional: true` zabráni chybe konfigurácie, keď job `apply:…` v pipeline nie je (zmena len v `04-elb`).
+</Question>
+
+<Question q="Aký je rozdiel medzi `needs` a `dependencies`?">
+`dependencies` určuje len, ktoré artefakty job stiahne. `needs` určuje aj poradie (job štartuje hneď po uvedených, nečaká na celý stage) a sťahuje ich artefakty. `needs` je novší a odporúčaný.
+</Question>
+
+<Question q="V akom poradí prejdeš z `01` + `02` na `03-multiple-instances` s tými istými IP?">
+Najprv zmazať VM v `01` a `02` (zakomentovať `instance.tf`, apply), aby sa uvoľnili IP. Potom vytvoriť `03` a jeho joby. Až nakoniec zakomentovať joby `01`/`02` v `.gitlab-ci.yml`.
+</Question>
+
+<Question q="Členovia load balancera sú po novom vytvorení VM *unhealthy*, stránky na VM fungujú. Čo urobíš?">
+Load balancer vytvoríš znova — zakomentovať `elb.tf`, apply (zmazanie), odkomentovať, apply. V jednom kroku `terraform apply -replace=<adresa>`.
+</Question>
+
+<Question q="Čím sa líši job `destroy:…` (`terraform destroy -auto-approve`) od zakomentovania kódu?">
+Destroy zmaže infraštruktúru, ale kód ostane — ďalší apply ju vytvorí znova a kód nezodpovedá realite. Zakomentovanie zmení kód aj realitu naraz a ide cez merge request s plánom.
+</Question>
+
+<Question q="Prečo sa `00-tenant-base` maže až úplne na konci?">
+Obsahuje keypair a security groupy, ktoré ostatné projekty čítajú cez data sources. Kým existujú VM a load balancer, musia existovať aj tie.
+</Question>
+
+## Cvičenia
+
+### 14.1 · Poradie jobov lokálne
+
+Bez GitLabu: v jednom priečinku vytvor dva resourcy `terraform_data` „vm“ a „elb“ tak, aby sa „elb“ vytvoril až po „vm“, hoci na „vm“ priamo neodkazuje.
+
+<p class="practises">Precvičíš: `depends_on` — obdoba `needs` v Terraforme.</p>
+
+<Solution>
+
+```hcl
+resource "terraform_data" "vm" {
+  input = "vm"
+}
+
+resource "terraform_data" "elb" {
+  input      = "elb"
+  depends_on = [terraform_data.vm]
+}
+```
+
+```bash
+terraform apply -auto-approve
+# terraform_data.vm: Creation complete…
+# terraform_data.elb: Creating…
+```
+
+V jednom projekte rieši poradie `depends_on` (alebo odkaz). Medzi projektmi (priečinkami s vlastným state) ho musí riešiť pipeline — `needs`.
+
+</Solution>
+
+### 14.2 · Pipeline s rules
+
+Prepíš `plan:elb` z `only` na `rules` s rovnakým správaním (merge request alebo `main`, len pri zmene `manifest/04-elb/`).
+
+<p class="practises">Precvičíš: `rules`, `changes`, `needs` s `optional`.</p>
+
+<Solution>
+
+```yaml
+plan:elb:
+  stage: plan_elb
+  script:
+    - cd ./manifest/04-elb
+    - terraform init
+    - terraform plan -out=$PLAN
+  artifacts:
+    paths:
+      - ./manifest/04-elb/$PLAN
+  needs:
+    - job: apply:03-multiple-instances
+      optional: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH == "main"
+      changes:
+        - manifest/04-elb/**/*
+```
+
+</Solution>
+
+### 14.3 · Celé upratanie
+
+Napíš presný postup, ako na konci zmazať všetko z kurzu (GitLab aj bastion) a čo pri tom skontrolovať.
+
+<p class="practises">Precvičíš: deklaratívne mazanie, poradie, čítanie plánu.</p>
+
+<Solution>
+
+1. Vetva z aktuálneho `main`. V `manifest/03-multiple-instances/instances.tf` a `manifest/04-elb/elb.tf` zakomentovať všetko. Commit, push, merge request.
+2. V merge requeste skontrolovať plány: `03` → *10 to destroy*, ELB → *6 to destroy*, nič iné.
+3. Merge → na `main` ▶ apply oboch.
+4. Na bastione: `cd ~/00-tenant-base && terraform plan -destroy` (skontrolovať: keypair, security groupa, pravidlá) → `terraform destroy`.
+5. V konzole OTC skontrolovať, že nič s tvojím menom neostalo. Ostatné priečinky na bastione (`01`–`05`) zmazal už 3. deň.
+
+</Solution>

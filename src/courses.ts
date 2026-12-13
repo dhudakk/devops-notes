@@ -109,8 +109,8 @@ export const courses: Course[] = [
     status: 'active',
     label: { sk: 'Terraform', en: 'Terraform' },
     summary: {
-      sk: 'Infrastructure as Code v Open Telekom Cloude: deklaratívny prístup, providery, init/plan/apply/destroy, resourcy a data sources, security groupy, virtuálky a disky v OpenStacku, user_data, remote state v S3, premenné, locals a outputy, provisionery s Ansiblom, count a for_each, load balancer a Terraform v GitLab CI s vlastným Docker obrazom a merge requestami.',
-      en: 'Infrastructure as Code on Open Telekom Cloud: the declarative approach, providers, init/plan/apply/destroy, resources and data sources, security groups, VMs and disks on OpenStack, user_data, remote state in S3, variables, locals and outputs, provisioners with Ansible, count and for_each, a load balancer, and Terraform in GitLab CI with a custom Docker image and merge requests.',
+      sk: 'Infrastructure as Code v Open Telekom Cloude: deklaratívny prístup, providery, init/plan/apply/destroy, resourcy a data sources, security groupy, virtuálky a disky v OpenStacku, user_data, remote state v S3, premenné, locals a outputy, provisionery s Ansiblom, count a for_each, load balancer a Terraform v GitLab CI s vlastným Docker obrazom, merge requestami a poradím jobov cez needs.',
+      en: 'Infrastructure as Code on Open Telekom Cloud: the declarative approach, providers, init/plan/apply/destroy, resources and data sources, security groups, VMs and disks on OpenStack, user_data, remote state in S3, variables, locals and outputs, provisioners with Ansible, count and for_each, a load balancer, and Terraform in GitLab CI with a custom Docker image, merge requests, and job ordering with needs.',
     },
   },
 ];

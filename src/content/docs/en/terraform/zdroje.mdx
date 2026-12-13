@@ -23,6 +23,8 @@ There was no access to OTC while writing the notes. Tested locally with **Terraf
 
 **Not run (day 3):** everything in GitLab (repository settings, the Kaniko image build, the Container Registry, CI/CD variables, the pipeline, the merge request, squash) and in OTC (the load balancer, the VM from the pipeline, Apache, `access.log`). The `Dockerfile` hasn't been built (no Docker available locally). It's transcribed from a screenshot — the end of line 16 (`> /usr/local/bin/terraform && chmod +x …`) was cut off on screen and is filled in. The company mirrors (`FROM`, the Kaniko image) are replaced with public ones (`alpine:3.24`, `gcr.io/kaniko-project/executor:v1.22.0-debug`). The day 3 `.gitlab-ci.yml` is assembled from the final version (`project_dir`) without the day 4 jobs.
 
+**Day 4:** `validate` for `manifest/03-multiple-instances` (`for_each` with `opentelekomcloud`) on 1.17.3 and 1.5.7, exercise 14.1 (`depends_on`), `checkyaml` for the final `.gitlab-ci.yml` and the `retry`/`rules` examples. **Not run:** everything in GitLab and OTC (parallel jobs, `needs` with `optional`, Run pipeline, rebase, draft, the load balancer and its re-creation, the `destroy` jobs, deleting `00-tenant-base`). The final `.gitlab-ci.yml` is from my own project (`project_dir`). It has `destroy:…` jobs, but they weren't discussed in the recording.
+
 **Not run (day 1):** `apply` and `destroy` in OTC (keypair, security groups, port, VM), the *failed to generate fingerprint* error, SSH to the VM, boot and cloud-init, the cloud console. The `apply` output and the VM plan are from the recording.
 :::
 
@@ -33,6 +35,7 @@ There was no access to OTC while writing the notes. Tested locally with **Terraf
 | day 1 recording (4 h 41 min; break 00:40–01:00, lunch 02:22–03:45; ended early — the VMs didn't boot) | audio transcript (Soniox), slides (00:01–00:28), terminal screenshots to check output |
 | day 2 recording (6 h 32 min; breaks 01:00–01:19 and 05:14–05:28, lunch 02:46–03:53) | audio transcript (Soniox), terminal screenshots (the `user_data` plan, the `remote-exec` output) |
 | day 3 recording (6 h 58 min; breaks 01:21–01:42 and 05:06–05:22, lunch 02:52–03:57) | audio transcript (Soniox), screenshots (`Dockerfile`, the Kaniko `.gitlab-ci.yml`, the Container Registry) |
+| day 4 recording (5 h 58 min; 00:06–00:31 individual work without commentary, break 01:11–01:42, lunch 02:57–03:58) | audio transcript (Soniox) |
 | files from the bastion server (my own) | `00-tenant-base`, `01-single-instance`, `02-multiple-instances` (+ `-refactored`), `03-single-instance_remote-exec`, `04-single-instance_local-exec`, `05-elb-apache` |
 | the GitLab project (my own) | `.gitlab-ci.yml`, `manifest/01-simple_instance` … `04-elb` |
 | [Terraform Registry ↗](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs) | the OpenStack provider docs the lecturer read the arguments from |
@@ -55,6 +58,9 @@ There was no access to OTC while writing the notes. Tested locally with **Terraf
 | [10 · Load balancer](/devops-notes/en/terraform/elb/) | day 3 — recording 01:42–01:55 (locals, load balancer resources, docs), 01:55–02:17 (the `opentelekomcloud` provider, versions, a new directory), 02:17–02:43 (`init`, plan, `apply`, checking, IPs in use, the unapplied `sg-http`, the backend error), 02:44–02:51 (weight 0, `access.log`, destroy); code from my own files (`05-elb-apache`) |
 | [11 · GitLab and Docker image](/devops-notes/en/terraform/gitlab-image/) | day 3 — recording 03:57–04:02 (protected `main`, fast-forward), 04:02–04:07 (`Dockerfile`, Kaniko, Container Registry), 04:07–04:45 (branch, push, runner failure, rules, VS Code and Git Bash), 04:59–05:04 (the HashiCorp extension, find in selection); `Dockerfile` and `.gitlab-ci.yml` from the screenshots at 04:11–04:14 |
 | [12 · Pipeline for Terraform](/devops-notes/en/terraform/gitlab-pipeline/) | day 3 — recording 04:45–05:06 (the `first_vm` branch, the `manifest/` layout, the provider from the environment, backend, `instance.tf` on `opentelekomcloud`, locals), 05:22–05:41 (the playbook with `index.html`, CI/CD variables, the key as a File), 05:41–05:53 (`.gitlab-ci.yml`, `only`/`rules`, `user_data`), 05:53–06:11 (merge request, the v2 and `enable_online_resize` errors, the image path), 06:12–06:36 (review, squash, `fetch` and `reset --hard`, apply), 06:36–06:57 (deleting by commenting out); code from my own project (`project_dir`) |
+
+| [13 · Several projects in CI](/devops-notes/en/terraform/gitlab-viac-projektov/) | day 4 — recording 00:00–00:06 (the task: a second VM, in parallel), 00:31–01:42 (identical VM names, missing pipelines, `only: changes`, Run pipeline, fake commit, rebase, Git on the command line, a commented-out `instance.tf`, Git Graph), 01:49–01:56 (push -f, syncing with `main`), 02:31–02:34 (image tags, `latest`), 02:47–02:56 (`git add -A`, draft, a colleague's key), 04:21–04:24 (a commit as a snapshot, *Browse files*), 05:33–05:36 (runners, retry, tags) |
+| [14 · Load balancer in CI](/devops-notes/en/terraform/gitlab-elb/) | day 4 — recording 01:42–02:23 (deleting the VMs, `04-elb`, stages, `needs` with `optional`), 02:24–02:27 (`needs` vs. `dependencies`, `rules`), 02:27–02:47 (provider and backend the same everywhere, IPs in use), 03:58–04:21 (`03-multiple-instances`, the order of steps), 04:24–05:11 (unhealthy members, re-creating the ELB, taint, *plan is stale*), 05:28–05:42 (cleanup, `00-tenant-base`), 05:51–05:53 (manual changes, import, Windows); the final `.gitlab-ci.yml` from my own project |
 
 ## Corrections
 
@@ -84,3 +90,7 @@ There was no access to OTC while writing the notes. Tested locally with **Terraf
 - **`---` at the start of `.gitlab-ci.yml`** — it marks the start of a YAML document but is optional. The file works without it.
 - **`terraform show`** — asked whether it shows the plan, the lecturer said it only shows the current state. That's true without an argument. `terraform show <plan file>` prints a saved plan.
 - **`-input=false`** — the lecturer: "no other input is accepted, only the plan". Precisely: Terraform doesn't ask anything interactively (variables, confirmation). A saved plan doesn't need confirming anyway.
+
+**Day 4**
+
+- **Import "practically impossible"** — the lecturer's team tried importing existing resources and gave up. Terraform has `terraform import <address> <id>` for this, and since version 1.5 `import { to = …, id = … }` blocks, which with `terraform plan -generate-config-out=generated.tf` also generate the code. With dozens of resources it's laborious, but possible. The advice "only try things by hand and delete them straight away" still stands.

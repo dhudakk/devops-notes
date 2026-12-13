@@ -25,7 +25,7 @@ import Pipeline from '../../../components/Pipeline.astro';
 
 Všetko, čo sa robilo na bastione (VM, viac VM, load balancer), sa presunie do **GitLabu**. Manifesty sú v Gite a `plan`/`apply` spúšťa pipeline — *team workflow* z [1. kapitoly](/devops-notes/terraform/co-je-terraform/#tím). Predpoklad: GitLab, pipeline a Docker poznáš (kurz [GitLab CI/CD](/devops-notes/gitlab-cicd/)).
 
-<Pipeline steps={['git push', 'merge request', 'plan', 'merge', 'plan', 'apply (manual)']} caption="Tok zmien v kapitolách 11–13: zmena na vetve, merge request spustí plán, po merge do main znova plán a ručný apply." />
+<Pipeline steps={['git push', 'merge request', 'plan', 'merge', 'plan', 'apply (manual)']} caption="Tok zmien v kapitolách 11–14: zmena na vetve, merge request spustí plán, po merge do main znova plán a ručný apply." />
 
 ## Nastavenie repozitára
 

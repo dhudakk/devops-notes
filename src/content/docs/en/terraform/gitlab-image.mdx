@@ -25,7 +25,7 @@ import Pipeline from '../../../../components/Pipeline.astro';
 
 Everything done on the bastion (a VM, several VMs, the load balancer) moves into **GitLab**. The manifests are in Git and a pipeline runs `plan`/`apply` — the *team workflow* from [chapter 1](/devops-notes/en/terraform/co-je-terraform/#a-team). Prerequisite: you know GitLab, pipelines, and Docker (the [GitLab CI/CD](/devops-notes/en/gitlab-cicd/) course).
 
-<Pipeline steps={['git push', 'merge request', 'plan', 'merge', 'plan', 'apply (manual)']} caption="The flow of changes in chapters 11–13: a change on a branch, a merge request runs the plan, after the merge into main the plan runs again and apply is manual." />
+<Pipeline steps={['git push', 'merge request', 'plan', 'merge', 'plan', 'apply (manual)']} caption="The flow of changes in chapters 11–14: a change on a branch, a merge request runs the plan, after the merge into main the plan runs again and apply is manual." />
 
 ## Repository settings
 

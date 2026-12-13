@@ -336,6 +336,30 @@ apply:01-simple_instance:
     refs: [main]
 ```
 
+```yaml title="Load balancer after the VMs" wrap
+stages: [plan_vm, apply_vm, plan_elb, apply_elb]
+plan:elb:
+  stage: plan_elb
+  needs:
+    - job: apply:03-multiple-instances
+      optional: true      # no error when the VM job isn't in the pipeline
+  # … cd ./manifest/04-elb, init, plan -out=$PLAN
+apply:elb:
+  stage: apply_elb
+  needs: [plan:elb]
+  when: manual
+```
+
+```text title="The pipeline didn't start" wrap
+only: changes → only manifest/<directory>/**/*
+a change only in .gitlab-ci.yml → nothing
+→ Build → Pipelines → Run pipeline
+→ fake commit: "# trigger" in instance.tf / the playbook
+green job ≠ success → read "Plan: N to add"
+MR "behind target" → Rebase
+MR Draft → Mark as ready
+```
+
 ```text title="Project CI/CD variables" wrap
 AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY   masked (S3 backend)
 OS_AUTH_URL, OS_USERNAME, OS_PASSWORD,
@@ -374,3 +398,10 @@ provider "opentelekomcloud" {}             # empty
 - `.gitlab-ci.yml` in the repository **root**, its paths exactly matching the directory names, the image from **your own** registry.
 - A push to a branch doesn't start the pipeline (`refs: merge_requests, main`) — you need a merge request.
 - Deleting in the pipeline: comment out `instance.tf`, **not** `backend.tf` or `provider.tf`.
+- Copying a directory in CI: a new UUID, a different IP, a different VM name, and in `.gitlab-ci.yml` change **every** occurrence (job name, `cd`, `artifacts`, `changes`, `needs`).
+- `needs` refers to the **exact** job name — a typo means the job doesn't wait.
+- A new `03` with the same IPs only after deleting `01`/`02`. Comment out their jobs only after that.
+- ELB members *unhealthy* after a new VM → re-create the load balancer (comment out/uncomment `elb.tf`).
+- *Saved plan is stale* → run the plan again, then apply.
+- Cleanup: first `03` and the ELB in GitLab, **only then** `terraform destroy` in `00-tenant-base`.
+- Image tags with a version and commit, never `latest`.
