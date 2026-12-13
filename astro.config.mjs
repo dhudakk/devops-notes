@@ -36,7 +36,6 @@ for (const prefix of ['', '/en']) {
   }
   redirects[`${prefix}/python/tahak`] = `${base}${prefix}/python-basics/tahak/`;
   redirects[`${prefix}/python`] = `${base}${prefix}/python-basics/`;
-  redirects[`${prefix}/cvicenia`] = `${base}${prefix}/python-basics/`;
   // Day 3 split the old chapter 12 into chapters 12–17
   redirects[`${prefix}/python-advanced/validacia-a-healthcheck`] = `${base}${prefix}/python-advanced/validacia-dat/`;
 }
@@ -63,7 +62,18 @@ export default defineConfig({
         PageTitle: './src/components/PageTitle.astro',
       },
       routeMiddleware: './src/routeData.ts',
-      sidebar: [{ label: 'Domov', translations: { en: 'Home' }, link: '/' }, ...courseGroups],
+      sidebar: [
+        { label: 'Domov', translations: { en: 'Home' }, link: '/' },
+        // Exam prep and all exercises sit above the courses, so they're one click away.
+        { label: 'TAC skúška', translations: { en: 'TAC exam' }, items: [{ autogenerate: { directory: 'tac' } }] },
+        {
+          label: 'Cvičenia',
+          translations: { en: 'Exercises' },
+          collapsed: true,
+          items: [{ autogenerate: { directory: 'cvicenia' } }],
+        },
+        ...courseGroups,
+      ],
       lastUpdated: false,
       expressiveCode: {
         themes: ['github-dark', 'github-light'],

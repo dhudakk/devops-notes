@@ -1,0 +1,158 @@
+---
+title: Git skeleton
+description: Recipes for typical tasks (branch, merge, conflict, rebase, tag, undoing changes, cherry-pick) and how to check the result. 20 minutes at the TAC.
+kind: tac
+sidebar:
+  order: 1
+  label: Git · 20 min
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+
+<KeyPoints>
+- Before every task: `git status`, `git branch -a`, `git log --oneline --graph --all`. These three tell you where you are.
+- A merge goes **into the current** branch. Switch to the target branch first.
+- Don't rewrite pushed history: undo a change with `revert`, not `reset`.
+- Tags aren't pushed on their own: `git push origin <tag>`.
+</KeyPoints>
+
+## Getting started
+
+<div class="sheet-grid">
+
+```bash title="Setup (once)" wrap
+git config --global user.name "First Last"
+git config --global user.email "name@company.com"
+git config --global init.defaultBranch main
+git config --global pull.rebase false
+git config --list
+```
+
+```bash title="A repository from the server or a new one" wrap
+git clone git@<gitlab>:<group>/<repo>.git && cd <repo>
+
+# existing folder → empty project on GitLab (without a README!)
+git init -b main
+git add . && git commit -m "feat: initial commit"
+git remote add origin git@<gitlab>:<group>/<repo>.git
+git push -u origin main
+```
+
+```bash title="Where am I" wrap
+git status
+git branch -a
+git log --oneline --graph --all --decorate -20
+git remote -v
+```
+
+</div>
+
+## Typical tasks
+
+<div class="sheet-grid">
+
+```bash title="Feature branch → merge request" wrap
+git switch main && git pull
+git switch -c feature/<name>
+# … changes …
+git add <files>
+git commit -m "feat: add <what>"
+git push -u origin feature/<name>
+# GitLab: Create merge request (the push prints the link)
+```
+
+```bash title="Merging locally" wrap
+git switch main && git pull
+git merge feature/<name> --no-edit       # merge commit if needed
+git merge feature/<name> --ff-only       # fast-forward only
+git merge --no-ff feature/<name>         # always a merge commit
+git push
+git branch -d feature/<name>
+git push origin --delete feature/<name>
+```
+
+```bash title="A conflict" wrap
+git merge feature/<name>                 # CONFLICT (content): …
+git status                               # both modified: file
+# edit the file: keep the right content, delete <<<<<<< ======= >>>>>>>
+git add file
+git commit --no-edit                     # finishes the merge
+git merge --abort                        # or cancel the whole merge
+```
+
+```bash title="Rebase and squash" wrap
+git switch feature/<name>
+git rebase main                          # conflict: edit, git add, git rebase --continue
+git switch main && git merge --ff-only feature/<name>
+
+git rebase -i HEAD~3                     # first pick, the rest squash (s) / fixup (f)
+git push --force-with-lease              # only if you already pushed the branch and it's yours
+```
+
+```bash title="Tags" wrap
+git tag v1.0.0                           # lightweight
+git tag -a v1.0.1 -m "Release 1.0.1"     # annotated
+git tag -a v0.9.0 <hash> -m "…"          # on an older commit
+git push origin v1.0.1                   # or git push origin --tags
+git tag -d v1.0.0 && git push origin --delete v1.0.0
+```
+
+```bash title="Cherry-pick (one commit onto another branch)" wrap
+git log --oneline feature/<name>         # find the hash
+git switch main
+git cherry-pick <hash>                   # a new commit with the same change
+git cherry-pick <hash1> <hash2>
+# conflict: edit, git add, git cherry-pick --continue (or --abort)
+```
+
+```bash title="Undoing changes" wrap
+git restore file                         # discard an uncommitted change
+git restore --staged file                # unstage
+git commit --amend -m "new message"      # fix the last commit (not pushed)
+git revert <hash> --no-edit              # pushed commit → a new opposite commit
+git reset --soft HEAD~1                  # undo the commit, changes stay staged
+git reset --hard origin/main             # throw away everything local (!)
+```
+
+```bash title="Stash and a rejected push" wrap
+git stash push -u -m "WIP"               # -u includes new files
+git stash list && git stash pop
+
+git push                                 # rejected (fetch first)
+git pull --no-rebase                     # or git pull --rebase
+git push
+```
+
+```text title=".gitignore" wrap
+*.log
+build/
+.env
+!keep.log          # exception
+# already tracked file: git rm --cached file && git commit
+```
+
+</div>
+
+## Checking the result
+
+```bash title="Before you hand in" wrap
+git status                       # working tree clean
+git log --oneline --graph --all  # branches and merges where they should be
+git log origin/main..main        # anything not pushed? empty = OK
+git show --stat HEAD             # what's in the last commit
+git tag -n                       # tags with messages
+git ls-remote --tags origin      # tags on the server
+```
+
+## When it doesn't work
+
+| Message | Fix |
+| --- | --- |
+| *nothing added to commit* | `git add` first |
+| *rejected … fetch first* | `git pull --no-rebase`, then `git push` |
+| *Need to specify how to reconcile divergent branches* | `git pull --no-rebase` (or `git config pull.rebase false`) |
+| *not fully merged* on `branch -d` | merge first, or `-D` if you really don't want it |
+| *You are in 'detached HEAD' state* | `git switch -c <branch>`; find a lost commit with `git reflog` |
+| *Permission denied (publickey)* | `ssh -T git@<gitlab>`, public key in your GitLab profile |
+| push to `main` refused (protected) | a branch + merge request |
+| committed to `main` by mistake | `git branch feature/x && git reset --hard origin/main && git switch feature/x` |

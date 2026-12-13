@@ -1,0 +1,78 @@
+---
+title: TAC – príprava na skúšku
+description: Formát skúšky, čas na každý nástroj, plán na štyri dni, generálka na čas a kostry, z ktorých na skúške vychádzaš.
+kind: tac
+sidebar:
+  order: 0
+  label: Prehľad a plán
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+
+<KeyPoints>
+- Šesť praktických úloh v **Magenta CI/CD**, každá s časovým limitom. Úlohy sa odomykajú jedna po druhej.
+- Na každý nástroj je tu **kostra**: súbory a príkazy, ktoré skopíruješ a doplníš.
+- Cvičenia trénuj **na čas**. Generálka nižšie má na každý nástroj sadu cvičení, ktorá trvá presne toľko ako úloha na skúške.
+- Všetko beží cez GitLab, takže Git musíš ovládať bez rozmýšľania. Obrazy ber zo zrkadla `<mirror>/…` a joby posielaj na runner s tagom.
+</KeyPoints>
+
+## Skúška
+
+| Nástroj | Čas | Kostra | Cvičenia | Ťahák |
+| --- | --- | --- | --- | --- |
+| Git | 20 min | [Git](/devops-notes/tac/git/) | [40 cvičení](/devops-notes/cvicenia/git/) | [Ťahák](/devops-notes/git/tahak/) |
+| Docker | 45 min | [Docker](/devops-notes/tac/docker/) | [28 cvičení](/devops-notes/cvicenia/docker/) | [Ťahák](/devops-notes/docker/tahak/) |
+| GitLab | 45 min | [GitLab CI/CD](/devops-notes/tac/gitlab/) | [24 cvičení](/devops-notes/cvicenia/gitlab-cicd/) + [Magenta](/devops-notes/cvicenia/magenta-cicd/) | [GitLab](/devops-notes/gitlab-cicd/tahak/), [Magenta](/devops-notes/magenta-cicd/tahak/) |
+| Kubernetes | 45 min | [Kubernetes](/devops-notes/tac/kubernetes/) | [24 cvičení](/devops-notes/cvicenia/kubernetes/) | [Ťahák](/devops-notes/kubernetes/tahak/) |
+| Ansible | 30 min | [Ansible](/devops-notes/tac/ansible/) | [47 cvičení](/devops-notes/cvicenia/ansible/) | [Ťahák](/devops-notes/ansible/tahak/) |
+| Terraform | 45 min | [Terraform](/devops-notes/tac/terraform/) | [39 cvičení](/devops-notes/cvicenia/terraform/) | [Ťahák](/devops-notes/terraform/tahak/) |
+
+Pravidlá zo zadania:
+
+- všetky úlohy sú praktické a dostaneš ich cez Magenta CI/CD,
+- každá úloha má časový limit a odomykajú sa postupne, nie naraz,
+- komunikovať s ostatnými účastníkmi sa nesmie,
+- skúšajúcich sa môžeš opýtať **najviac 3×** za celú skúšku,
+- ráno spoločne overíte technické požiadavky — **Magenta CI/CD ID treba poslať vopred**,
+- prerekvizity sú nastavené, úlohu môžeš riešiť hneď,
+- úlohy sú na základnú úroveň, bez chytákov.
+
+:::caution[Čo si overiť vopred]
+V zadaní nie je, či môžeš počas skúšky použiť poznámky alebo internet. Opýtaj sa na rannej technickej kontrole, nie počas úlohy — nespotrebuješ tak ani jednu z troch otázok.
+:::
+
+## Plán na štyri dni
+
+Každý deň: najprv si prejdi kostru, potom urob cvičenia **bez pozerania do riešenia** a na konci generálku na čas.
+
+| Deň | Čo | Prečo |
+| --- | --- | --- |
+| 1 | **Git** a **Docker** | Git potrebuješ v každej úlohe. Docker je základ pre GitLab aj Kubernetes. |
+| 2 | **GitLab CI/CD** a **Magenta** (zrkadlo, tagy runnera, Kaniko, `rules`, prostredia) | Úlohy bežia v Magenta CI/CD, takže tieto veci sa ti zídu v každej úlohe. |
+| 3 | **Kubernetes** a **Ansible** | Manifesty a playbooky sú YAML — trénuj ich písať od nuly. |
+| 4 | **Terraform** a celá generálka | Ráno Terraform, poobede každá kostra spamäti a celá generálka. |
+
+## Generálka na čas
+
+Každá sada trvá podľa odhadov toľko ako úloha na skúške. Stopni si čas a riešenie otvor až na konci.
+
+| Nástroj | Limit | Cvičenia |
+| --- | --- | --- |
+| Git | 20 min | [10.3 Konflikt](/devops-notes/cvicenia/git/#103--vytvor-a-vyrieš-konflikt) · [11.3 Odmietnutý push](/devops-notes/cvicenia/git/#113--odmietnutý-push) |
+| Docker | 45 min | [3.1 Životopis kontajnera](/devops-notes/cvicenia/docker/#31--životopis-jedného-kontajnera) · [4.2 Dve mestá, dva porty](/devops-notes/cvicenia/docker/#42--dve-mestá-dva-porty) · [9.1 Kompozícia](/devops-notes/cvicenia/docker/#91--rustfs-ako-kompozícia) · [13.1 Multi-stage](/devops-notes/cvicenia/docker/#131--z-19-gb-na-280-mb) |
+| GitLab | 45 min | [4.1 Kalkulačka](/devops-notes/cvicenia/gitlab-cicd/#41--kalkulačka) · [11.1 Prostredie pre každú vetvu](/devops-notes/cvicenia/gitlab-cicd/#111--prostredie-pre-každú-vetvu) |
+| Magenta (navyše) | 35 min | [3.1 extends](/devops-notes/cvicenia/magenta-cicd/#31--prepíš-pipeline-s-extends) · [7.2 Kaniko](/devops-notes/cvicenia/magenta-cicd/#72--kaniko-job) · [11.2 Tag a main](/devops-notes/cvicenia/magenta-cicd/#112--tag-automaticky-main-ručne) |
+| Kubernetes | 45 min | [4.1 Deploy Rambo](/devops-notes/cvicenia/kubernetes/#41--deploy-rambo) · [6.1 Aktualizácie](/devops-notes/cvicenia/kubernetes/#61--rambo-1--2--3--2) · [9.1 WordPress od piky](/devops-notes/cvicenia/kubernetes/#91--wordpress-od-piky) |
+| Ansible | 30 min | [5.4 Handler](/devops-notes/cvicenia/ansible/#54--handler) · [6.1 Zoznam balíkov](/devops-notes/cvicenia/ansible/#61--dynamický-zoznam-balíkov) · [7.3 Planéty](/devops-notes/cvicenia/ansible/#73--planéty) |
+| Terraform | 45 min | [2.1 Prvý resource](/devops-notes/cvicenia/terraform/#21--prvý-resource-lokálne) · [3.2 Nájdi chyby](/devops-notes/cvicenia/terraform/#32--nájdi-chyby) · [6.2 Premenné a output](/devops-notes/cvicenia/terraform/#62--premenná-local-a-output) · [8.1 count](/devops-notes/cvicenia/terraform/#81--tri-súbory-cez-count) · [9.1 for_each](/devops-notes/cvicenia/terraform/#91--for_each-lokálne) |
+
+Terraformové cvičenia v generálke nepotrebujú cloud — bežia s providerom `hashicorp/local`.
+
+## Na skúške
+
+1. **Prečítaj celé zadanie** a pozri si prerekvizity: repozitár, CI/CD premenné, tag runnera, menný priestor, prístupové údaje.
+2. **Začni kostrou** a dopĺňaj. Najprv nech niečo funguje, potom to vylepšuj.
+3. **Commituj a pushuj často.** Zelená pipeline je najrýchlejšie overenie.
+4. **Over výsledok** tak, ako ho overí skúšajúci: pipeline je zelená, `kubectl get` ukazuje bežiace pody, `terraform plan` hlási *No changes*, druhý beh playbooku má `changed=0`.
+5. **Na čas pozeraj** v polovici limitu. Ak si zaseknutý, dokonči najprv jednoduchšie časti úlohy.
+6. **Otázky šetri** na problémy prostredia (runner nebeží, chýba prístup), nie na postup.

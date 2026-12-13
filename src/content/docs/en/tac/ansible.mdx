@@ -1,0 +1,257 @@
+---
+title: Ansible skeleton
+description: Project layout, ansible.cfg, the inventory, a playbook with variables, a loop, a condition, a template and a handler, a role, Vault, and checking idempotence. 30 minutes at the TAC.
+kind: tac
+sidebar:
+  order: 5
+  label: Ansible · 30 min
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+
+<KeyPoints>
+- Connection first: `ansible all -m ping` has to return `pong` from every host. Only then write the playbook.
+- Write tasks as the **target state** (`state: present`, `started`), not as commands. Use `command`/`shell` only when no module exists.
+- `become: true` for installing and for system files. `when` is written **without** `{{ }}`.
+- Done = the second playbook run has `changed=0` and `failed=0`.
+</KeyPoints>
+
+## The project
+
+<div class="sheet-grid">
+
+```text title="Layout" wrap
+project/
+├── ansible.cfg
+├── hosts                    # or inventory.yml
+├── site.yml                 # main playbook
+├── group_vars/all.yml
+├── host_vars/web1.yml
+├── templates/index.html.j2
+├── files/app.conf
+└── roles/web/               # ansible-galaxy init --init-path roles web
+    ├── tasks/main.yml
+    ├── handlers/main.yml
+    ├── templates/
+    ├── files/
+    └── defaults/main.yml
+```
+
+```ini title="ansible.cfg" wrap
+[defaults]
+inventory = hosts
+host_key_checking = False    # lab: no fingerprint prompt
+# remote_user = ubuntu
+# private_key_file = ~/.ssh/id_ed25519
+# vault_password_file = .vault_pass
+```
+
+```ini title="hosts" wrap
+[web]
+web1 ansible_host=<IP_WEB1>
+web2 ansible_host=<IP_WEB2>
+
+[db]
+db1  ansible_host=<IP_DB1>  ansible_user=ec2-user
+
+[servers:children]
+web
+db
+
+[all:vars]
+ansible_user=ubuntu
+ansible_ssh_private_key_file=~/.ssh/id_ed25519
+```
+
+```yaml title="inventory.yml (the same in YAML)" wrap
+all:
+  vars:
+    ansible_user: ubuntu
+  children:
+    web:
+      hosts:
+        web1: { ansible_host: <IP_WEB1> }
+        web2: { ansible_host: <IP_WEB2> }
+    db:
+      hosts:
+        db1: { ansible_host: <IP_DB1>, ansible_user: ec2-user }
+```
+
+```bash title="Connection and facts" wrap
+ansible --version                       # which ansible.cfg is used
+ansible-inventory --graph
+ansible all -m ping
+ansible web -a "uptime"
+ansible web -m setup -a "filter=ansible_distribution*"
+ansible web -m apt -a "name=htop state=present update_cache=yes" -b
+ansible-doc apt                          # examples at the end
+```
+
+</div>
+
+## The playbook
+
+```yaml title="site.yml" wrap
+- name: Configure web servers
+  hosts: web
+  become: true
+  vars:
+    packages: [nginx, git, curl]
+    site_title: "Hello from {{ inventory_hostname }}"
+    users:
+      - { name: alice, shell: /bin/bash }
+      - { name: bob, shell: /bin/sh }
+
+  tasks:
+    - name: Install packages
+      ansible.builtin.apt:               # RHEL: dnf, distro-neutral: package
+        name: "{{ packages }}"
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create users
+      ansible.builtin.user:
+        name: "{{ item.name }}"
+        shell: "{{ item.shell }}"
+        state: present
+      loop: "{{ users }}"
+
+    - name: Create app directory
+      ansible.builtin.file:
+        path: /opt/app
+        state: directory
+        owner: www-data
+        mode: "0755"
+
+    - name: Copy static config
+      ansible.builtin.copy:
+        src: files/app.conf
+        dest: /opt/app/app.conf
+        mode: "0644"
+
+    - name: Deploy index page
+      ansible.builtin.template:
+        src: templates/index.html.j2
+        dest: /var/www/html/index.html
+      notify: Restart nginx
+
+    - name: Set a line in a config file
+      ansible.builtin.lineinfile:
+        path: /etc/nginx/nginx.conf
+        regexp: '^\s*server_tokens'
+        line: "    server_tokens off;"
+        insertafter: 'http {'
+      notify: Restart nginx
+
+    - name: Only on Debian family
+      ansible.builtin.debug:
+        msg: "{{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}"
+      when: ansible_facts.os_family == "Debian"
+
+    - name: Check the page
+      ansible.builtin.uri:
+        url: http://localhost/
+        return_content: true
+      register: page
+      changed_when: false
+
+    - name: Show result
+      ansible.builtin.debug:
+        var: page.status
+
+    - name: Nginx is running and enabled
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Restart nginx                # name = the text in notify
+      ansible.builtin.service:
+        name: nginx
+        state: restarted
+```
+
+<div class="sheet-grid">
+
+```jinja title="templates/index.html.j2" wrap
+<h1>{{ site_title }}</h1>
+<p>Host: {{ ansible_facts.hostname }}, IP: {{ ansible_facts.default_ipv4.address }}</p>
+<ul>
+{% for p in packages %}
+  <li>{{ p }}</li>
+{% endfor %}
+</ul>
+```
+
+```yaml title="A role" wrap
+# ansible-galaxy init --init-path roles web
+# roles/web/tasks/main.yml    → tasks (no hosts:, no tasks:)
+# roles/web/handlers/main.yml → handlers
+# roles/web/defaults/main.yml → default variables (lowest precedence)
+# roles/web/templates/, files/ → src: index.html.j2 (no path)
+
+- name: Web servers
+  hosts: web
+  become: true
+  roles:
+    - web
+    - role: db
+      vars: { db_name: app }
+```
+
+```yaml title="Errors and conditions" wrap
+- name: Try, then recover
+  block:
+    - ansible.builtin.command: systemctl is-active nginx
+      changed_when: false
+  rescue:
+    - ansible.builtin.service: { name: nginx, state: started }
+  always:
+    - ansible.builtin.debug: { msg: "check done" }
+
+- ansible.builtin.command: /opt/app/setup.sh
+  args:
+    creates: /opt/app/.installed       # an idempotent command
+  register: setup
+  failed_when: setup.rc not in [0, 2]
+  ignore_errors: false
+```
+
+```bash title="Vault" wrap
+ansible-vault create group_vars/all/vault.yml   # db_password: …
+ansible-vault edit group_vars/all/vault.yml
+ansible-vault encrypt_string 'secret' --name db_password
+ansible-playbook site.yml --ask-vault-pass
+ansible-playbook site.yml --vault-password-file .vault_pass
+```
+
+</div>
+
+## Running and checking
+
+```bash title="The flow" wrap
+ansible-playbook site.yml --syntax-check
+ansible-playbook site.yml --check --diff         # dry run
+ansible-playbook site.yml                        # for real
+ansible-playbook site.yml                        # 2nd run: changed=0 = idempotent
+ansible-playbook site.yml --limit web1 --tags install -v
+ansible-playbook site.yml -e "site_title=Test"   # an extra var always wins
+ansible web -m shell -a "systemctl is-active nginx; curl -s localhost | head -3"
+```
+
+## When it doesn't work
+
+| Message | Fix |
+| --- | --- |
+| *UNREACHABLE … Permission denied (publickey)* | `ansible_user`, `ansible_ssh_private_key_file`, `chmod 600` on the key |
+| *UNREACHABLE … Host key verification failed* | `host_key_checking = False` or `ssh` to the host once |
+| *Missing sudo password* | `-K` (`--ask-become-pass`) or `ansible_become_pass` in Vault |
+| *Could not find the requested service* | a different service name (`apache2` vs. `httpd`) |
+| *couldn't resolve module/action* | a typo in the module or a missing collection → `ansible-galaxy collection install …` |
+| *'x' is undefined* | the variable isn't defined for this host, a typo, missing `vars_files` |
+| *mapping values are not allowed here* | YAML: indentation, a value with `:` or starting with `{{ }}` without quotes |
+| the handler didn't run | the task wasn't `changed`, or `notify` doesn't match the handler's name |
+| the second run still shows `changed` | `command`/`shell` without `creates` or `changed_when` |
+| *No hosts matched* | the group name in `hosts:` vs. the inventory, which inventory loaded (`ansible --version`) |

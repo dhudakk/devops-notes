@@ -1,0 +1,158 @@
+---
+title: Git – kostra
+description: Postupy na typické úlohy (vetva, merge, konflikt, rebase, tag, vrátenie zmien, cherry-pick) a ako overiť výsledok. Na TAC 20 minút.
+kind: tac
+sidebar:
+  order: 1
+  label: Git · 20 min
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+
+<KeyPoints>
+- Pred každou úlohou: `git status`, `git branch -a`, `git log --oneline --graph --all`. Tri príkazy ti povedia, kde stojíš.
+- Merge ide **do aktuálnej** vetvy. Najprv sa prepni na cieľovú vetvu.
+- Pushnutú históriu neprepisuj: na vrátenie zmeny použi `revert`, nie `reset`.
+- Tagy sa nepushujú samy: `git push origin <tag>`.
+</KeyPoints>
+
+## Začiatok
+
+<div class="sheet-grid">
+
+```bash title="Nastavenie (raz)" wrap
+git config --global user.name "Meno Priezvisko"
+git config --global user.email "meno@firma.sk"
+git config --global init.defaultBranch main
+git config --global pull.rebase false
+git config --list
+```
+
+```bash title="Repozitár zo servera alebo nový" wrap
+git clone git@<gitlab>:<group>/<repo>.git && cd <repo>
+
+# existujúci priečinok → prázdny projekt na GitLabe (bez README!)
+git init -b main
+git add . && git commit -m "feat: initial commit"
+git remote add origin git@<gitlab>:<group>/<repo>.git
+git push -u origin main
+```
+
+```bash title="Kde som" wrap
+git status
+git branch -a
+git log --oneline --graph --all --decorate -20
+git remote -v
+```
+
+</div>
+
+## Typické úlohy
+
+<div class="sheet-grid">
+
+```bash title="Feature vetva → merge request" wrap
+git switch main && git pull
+git switch -c feature/<meno>
+# … zmeny …
+git add <subory>
+git commit -m "feat: add <čo>"
+git push -u origin feature/<meno>
+# GitLab: Create merge request (odkaz vypíše push)
+```
+
+```bash title="Merge lokálne" wrap
+git switch main && git pull
+git merge feature/<meno> --no-edit       # merge commit, ak treba
+git merge feature/<meno> --ff-only       # iba fast-forward
+git merge --no-ff feature/<meno>         # vždy merge commit
+git push
+git branch -d feature/<meno>
+git push origin --delete feature/<meno>
+```
+
+```bash title="Konflikt" wrap
+git merge feature/<meno>                 # CONFLICT (content): …
+git status                               # both modified: subor
+# uprav súbor: nechaj správny obsah, zmaž <<<<<<< ======= >>>>>>>
+git add subor
+git commit --no-edit                     # dokončí merge
+git merge --abort                        # alebo celý merge zruš
+```
+
+```bash title="Rebase a squash" wrap
+git switch feature/<meno>
+git rebase main                          # konflikt: uprav, git add, git rebase --continue
+git switch main && git merge --ff-only feature/<meno>
+
+git rebase -i HEAD~3                     # prvý pick, ostatné squash (s) / fixup (f)
+git push --force-with-lease              # iba ak si vetvu už pushol a je tvoja
+```
+
+```bash title="Tagy" wrap
+git tag v1.0.0                           # jednoduchý
+git tag -a v1.0.1 -m "Release 1.0.1"     # anotovaný
+git tag -a v0.9.0 <hash> -m "…"          # na starší commit
+git push origin v1.0.1                   # alebo git push origin --tags
+git tag -d v1.0.0 && git push origin --delete v1.0.0
+```
+
+```bash title="Cherry-pick (jeden commit na inú vetvu)" wrap
+git log --oneline feature/<meno>         # nájdi hash
+git switch main
+git cherry-pick <hash>                   # nový commit s rovnakou zmenou
+git cherry-pick <hash1> <hash2>
+# konflikt: uprav, git add, git cherry-pick --continue (alebo --abort)
+```
+
+```bash title="Vrátenie zmien" wrap
+git restore subor                        # zahoď necommitnutú zmenu
+git restore --staged subor               # vyber zo stagingu
+git commit --amend -m "nová správa"      # oprav posledný commit (nepushnutý)
+git revert <hash> --no-edit              # pushnutý commit → nový opačný commit
+git reset --soft HEAD~1                  # zruš commit, zmeny ostanú staged
+git reset --hard origin/main             # zahoď všetko lokálne (!)
+```
+
+```bash title="Stash a odmietnutý push" wrap
+git stash push -u -m "WIP"               # -u aj nové súbory
+git stash list && git stash pop
+
+git push                                 # rejected (fetch first)
+git pull --no-rebase                     # alebo git pull --rebase
+git push
+```
+
+```text title=".gitignore" wrap
+*.log
+build/
+.env
+!keep.log          # výnimka
+# už sledovaný súbor: git rm --cached subor && git commit
+```
+
+</div>
+
+## Overenie
+
+```bash title="Pred odovzdaním" wrap
+git status                       # working tree clean
+git log --oneline --graph --all  # vetvy a merge sú tam, kde majú byť
+git log origin/main..main        # nič nepushnuté? prázdne = OK
+git show --stat HEAD             # čo je v poslednom commite
+git tag -n                       # tagy so správami
+git ls-remote --tags origin      # tagy na serveri
+```
+
+## Keď to nejde
+
+| Hlásenie | Riešenie |
+| --- | --- |
+| *nothing added to commit* | najprv `git add` |
+| *rejected … fetch first* | `git pull --no-rebase`, potom `git push` |
+| *Need to specify how to reconcile divergent branches* | `git pull --no-rebase` (alebo `git config pull.rebase false`) |
+| *not fully merged* pri `branch -d` | najprv merge, alebo `-D`, ak ju naozaj nechceš |
+| *You are in 'detached HEAD' state* | `git switch -c <vetva>`, stratený commit nájdeš cez `git reflog` |
+| *Permission denied (publickey)* | `ssh -T git@<gitlab>`, verejný kľúč v profile GitLabu |
+| push na `main` zamietnutý (protected) | vetva + merge request |
+| omylom commit na `main` | `git branch feature/x && git reset --hard origin/main && git switch feature/x` |

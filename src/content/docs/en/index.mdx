@@ -7,7 +7,15 @@ prev: false
 next: false
 ---
 
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
 import CourseGrid from '../../../components/CourseGrid.astro';
+
+## The exam
+
+<CardGrid>
+  <LinkCard title="TAC exam prep" description="The exam format, a four-day plan, a timed dress rehearsal, and skeletons for Git, Docker, GitLab, Kubernetes, Ansible, and Terraform." href="/devops-notes/en/tac/" />
+  <LinkCard title="Exercises" description="Every exercise from every course in one place, each with a time estimate." href="/devops-notes/en/cvicenia/" />
+</CardGrid>
 
 ## Courses
 
@@ -19,5 +27,5 @@ import CourseGrid from '../../../components/CourseGrid.astro';
   <li><strong>Search</strong>`Ctrl+K` (`⌘K` on a Mac) searches every course — a function, a method, or an error message.</li>
   <li><strong>Cheat sheet</strong>Every course has the whole syntax on one page plus a table of common traps.</li>
   <li><strong>Key points</strong>The box at the top of a chapter is its summary — often that is all you need.</li>
-  <li><strong>Exercises</strong>The solutions at the end of each chapter are ready-made patterns to start from.</li>
+  <li><strong>Exercises</strong>They're in the Exercises section, one page per course, each with a time estimate. The solutions are ready-made patterns to start from.</li>
 </ol>

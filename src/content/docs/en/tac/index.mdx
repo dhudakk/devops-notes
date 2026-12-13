@@ -1,0 +1,78 @@
+---
+title: TAC exam prep
+description: The exam format, the time for each tool, a four-day plan, a timed dress rehearsal, and the skeletons to start from at the exam.
+kind: tac
+sidebar:
+  order: 0
+  label: Overview and plan
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+
+<KeyPoints>
+- Six practical tasks in **Magenta CI/CD**, each with a time limit. The tasks unlock one after another.
+- Each tool has a **skeleton** here: files and commands to copy and fill in.
+- Practise the exercises **against the clock**. The dress rehearsal below has a set of exercises per tool that takes exactly as long as the exam task.
+- Everything runs through GitLab, so Git has to come without thinking. Take images from the `<mirror>/…` mirror and send jobs to a runner with a tag.
+</KeyPoints>
+
+## The exam
+
+| Tool | Time | Skeleton | Exercises | Cheat sheet |
+| --- | --- | --- | --- | --- |
+| Git | 20 min | [Git](/devops-notes/en/tac/git/) | [40 exercises](/devops-notes/en/cvicenia/git/) | [Cheat sheet](/devops-notes/en/git/tahak/) |
+| Docker | 45 min | [Docker](/devops-notes/en/tac/docker/) | [28 exercises](/devops-notes/en/cvicenia/docker/) | [Cheat sheet](/devops-notes/en/docker/tahak/) |
+| GitLab | 45 min | [GitLab CI/CD](/devops-notes/en/tac/gitlab/) | [24 exercises](/devops-notes/en/cvicenia/gitlab-cicd/) + [Magenta](/devops-notes/en/cvicenia/magenta-cicd/) | [GitLab](/devops-notes/en/gitlab-cicd/tahak/), [Magenta](/devops-notes/en/magenta-cicd/tahak/) |
+| Kubernetes | 45 min | [Kubernetes](/devops-notes/en/tac/kubernetes/) | [24 exercises](/devops-notes/en/cvicenia/kubernetes/) | [Cheat sheet](/devops-notes/en/kubernetes/tahak/) |
+| Ansible | 30 min | [Ansible](/devops-notes/en/tac/ansible/) | [47 exercises](/devops-notes/en/cvicenia/ansible/) | [Cheat sheet](/devops-notes/en/ansible/tahak/) |
+| Terraform | 45 min | [Terraform](/devops-notes/en/tac/terraform/) | [39 exercises](/devops-notes/en/cvicenia/terraform/) | [Cheat sheet](/devops-notes/en/terraform/tahak/) |
+
+Rules from the announcement:
+
+- all tasks are practical and come through Magenta CI/CD,
+- each task has a time limit, and they unlock one at a time, not all at once,
+- talking to other participants isn't allowed,
+- you can ask the examiners **at most 3 times** during the whole exam,
+- in the morning you check the technical requirements together — **send your Magenta CI/CD ID in advance**,
+- the prerequisites are set up, so you can start each task straight away,
+- the tasks are at a basic level, with no trick questions.
+
+:::caution[Check beforehand]
+The announcement doesn't say whether you can use notes or the internet during the exam. Ask at the morning technical check, not during a task — that way it doesn't use up one of your three questions.
+:::
+
+## A four-day plan
+
+Each day: go through the skeleton first, then do exercises **without looking at the solution**, and end with the timed dress rehearsal.
+
+| Day | What | Why |
+| --- | --- | --- |
+| 1 | **Git** and **Docker** | You need Git in every task. Docker is the base for GitLab and Kubernetes. |
+| 2 | **GitLab CI/CD** and **Magenta** (mirror, runner tags, Kaniko, `rules`, environments) | The tasks run in Magenta CI/CD, so these come up in every task. |
+| 3 | **Kubernetes** and **Ansible** | Manifests and playbooks are YAML — practise writing them from scratch. |
+| 4 | **Terraform** and the full rehearsal | Terraform in the morning, then every skeleton from memory and the whole rehearsal in the afternoon. |
+
+## Timed dress rehearsal
+
+By the estimates, each set takes as long as the exam task. Time yourself and open the solutions only at the end.
+
+| Tool | Limit | Exercises |
+| --- | --- | --- |
+| Git | 20 min | [10.3 Conflict](/devops-notes/en/cvicenia/git/#103--create-and-resolve-a-conflict) · [11.3 Rejected push](/devops-notes/en/cvicenia/git/#113--a-rejected-push) |
+| Docker | 45 min | [3.1 Life of a container](/devops-notes/en/cvicenia/docker/#31--the-life-of-one-container) · [4.2 Two cities, two ports](/devops-notes/en/cvicenia/docker/#42--two-cities-two-ports) · [9.1 Composition](/devops-notes/en/cvicenia/docker/#91--rustfs-as-a-composition) · [13.1 Multi-stage](/devops-notes/en/cvicenia/docker/#131--from-19-gb-to-280-mb) |
+| GitLab | 45 min | [4.1 Calculator](/devops-notes/en/cvicenia/gitlab-cicd/#41--the-calculator) · [11.1 Environment per branch](/devops-notes/en/cvicenia/gitlab-cicd/#111--an-environment-for-each-branch) |
+| Magenta (extra) | 35 min | [3.1 extends](/devops-notes/en/cvicenia/magenta-cicd/#31--rewrite-the-pipeline-with-extends) · [7.2 Kaniko](/devops-notes/en/cvicenia/magenta-cicd/#72--a-kaniko-job) · [11.2 Tag and main](/devops-notes/en/cvicenia/magenta-cicd/#112--tag-automatic-main-manual) |
+| Kubernetes | 45 min | [4.1 Deploy Rambo](/devops-notes/en/cvicenia/kubernetes/#41--deploy-rambo) · [6.1 Updates](/devops-notes/en/cvicenia/kubernetes/#61--rambo-1--2--3--2) · [9.1 WordPress from scratch](/devops-notes/en/cvicenia/kubernetes/#91--wordpress-from-scratch) |
+| Ansible | 30 min | [5.4 Handler](/devops-notes/en/cvicenia/ansible/#54--a-handler) · [6.1 Package list](/devops-notes/en/cvicenia/ansible/#61--a-dynamic-package-list) · [7.3 Planets](/devops-notes/en/cvicenia/ansible/#73--planets) |
+| Terraform | 45 min | [2.1 First resource](/devops-notes/en/cvicenia/terraform/#21--your-first-resource-locally) · [3.2 Find the mistakes](/devops-notes/en/cvicenia/terraform/#32--find-the-mistakes) · [6.2 Variables and output](/devops-notes/en/cvicenia/terraform/#62--a-variable-a-local-and-an-output) · [8.1 count](/devops-notes/en/cvicenia/terraform/#81--three-files-with-count) · [9.1 for_each](/devops-notes/en/cvicenia/terraform/#91--for_each-locally) |
+
+The Terraform exercises in the rehearsal need no cloud — they run with the `hashicorp/local` provider.
+
+## At the exam
+
+1. **Read the whole task** and check the prerequisites: repository, CI/CD variables, runner tag, namespace, credentials.
+2. **Start from the skeleton** and fill it in. Get something working first, then improve it.
+3. **Commit and push often.** A green pipeline is the fastest check.
+4. **Check the result** the way the examiner will: the pipeline is green, `kubectl get` shows running pods, `terraform plan` says *No changes*, a second playbook run has `changed=0`.
+5. **Check the clock** at half the limit. If you're stuck, finish the simpler parts of the task first.
+6. **Save your questions** for problems with the environment (runner down, missing access), not for how to solve the task.

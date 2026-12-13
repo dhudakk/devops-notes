@@ -1,0 +1,253 @@
+---
+title: GitLab CI/CD skeleton
+description: A full .gitlab-ci.yml (stages, artifacts, cache, tests, rules, needs, a manual deploy to an environment), the Magenta CI/CD version, rules recipes, and debugging a pipeline. 45 minutes at the TAC.
+kind: tac
+sidebar:
+  order: 3
+  label: GitLab · 45 min
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+
+<KeyPoints>
+- `.gitlab-ci.yml` goes in the repository **root**. Check it before committing in *Build → Pipeline editor → Validate*.
+- Jobs are independent: a file from one job reaches the next only through `artifacts`. Jobs in one stage run in parallel.
+- A job without `stage` is in `test`. `needs` lists **job** names, not stages.
+- Magenta: `image` from the `<mirror>/hub.docker.com/…` mirror, `tags: [<runner-tag>]` in `default`, secrets in *Settings → CI/CD → Variables* (Masked, Protected).
+</KeyPoints>
+
+## Skeleton
+
+```yaml title=".gitlab-ci.yml" wrap
+default:
+  image: <mirror>/hub.docker.com/alpine:3.20   # on the course: image: ubuntu
+  tags: [<runner-tag>]               # the runner must have all of the job's tags
+  # before_script: [apk add --no-cache curl]
+
+stages: [build, test, deploy]
+
+variables:
+  APP_NAME: "app"
+
+build:
+  stage: build
+  script:
+    - mkdir -p dist
+    - echo "build $APP_NAME $CI_COMMIT_SHORT_SHA" > dist/app.txt
+  artifacts:
+    paths: [dist/]
+    expire_in: 1 day
+
+test:
+  stage: test
+  needs: [build]                     # starts right after build, artifacts only from build
+  script:
+    - test -f dist/app.txt
+    - cat dist/app.txt
+  # artifacts:
+  #   reports:
+  #     junit: build/test-results/test/*.xml
+  #   when: always
+
+lint:
+  stage: test
+  needs: []                          # waits for nothing
+  script: echo "lint"
+  allow_failure: true
+
+deploy:
+  stage: deploy
+  script: echo "deploy $APP_NAME to $CI_ENVIRONMENT_NAME"
+  environment:
+    name: production
+    url: https://app.example.com
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual                   # a ▶ button in the pipeline
+```
+
+## Building blocks
+
+<div class="sheet-grid">
+
+```yaml title="rules — when a job runs" wrap
+rules:
+  - if: $CI_COMMIT_BRANCH == "main"                    # main only
+  - if: $CI_PIPELINE_SOURCE == "merge_request_event"   # in MRs only
+  - if: $CI_COMMIT_TAG =~ /^v/                         # tag v1.2.3
+  - if: $CI_PIPELINE_SOURCE == "schedule"              # scheduled
+  - if: $CI_PIPELINE_SOURCE == "web"                   # Run pipeline
+  - if: $RELEASE == "true"                             # variable at run time
+  - changes: [src/**/*, Dockerfile]                    # only when these change
+  - when: never                                        # otherwise not
+# manual, but the pipeline shouldn't be "blocked":
+  - if: $CI_COMMIT_BRANCH == "main"
+    when: manual
+    allow_failure: true
+```
+
+```yaml title="cache vs. artifacts" wrap
+build:
+  cache:                         # a speed-up, not guaranteed
+    key: $CI_COMMIT_REF_SLUG
+    paths: [.npm/, node_modules/]
+  artifacts:                     # the job's result, later stages get it
+    name: "$CI_JOB_NAME-$CI_COMMIT_SHORT_SHA"
+    paths: [dist/]
+    expire_in: 1 week
+    when: on_success             # always for reports
+```
+
+```yaml title="Variables" wrap
+variables:                       # global
+  DEPLOY_ENV: staging
+job:
+  variables:                     # overrides the global one
+    DEPLOY_ENV: production
+  script:
+    - echo "$CI_JOB_NAME $CI_COMMIT_REF_NAME $CI_PIPELINE_ID"
+    - echo "$MY_SECRET"          # Settings → CI/CD → Variables (Masked)
+    - cat "$MY_FILE"             # File type = a path to a file
+```
+
+```yaml title="Templates and include" wrap
+include:
+  - local: ci/build.yml
+  - template: Jobs/SAST.gitlab-ci.yml
+
+.base:                           # a dot = hidden job
+  image: <mirror>/hub.docker.com/node:20
+  before_script: [npm ci]
+
+build:
+  extends: .base
+  script: npm run build
+```
+
+```yaml title="Environments and Stop" wrap
+deploy-review:
+  stage: deploy
+  script: ./deploy.sh "$CI_COMMIT_REF_SLUG"
+  environment:
+    name: review/$CI_COMMIT_REF_SLUG
+    url: https://$CI_COMMIT_REF_SLUG.example.com
+    on_stop: stop-review
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+stop-review:
+  stage: deploy
+  script: ./undeploy.sh "$CI_COMMIT_REF_SLUG"
+  environment:
+    name: review/$CI_COMMIT_REF_SLUG
+    action: stop
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: manual
+      allow_failure: true
+```
+
+```yaml title="A service (database for a test)" wrap
+test-db:
+  image: <mirror>/hub.docker.com/python:3.13
+  services:
+    - name: <mirror>/hub.docker.com/postgres:16
+      alias: db                  # the service's hostname
+  variables:
+    POSTGRES_PASSWORD: secret
+    DB_HOST: db
+  script:
+    - python -m pytest
+```
+
+```yaml title="GitLab Pages" wrap
+pages:                           # the job must be called pages
+  script:
+    - mkdir -p public && cp -r site/* public/
+  artifacts:
+    paths: [public]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+```
+
+```yaml title="workflow — no duplicate pipelines in MRs" wrap
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+```
+
+```yaml title="More keywords" wrap
+job:
+  timeout: 10m
+  retry:
+    max: 2
+    when: [runner_system_failure, stuck_or_timeout_failure]
+  interruptible: true            # a new push cancels the old run
+  when: on_failure               # runs only when something failed
+  parallel: 3                    # 3 copies of the job
+```
+
+</div>
+
+## Magenta: build and test (Gradle)
+
+```yaml title=".gitlab-ci.yml (workshop)" wrap
+default:
+  image: <mirror>/hub.docker.com/gradle:8.4-jdk17-alpine
+  tags: [<runner-tag>]
+
+stages: [build, test, publish]
+
+variables:
+  GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"   # otherwise an empty folder is cached
+
+build:
+  stage: build
+  script: gradle assemble
+  artifacts:
+    paths: [build/libs/]
+    expire_in: 1 day
+  cache:
+    key: gradle-${CI_COMMIT_REF_SLUG}
+    paths: [.gradle/caches/, .gradle/wrapper/]
+
+test:
+  stage: test
+  needs: [build]
+  script: gradle test
+  cache:
+    key: gradle-${CI_COMMIT_REF_SLUG}
+    paths: [.gradle/caches/, .gradle/wrapper/]
+    policy: pull
+  artifacts:
+    when: always
+    reports:
+      junit: build/test-results/test/*.xml
+
+publish:
+  stage: publish
+  script: gradle publish
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+```
+
+Kaniko and deploying to Kubernetes are in the [Docker](/devops-notes/en/tac/docker/#registry) and [Kubernetes](/devops-notes/en/tac/kubernetes/#deploying-from-a-pipeline) skeletons.
+
+## When it doesn't work
+
+| Symptom | Cause and fix |
+| --- | --- |
+| the pipeline didn't start | a YAML error (*Pipeline editor → Validate*), `rules`/`only` don't match, `[skip ci]` in the message |
+| a job hangs in *pending* | no online runner with the job's tags → `tags` |
+| *This job is stuck* | the same — no runner with these tags exists |
+| *ImagePullBackOff*, *pull access denied* | an image without the `<mirror>/…` mirror or a typo in the name |
+| *chosen stage … does not exist* | the stage isn't in `stages` (the scan templates want `test`) |
+| a file from build is missing in test | `artifacts.paths`; with `needs` only artifacts from the jobs in `needs` |
+| a variable is empty | a Protected variable on an unprotected branch, a typo in the name, environment scope |
+| the pipeline is *blocked* | a manual job from `rules` without `allow_failure: true` |
+| `$'\r': command not found` | Windows line endings → `dos2unix` |
+| `script` fails and you can't see why | `set -x` at the start, or the variable `CI_DEBUG_TRACE: "true"` (prints secrets too!) |
+| the Stop button doesn't show | `on_stop` missing in the deploy job |

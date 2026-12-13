@@ -1,0 +1,257 @@
+---
+title: Ansible – kostra
+description: Štruktúra projektu, ansible.cfg, inventár, playbook s premennými, cyklom, podmienkou, šablónou a handlerom, rola, Vault a overenie idempotencie. Na TAC 30 minút.
+kind: tac
+sidebar:
+  order: 5
+  label: Ansible · 30 min
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+
+<KeyPoints>
+- Najprv spojenie: `ansible all -m ping` musí vrátiť `pong` zo všetkých hostov. Až potom píš playbook.
+- Úlohy píš ako **cieľový stav** (`state: present`, `started`), nie ako príkazy. `command`/`shell` iba keď modul neexistuje.
+- `become: true` pre inštaláciu a systémové súbory. `when` sa píše **bez** `{{ }}`.
+- Hotové = druhý beh playbooku má `changed=0` a `failed=0`.
+</KeyPoints>
+
+## Projekt
+
+<div class="sheet-grid">
+
+```text title="Štruktúra" wrap
+projekt/
+├── ansible.cfg
+├── hosts                    # alebo inventory.yml
+├── site.yml                 # hlavný playbook
+├── group_vars/all.yml
+├── host_vars/web1.yml
+├── templates/index.html.j2
+├── files/app.conf
+└── roles/web/               # ansible-galaxy init --init-path roles web
+    ├── tasks/main.yml
+    ├── handlers/main.yml
+    ├── templates/
+    ├── files/
+    └── defaults/main.yml
+```
+
+```ini title="ansible.cfg" wrap
+[defaults]
+inventory = hosts
+host_key_checking = False    # laboratórium: bez otázky na odtlačok
+# remote_user = ubuntu
+# private_key_file = ~/.ssh/id_ed25519
+# vault_password_file = .vault_pass
+```
+
+```ini title="hosts" wrap
+[web]
+web1 ansible_host=<IP_WEB1>
+web2 ansible_host=<IP_WEB2>
+
+[db]
+db1  ansible_host=<IP_DB1>  ansible_user=ec2-user
+
+[servers:children]
+web
+db
+
+[all:vars]
+ansible_user=ubuntu
+ansible_ssh_private_key_file=~/.ssh/id_ed25519
+```
+
+```yaml title="inventory.yml (to isté v YAML)" wrap
+all:
+  vars:
+    ansible_user: ubuntu
+  children:
+    web:
+      hosts:
+        web1: { ansible_host: <IP_WEB1> }
+        web2: { ansible_host: <IP_WEB2> }
+    db:
+      hosts:
+        db1: { ansible_host: <IP_DB1>, ansible_user: ec2-user }
+```
+
+```bash title="Spojenie a fakty" wrap
+ansible --version                       # aký ansible.cfg sa použil
+ansible-inventory --graph
+ansible all -m ping
+ansible web -a "uptime"
+ansible web -m setup -a "filter=ansible_distribution*"
+ansible web -m apt -a "name=htop state=present update_cache=yes" -b
+ansible-doc apt                          # príklady na konci
+```
+
+</div>
+
+## Playbook
+
+```yaml title="site.yml" wrap
+- name: Configure web servers
+  hosts: web
+  become: true
+  vars:
+    packages: [nginx, git, curl]
+    site_title: "Hello from {{ inventory_hostname }}"
+    users:
+      - { name: alice, shell: /bin/bash }
+      - { name: bob, shell: /bin/sh }
+
+  tasks:
+    - name: Install packages
+      ansible.builtin.apt:               # RHEL: dnf, nezávisle: package
+        name: "{{ packages }}"
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create users
+      ansible.builtin.user:
+        name: "{{ item.name }}"
+        shell: "{{ item.shell }}"
+        state: present
+      loop: "{{ users }}"
+
+    - name: Create app directory
+      ansible.builtin.file:
+        path: /opt/app
+        state: directory
+        owner: www-data
+        mode: "0755"
+
+    - name: Copy static config
+      ansible.builtin.copy:
+        src: files/app.conf
+        dest: /opt/app/app.conf
+        mode: "0644"
+
+    - name: Deploy index page
+      ansible.builtin.template:
+        src: templates/index.html.j2
+        dest: /var/www/html/index.html
+      notify: Restart nginx
+
+    - name: Set a line in a config file
+      ansible.builtin.lineinfile:
+        path: /etc/nginx/nginx.conf
+        regexp: '^\s*server_tokens'
+        line: "    server_tokens off;"
+        insertafter: 'http {'
+      notify: Restart nginx
+
+    - name: Only on Debian family
+      ansible.builtin.debug:
+        msg: "{{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}"
+      when: ansible_facts.os_family == "Debian"
+
+    - name: Check the page
+      ansible.builtin.uri:
+        url: http://localhost/
+        return_content: true
+      register: page
+      changed_when: false
+
+    - name: Show result
+      ansible.builtin.debug:
+        var: page.status
+
+    - name: Nginx is running and enabled
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Restart nginx                # meno = text v notify
+      ansible.builtin.service:
+        name: nginx
+        state: restarted
+```
+
+<div class="sheet-grid">
+
+```jinja title="templates/index.html.j2" wrap
+<h1>{{ site_title }}</h1>
+<p>Host: {{ ansible_facts.hostname }}, IP: {{ ansible_facts.default_ipv4.address }}</p>
+<ul>
+{% for p in packages %}
+  <li>{{ p }}</li>
+{% endfor %}
+</ul>
+```
+
+```yaml title="Rola" wrap
+# ansible-galaxy init --init-path roles web
+# roles/web/tasks/main.yml    → úlohy (bez hosts:, bez tasks:)
+# roles/web/handlers/main.yml → handlery
+# roles/web/defaults/main.yml → predvolené premenné (najnižšia priorita)
+# roles/web/templates/, files/ → src: index.html.j2 (bez cesty)
+
+- name: Web servers
+  hosts: web
+  become: true
+  roles:
+    - web
+    - role: db
+      vars: { db_name: app }
+```
+
+```yaml title="Chyby a podmienky" wrap
+- name: Try, then recover
+  block:
+    - ansible.builtin.command: systemctl is-active nginx
+      changed_when: false
+  rescue:
+    - ansible.builtin.service: { name: nginx, state: started }
+  always:
+    - ansible.builtin.debug: { msg: "check done" }
+
+- ansible.builtin.command: /opt/app/setup.sh
+  args:
+    creates: /opt/app/.installed       # idempotentný command
+  register: setup
+  failed_when: setup.rc not in [0, 2]
+  ignore_errors: false
+```
+
+```bash title="Vault" wrap
+ansible-vault create group_vars/all/vault.yml   # db_password: …
+ansible-vault edit group_vars/all/vault.yml
+ansible-vault encrypt_string 'secret' --name db_password
+ansible-playbook site.yml --ask-vault-pass
+ansible-playbook site.yml --vault-password-file .vault_pass
+```
+
+</div>
+
+## Spustenie a overenie
+
+```bash title="Postup" wrap
+ansible-playbook site.yml --syntax-check
+ansible-playbook site.yml --check --diff         # nasucho
+ansible-playbook site.yml                        # naostro
+ansible-playbook site.yml                        # 2. beh: changed=0 = idempotentné
+ansible-playbook site.yml --limit web1 --tags install -v
+ansible-playbook site.yml -e "site_title=Test"   # extra premenná vyhrá vždy
+ansible web -m shell -a "systemctl is-active nginx; curl -s localhost | head -3"
+```
+
+## Keď to nejde
+
+| Hlásenie | Riešenie |
+| --- | --- |
+| *UNREACHABLE … Permission denied (publickey)* | `ansible_user`, `ansible_ssh_private_key_file`, `chmod 600` na kľúč |
+| *UNREACHABLE … Host key verification failed* | `host_key_checking = False` alebo raz `ssh` na host |
+| *Missing sudo password* | `-K` (`--ask-become-pass`) alebo `ansible_become_pass` vo Vaulte |
+| *Could not find the requested service* | iné meno služby (`apache2` vs. `httpd`) |
+| *couldn't resolve module/action* | preklep v module alebo chýba kolekcia → `ansible-galaxy collection install …` |
+| *'x' is undefined* | premenná nie je definovaná na tomto hoste, preklep, chýba `vars_files` |
+| *mapping values are not allowed here* | YAML: odsadenie, hodnota s `:` alebo `{{ }}` na začiatku bez úvodzoviek |
+| handler sa nespustil | úloha nemala `changed`, alebo `notify` sa nezhoduje s menom handlera |
+| druhý beh má stále `changed` | `command`/`shell` bez `creates` alebo `changed_when` |
+| *No hosts matched* | meno skupiny v `hosts:` vs. inventár, aký inventár sa načítal (`ansible --version`) |

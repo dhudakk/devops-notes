@@ -1,0 +1,245 @@
+---
+title: Kubernetes skeleton
+description: The fast path with commands, manifests (Deployment, Service, ConfigMap, Secret, Ingress, PVC, HPA) with probes and limits, deploying from a pipeline, and debugging pods. 45 minutes at the TAC.
+kind: tac
+sidebar:
+  order: 4
+  label: Kubernetes · 45 min
+---
+
+import KeyPoints from '../../../../components/KeyPoints.astro';
+
+<KeyPoints>
+- Don't write a manifest from scratch: `kubectl create … --dry-run=client -o yaml > file.yaml`, then fill it in.
+- The deployment's `selector.matchLabels` = the `labels` in the pod template = the service's `selector`. If they don't match, the service has no Endpoints.
+- `port` is the service's port, `targetPort` the app's port in the container.
+- On any error: `kubectl get pods` → `kubectl describe pod <pod>` (Events at the end) → `kubectl logs <pod>`.
+</KeyPoints>
+
+## The fast path with commands
+
+<div class="sheet-grid">
+
+```bash title="Deployment and service" wrap
+kubectl create namespace app
+kubectl config set-context --current --namespace app
+
+kubectl create deployment web --image nginx:1.27 --replicas 3 --port 80
+kubectl expose deployment web --port 8080 --target-port 80                  # ClusterIP
+kubectl expose deployment web --name web-np --port 8080 --target-port 80 --type NodePort
+kubectl scale deployment web --replicas 5
+kubectl set image deployment/web nginx=nginx:1.28    # container name = image name
+kubectl rollout status deployment/web
+kubectl rollout history deployment/web
+kubectl rollout undo deployment/web                  # --to-revision=1
+```
+
+```bash title="Configuration" wrap
+kubectl create configmap web-config --from-literal APP_ENV=prod --from-file nginx.conf
+kubectl create secret generic web-secret --from-literal DB_PASSWORD=secret
+kubectl set env deployment/web --from configmap/web-config
+kubectl set env deployment/web --from secret/web-secret
+kubectl set resources deployment/web --requests cpu=100m,memory=128Mi --limits cpu=500m,memory=256Mi
+kubectl autoscale deployment web --min 2 --max 5 --cpu 50
+kubectl create ingress web --rule 'web.example.com/*=web:8080'
+```
+
+```bash title="A manifest skeleton from a command" wrap
+kubectl create deployment web --image nginx:1.27 --dry-run=client -o yaml > deployment.yaml
+kubectl expose deployment web --port 8080 --target-port 80 --dry-run=client -o yaml > service.yaml
+kubectl create configmap web-config --from-literal APP_ENV=prod --dry-run=client -o yaml > configmap.yaml
+kubectl create secret generic web-secret --from-literal DB_PASSWORD=secret --dry-run=client -o yaml > secret.yaml
+kubectl explain deployment.spec.template.spec.containers.readinessProbe
+```
+
+</div>
+
+## Manifests
+
+<div class="sheet-grid">
+
+```yaml title="deployment.yaml" wrap
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels: { app: web }
+spec:
+  replicas: 3
+  selector:
+    matchLabels: { app: web }
+  template:
+    metadata:
+      labels: { app: web }            # = selector
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27
+          ports:
+            - containerPort: 80
+          env:
+            - name: APP_ENV
+              valueFrom:
+                configMapKeyRef: { name: web-config, key: APP_ENV }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: web-secret, key: DB_PASSWORD }
+          # or all at once:
+          # envFrom:
+          #   - configMapRef: { name: web-config }
+          #   - secretRef: { name: web-secret }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          readinessProbe:             # until it passes, the service sends it nothing
+            httpGet: { path: /, port: 80 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:              # when it fails, the container restarts
+            httpGet: { path: /, port: 80 }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          volumeMounts:
+            - { name: data, mountPath: /usr/share/nginx/html }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: web-data }
+```
+
+```yaml title="service.yaml" wrap
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  type: ClusterIP                     # NodePort | LoadBalancer
+  selector: { app: web }
+  ports:
+    - port: 8080                      # the service's port
+      targetPort: 80                  # the port in the container
+      # nodePort: 30080               # NodePort only, 30000–32767
+```
+
+```yaml title="configmap.yaml" wrap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-config
+data:
+  APP_ENV: prod
+```
+
+```yaml title="secret.yaml" wrap
+apiVersion: v1
+kind: Secret
+metadata:
+  name: web-secret
+type: Opaque
+stringData:                           # plain text; data: wants base64
+  DB_PASSWORD: secret
+```
+
+```yaml title="ingress.yaml" wrap
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+spec:
+  ingressClassName: nginx             # on the course (K3s) traefik
+  rules:
+    - host: web.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port: { number: 8080 }
+```
+
+```yaml title="pvc.yaml" wrap
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: web-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: { storage: 1Gi }
+  # storageClassName: ""              # only when you want a manual PV
+```
+
+```yaml title="hpa.yaml" wrap
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: web
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: web }
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 50 }   # % of the request
+```
+
+```bash title="Applying" wrap
+kubectl apply -f k8s/                 # a whole folder (alphabetical)
+kubectl apply -f deployment.yaml -n app
+kubectl diff -f k8s/                  # what will change
+kubectl delete -f k8s/
+```
+
+</div>
+
+## Checking the result
+
+```bash title="Does it work?" wrap
+kubectl get all -n app
+kubectl get pods -o wide -w
+kubectl get endpoints web             # empty = selector doesn't match or pods aren't Ready
+kubectl rollout status deployment/web
+kubectl port-forward svc/web 8080:8080   # in a second window: curl -i http://localhost:8080/
+kubectl run tmp --rm -it --image busybox:1.36 --restart Never -- wget -qO- http://web:8080
+kubectl get ingress,hpa,pvc
+```
+
+## Deploying from a pipeline
+
+```yaml title="A deploy job (Magenta, CaaS)" wrap
+deploy:
+  stage: deploy
+  image:
+    name: <mirror>/hub.docker.com/alpine/k8s:1.31.0
+    entrypoint: [""]
+  tags: [<runner-tag>]
+  script:
+    - export KUBECONFIG="$KUBE_CONFIG"          # a File-type CI/CD variable
+    - mkdir -p rendered
+    - for f in k8s/*.yaml; do envsubst < "$f" > "rendered/$(basename "$f")"; done
+    - kubectl apply -f rendered/ -n "$NAMESPACE"
+    - kubectl rollout status deployment/web -n "$NAMESPACE" --timeout=180s
+  environment:
+    name: staging
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+```
+
+On CaaS@DTIT, Gatekeeper rejects a pod without a `securityContext` (`runAsNonRoot`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `readOnlyRootFilesystem` + an `emptyDir` on `/tmp`). The full manifest is in the [Magenta cheat sheet](/devops-notes/en/magenta-cicd/tahak/#deploying-to-caas).
+
+## When it doesn't work
+
+| Pod state | Cause and fix |
+| --- | --- |
+| `ImagePullBackOff` / `ErrImagePull` | a typo in the image or tag, a private registry without `imagePullSecrets`, the mirror is missing |
+| `CrashLoopBackOff` | the app crashes → `kubectl logs <pod> --previous`, a wrong variable or command |
+| `Pending` | not enough CPU/memory for the `requests`, a PVC without a PV → `describe pod`, Events |
+| `CreateContainerConfigError` | a ConfigMap/Secret or a key in it is missing |
+| `Running`, but `0/1 READY` | the readiness probe fails — wrong path or port |
+| `OOMKilled` | the memory limit was exceeded → raise `limits.memory` |
+| the service doesn't answer | `kubectl get endpoints` — selector vs. labels, `targetPort` |
+| *field is immutable* on `apply` | a deployment's `selector` can't change → `kubectl delete` and `apply` again |
+| `forbidden` / `Unauthorized` | wrong namespace or kubeconfig (`kubectl config current-context`) |

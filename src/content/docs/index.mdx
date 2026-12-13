@@ -7,7 +7,15 @@ prev: false
 next: false
 ---
 
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
 import CourseGrid from '../../components/CourseGrid.astro';
+
+## Skúška
+
+<CardGrid>
+  <LinkCard title="TAC – príprava na skúšku" description="Formát skúšky, plán na štyri dni, generálka na čas a kostry pre Git, Docker, GitLab, Kubernetes, Ansible a Terraform." href="/devops-notes/tac/" />
+  <LinkCard title="Cvičenia" description="Všetky cvičenia zo všetkých kurzov na jednom mieste, pri každom odhad času." href="/devops-notes/cvicenia/" />
+</CardGrid>
 
 ## Kurzy
 
@@ -19,5 +27,5 @@ import CourseGrid from '../../components/CourseGrid.astro';
   <li><strong>Hľadaj</strong>`Ctrl+K` (na Macu `⌘K`) prehľadá všetky kurzy — funkciu, metódu aj chybovú hlášku.</li>
   <li><strong>Ťahák</strong>Každý kurz má celú syntax na jednej stránke a tabuľku typických pascí.</li>
   <li><strong>Kľúčové body</strong>Box na začiatku kapitoly je jej zhrnutie — často stačí prečítať iba ten.</li>
-  <li><strong>Cvičenia</strong>Riešenia na konci kapitol sú hotové vzory, z ktorých sa dá vychádzať.</li>
+  <li><strong>Cvičenia</strong>Sú v sekcii Cvičenia, pre každý kurz na jednej stránke a s odhadom času. Riešenia sú hotové vzory, z ktorých sa dá vychádzať.</li>
 </ol>

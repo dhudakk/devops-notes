@@ -1,0 +1,296 @@
+---
+title: Terraform – kostra
+description: Súbory projektu (provider, premenné, tfvars, resourcy, outputy, backend), VM v Open Telekom Cloude, count, for_each, modul, pipeline s plan a apply a čítanie plánu. Na TAC 45 minút.
+kind: tac
+sidebar:
+  order: 6
+  label: Terraform · 45 min
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+
+<KeyPoints>
+- Postup: `init` → `fmt` → `validate` → `plan` → **prečítaj plán** → `apply`. Hotové = ďalší `plan` hlási *No changes*.
+- Každý priečinok je samostatný projekt: vlastný `provider.tf`, vlastný state (v backende vlastný `key`).
+- `var.meno` (variable), `local.meno` (locals), `data.TYP.MENO` (data source), `TYP.LABEL.atribút` (resource).
+- V pláne: `+` vytvorí, `~` zmení na mieste, `-/+` **zmaže a vytvorí** nanovo, `-` zmaže.
+</KeyPoints>
+
+## Súbory projektu
+
+<div class="sheet-grid">
+
+```hcl title="provider.tf (OTC cez OpenStack)" wrap
+terraform {
+  required_version = ">= 1.5.0"
+  required_providers {
+    openstack = {
+      source  = "terraform-provider-openstack/openstack"
+      version = "~> 1.48.0"
+    }
+  }
+}
+
+provider "openstack" {
+  # prihlásenie z premenných prostredia / CI/CD premenných:
+  # OS_AUTH_URL, OS_USERNAME, OS_PASSWORD, OS_USER_DOMAIN_NAME,
+  # OS_PROJECT_ID (OS_TENANT_ID), OS_REGION_NAME
+}
+```
+
+```hcl title="variables.tf" wrap
+variable "name" {
+  type        = string
+  description = "Prefix mien resourcov"
+}
+
+variable "vm_count" {
+  type    = number
+  default = 1
+}
+
+variable "ports" {
+  type    = list(number)
+  default = [22, 80]
+}
+
+variable "vms" {
+  type = map(string)                    # meno → IP
+  default = {}
+}
+```
+
+```hcl title="terraform.tfvars (načíta sa sám)" wrap
+name     = "student"
+vm_count = 2
+ports    = [22, 80, 443]
+vms = {
+  "vm-a" = "<IP_VM1>"
+  "vm-b" = "<IP_VM2>"
+}
+# iný súbor: terraform plan -var-file=prod.tfvars
+# jedna hodnota: terraform plan -var="name=test"
+```
+
+```hcl title="locals a data sources" wrap
+locals {
+  network_id = "<NETWORK_ID>"
+  subnet_id  = "<SUBNET_ID>"
+  common_name = "${var.name}-web"
+}
+
+data "openstack_networking_secgroup_v2" "sg" {
+  name = "sg-student"
+}
+
+data "openstack_compute_keypair_v2" "kp" {
+  name = "student-keypair"
+}
+```
+
+```hcl title="main.tf — security groupa a pravidlá" wrap
+resource "openstack_networking_secgroup_v2" "web" {
+  name        = "${var.name}-sg-web"
+  description = "web"
+}
+
+resource "openstack_networking_secgroup_rule_v2" "in" {
+  for_each          = toset([for p in var.ports : tostring(p)])
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = tonumber(each.value)
+  port_range_max    = tonumber(each.value)
+  remote_ip_prefix  = "10.0.0.0/8"
+  security_group_id = openstack_networking_secgroup_v2.web.id
+}
+```
+
+```hcl title="main.tf — VM (for_each nad mapou)" wrap
+resource "openstack_networking_port_v2" "port" {
+  for_each           = var.vms
+  network_id         = local.network_id
+  security_group_ids = [openstack_networking_secgroup_v2.web.id]
+  fixed_ip {
+    subnet_id  = local.subnet_id
+    ip_address = each.value
+  }
+}
+
+resource "openstack_compute_instance_v2" "vm" {
+  for_each          = var.vms
+  name              = each.key
+  image_name        = "Standard_Ubuntu_22.04_latest"
+  flavor_name       = "s3.medium.4"
+  availability_zone = "eu-de-03"
+  key_pair          = data.openstack_compute_keypair_v2.kp.name
+  user_data         = file("${path.module}/cloud-init.sh")   # zmena = nová VM
+  network {
+    port = openstack_networking_port_v2.port[each.key].id
+  }
+}
+```
+
+```hcl title="outputs.tf" wrap
+output "vm_ips" {
+  value = { for k, vm in openstack_compute_instance_v2.vm : k => vm.access_ip_v4 }
+}
+
+output "sg_id" {
+  value = openstack_networking_secgroup_v2.web.id
+}
+# terraform output / terraform output -json vm_ips
+```
+
+```hcl title="backend.tf (state v OBS/S3)" wrap
+terraform {
+  backend "s3" {
+    bucket                      = "<BUCKET>"
+    key                         = "student-<UUID>/terraform.tfstate"   # unikátny!
+    region                      = "eu-de"
+    endpoint                    = "obs.eu-de.otc.t-systems.com"
+    skip_credentials_validation = true
+    skip_region_validation      = true
+    skip_metadata_api_check     = true
+  }
+}
+# kľúče: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+```
+
+</div>
+
+## count, for_each, modul
+
+<div class="sheet-grid">
+
+```hcl title="count" wrap
+resource "openstack_compute_instance_v2" "worker" {
+  count       = var.vm_count
+  name        = format("%s-worker-%02d", var.name, count.index + 1)
+  image_name  = "Standard_Ubuntu_22.04_latest"
+  flavor_name = "s3.medium.4"
+  network { uuid = local.network_id }
+}
+# adresa: openstack_compute_instance_v2.worker[0]
+# všetky: openstack_compute_instance_v2.worker[*].name
+```
+
+```hcl title="Modul" wrap
+# modules/vm/ má vlastné variables.tf, main.tf, outputs.tf (bez provider bloku)
+module "web" {
+  source = "./modules/vm"
+  name   = "web-01"
+  ip     = "<IP_VM1>"
+}
+
+output "web_ip" {
+  value = module.web.ip                 # output "ip" v module
+}
+# nový modul → znova terraform init
+```
+
+```hcl title="Na precvičenie bez cloudu" wrap
+terraform {
+  required_providers {
+    local = { source = "hashicorp/local", version = "~> 2.5" }
+  }
+}
+
+variable "envs" {
+  type    = set(string)
+  default = ["dev", "test", "prod"]
+}
+
+resource "local_file" "env" {
+  for_each = var.envs
+  filename = "${path.module}/${each.key}.txt"
+  content  = "environment: ${each.key}\n"
+}
+
+output "files" {
+  value = [for f in local_file.env : f.filename]
+}
+```
+
+</div>
+
+## Príkazy
+
+```bash title="Workflow" wrap
+terraform init                       # providery, moduly, backend
+terraform fmt -recursive
+terraform validate
+terraform plan -out=tfplan
+terraform show tfplan
+terraform apply tfplan               # alebo terraform apply (spýta sa yes)
+terraform plan                       # No changes = hotové
+terraform output
+terraform state list
+terraform state show 'openstack_compute_instance_v2.vm["vm-a"]'
+terraform apply -replace='openstack_compute_instance_v2.vm["vm-a"]'
+terraform destroy -target='openstack_compute_instance_v2.worker[1]'
+terraform destroy
+terraform console                    # skúšanie výrazov: var.vms, length(var.ports)
+```
+
+## Pipeline
+
+```yaml title=".gitlab-ci.yml (plan → ručný apply)" wrap
+image:
+  name: <mirror>/hub.docker.com/hashicorp/terraform:1.5.7
+  entrypoint: [""]
+default:
+  tags: [<runner-tag>]
+variables:
+  TF_DIR: manifest/01-simple_instance
+  PLAN: plan.tfplan
+stages: [validate, plan, apply]
+
+validate:
+  stage: validate
+  script:
+    - cd "$TF_DIR"
+    - terraform init -backend=false
+    - terraform fmt -check
+    - terraform validate
+
+plan:
+  stage: plan
+  script:
+    - cd "$TF_DIR"
+    - terraform init
+    - terraform plan -out="$PLAN"
+  artifacts:
+    paths: ["$TF_DIR/$PLAN"]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
+
+apply:
+  stage: apply
+  needs: [plan]
+  script:
+    - cd "$TF_DIR"
+    - terraform init
+    - terraform apply -input=false "$PLAN"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual
+```
+
+Na kurze bol obraz z vlastného registra (`$CI_REGISTRY_IMAGE/terraform:1.5.7-alpine`) a joby mali `only: changes`. Celá pipeline je v [ťaháku Terraformu](/devops-notes/terraform/tahak/).
+
+## Keď to nejde
+
+| Hlásenie | Riešenie |
+| --- | --- |
+| *Failed to query available provider packages … hashicorp/openstack* | v priečinku chýba `provider.tf` so `source` |
+| *Reference to undeclared resource* | preklep v type alebo labeli, chýba `data.` pred data source |
+| *Backend configuration changed* | `terraform init -reconfigure` (alebo `-migrate-state`) |
+| *Error acquiring the state lock* | iný beh drží state; počkaj, v núdzi `terraform force-unlock <ID>` |
+| *Invalid index* | `[each.key]` na zozname → `for_each` chce mapu alebo `toset()` |
+| *Unsupported argument* | argument v tomto resource neexistuje — over v dokumentácii providera |
+| *No value for required variable* | doplň `default`, `terraform.tfvars` alebo `-var` |
+| *Saved plan is stale* | state sa zmenil po pláne → znova `plan`, potom `apply` |
+| plán chce `-/+` a nechceš to | argument vynúti nahradenie (`# forces replacement`), napr. `user_data`, `image_name` |
+| `count` po zmazaní prvku mení ostatné | posunuté indexy → `for_each` nad mapou |

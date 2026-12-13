@@ -1,0 +1,237 @@
+---
+title: Docker – kostra
+description: Dockerfile (jednoduchý aj multi-stage), .dockerignore, compose.yaml, build, spustenie, push do registra a build v pipeline cez Kaniko. Na TAC 45 minút.
+kind: tac
+sidebar:
+  order: 2
+  label: Docker · 45 min
+---
+
+import KeyPoints from '../../../components/KeyPoints.astro';
+
+<KeyPoints>
+- Postup: Dockerfile → `docker build -t meno:tag .` → `docker run -d -p hostiteľ:kontajner` → over `curl` a `logs`.
+- `-p 8080:80` = vľavo hostiteľ, vpravo kontajner. `EXPOSE` port neotvorí.
+- Dáta prežijú `rm` iba vo zväzku (`-v meno:/cesta`). Mená kontajnerov fungujú iba vo vlastnej sieti alebo v Compose.
+- V Magenta CI/CD nie je Docker daemon: obraz staviaš cez **Kaniko** a základné obrazy ťaháš zo zrkadla `<mirror>/hub.docker.com/…`.
+</KeyPoints>
+
+## Dockerfile
+
+<div class="sheet-grid">
+
+```dockerfile title="Statický web (nginx)" wrap
+FROM nginx:1.27-alpine
+COPY public/ /usr/share/nginx/html/
+EXPOSE 80
+# CMD netreba — zdedí ho z nginx
+```
+
+```dockerfile title="Aplikácia (Python)" wrap
+FROM python:3.13-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt   # vrstva sa cachuje
+COPY . .
+ENV APP_ENV=production
+EXPOSE 8000
+RUN useradd --uid 1000 --no-create-home app
+USER app
+CMD ["python3", "app.py"]
+```
+
+```dockerfile title="Multi-stage (Node build → nginx)" wrap
+FROM node:20 AS build
+WORKDIR /src
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build                    # výstup v dist/
+
+FROM nginx:1.27-alpine
+COPY --from=build /src/dist/ /usr/share/nginx/html/
+EXPOSE 80
+```
+
+```dockerfile title="Multi-stage (Java, Gradle)" wrap
+FROM gradle:8.4-jdk17-alpine AS builder
+WORKDIR /build
+COPY . .
+RUN gradle bootJar --no-daemon
+
+FROM eclipse-temurin:17-jre-alpine
+WORKDIR /app
+COPY --from=builder /build/build/libs/*.jar app.jar
+RUN addgroup -S app && adduser -S app -G app
+USER app
+EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=3s CMD wget -qO- http://localhost:8080/ || exit 1
+CMD ["java", "-jar", "app.jar"]
+```
+
+```text title=".dockerignore" wrap
+.git
+node_modules
+build
+*.log
+.env
+```
+
+</div>
+
+## Build a spustenie
+
+<div class="sheet-grid">
+
+```bash title="Build" wrap
+docker build -t app:1.0 .
+docker build -f Dockerfile.prod -t app:prod .
+docker image ls app
+docker image history app:1.0          # vrstvy a veľkosť
+```
+
+```bash title="Run" wrap
+docker run -d --name app -p 8080:8000 app:1.0
+docker run -d --name app -p 8080:8000 \
+  -e APP_ENV=dev --env-file app.env \
+  -v app_data:/data \
+  --restart unless-stopped \
+  app:1.0
+docker run --rm -it app:1.0 sh       # skús obraz zvnútra
+```
+
+```bash title="Overenie a ladenie" wrap
+docker ps                             # STATUS Up, PORTS 0.0.0.0:8080->8000
+docker ps -a                          # aj Exited (spadol?)
+docker logs -f --tail 50 app
+curl -i http://localhost:8080/
+docker exec -it app sh
+docker exec app printenv
+docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' app
+docker inspect -f '{{json .NetworkSettings.Ports}}' app
+```
+
+```bash title="Siete a zväzky" wrap
+docker network create appnet
+docker run -d --name db --network appnet -e POSTGRES_PASSWORD=secret postgres:16
+docker run -d --name app --network appnet -e DB_HOST=db -p 8080:8000 app:1.0
+docker volume create app_data
+docker volume inspect app_data
+```
+
+```bash title="Upratanie" wrap
+docker rm -f app
+docker image rm app:1.0
+docker container prune -f && docker image prune -f
+```
+
+</div>
+
+## Docker Compose
+
+<div class="sheet-grid">
+
+```yaml title="compose.yaml" wrap
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: app
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  app:
+    build: .                     # alebo image: app:1.0
+    ports:
+      - "8080:8000"
+    environment:
+      DB_HOST: db                # meno služby = hostname
+    env_file:
+      - app.env
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  db_data: {}
+```
+
+```bash title="Príkazy" wrap
+docker compose config            # skontroluj YAML
+docker compose up -d --build
+docker compose ps
+docker compose logs -f app
+docker compose exec app sh
+docker compose down              # zväzky ostanú
+docker compose down -v           # aj zväzky
+```
+
+</div>
+
+## Register
+
+<div class="sheet-grid">
+
+```bash title="Tag a push" wrap
+docker login <registry>
+docker tag app:1.0 <registry>/<group>/app:1.0
+docker push <registry>/<group>/app:1.0
+docker pull <registry>/<group>/app:1.0
+
+# GitLab Container Registry
+docker login -u <user> -p <token> $CI_REGISTRY
+docker build -t $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA .
+docker push $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+```
+
+```yaml title="Build v Magenta CI/CD (Kaniko)" wrap
+containerize:
+  stage: build
+  image:
+    name: <mirror>/gcr.io/kaniko-project/executor:v1.22.0-debug
+    entrypoint: [""]
+  tags: [<runner-tag>]
+  script:
+    - mkdir -p /kaniko/.docker
+    - cp "$DOCKER_AUTH_CONFIG" /kaniko/.docker/config.json   # File premenná / Keysmith
+    - /kaniko/executor
+      --context "$CI_PROJECT_DIR"
+      --dockerfile "$CI_PROJECT_DIR/Dockerfile"
+      --destination "${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
+    # bez pushu: --no-push --tarPath image.tar
+```
+
+```yaml title="Build v GitLabe s Docker-in-Docker" wrap
+build:
+  image: docker:27
+  services: [docker:27-dind]
+  script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - docker build -t $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA .
+    - docker push $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+```
+
+</div>
+
+## Keď to nejde
+
+| Príznak | Príčina a riešenie |
+| --- | --- |
+| kontajner hneď *Exited* | `docker logs app` — chyba aplikácie alebo `CMD` skončil; `docker run -it app sh` |
+| *port is already allocated* | iný kontajner má port → `docker ps`, iný hostiteľský port |
+| *Conflict. The container name is already in use* | `docker rm -f app` |
+| stránka nejde, kontajner beží | zlý cieľový port (`-p 8080:80` vs. aplikácia na 8000), aplikácia počúva na `127.0.0.1` namiesto `0.0.0.0` |
+| *COPY failed: file not found* | cesta je relatívne ku kontextu (`.`), pozri `.dockerignore` |
+| app nevidí `db` | rovnaká vlastná sieť alebo Compose; `localhost` je kontajner sám |
+| zmena v kóde sa neprejavila | znova `docker build` (a `compose up --build`) |
+| *pull access denied* / *ImagePullBackOff* v CI | obraz zo zrkadla `<mirror>/hub.docker.com/…`, prihlásenie do registra |
+| `permission denied` na súbor pri `USER app` | `COPY --chown=app:app` alebo `chown` pred `USER` |
+| `exec format error` | iná architektúra obrazu (arm64 vs. amd64) |

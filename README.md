@@ -7,9 +7,14 @@ Each topic is a **course** made of **chapters**. Every chapter has the same shap
 1. **Key points** box at the top — what to remember.
 2. The explanation, with runnable examples.
 3. **Test yourself** — questions with hidden answers.
-4. **Exercises** — with an optional hint and a hidden solution.
+4. **Exercises** — a link to the chapter's exercises on the course's Exercises page.
 
 Each course also has an overview (chapter list), a one-page **cheat sheet**, and a sources page.
+
+Two sections sit above the courses in the sidebar:
+
+- **TAC** (`tac/`) — prep for the TAC exam: the format, a study plan, a timed dress rehearsal, and one page of copy-ready skeletons per tool (`kind: tac`).
+- **Exercises** (`cvicenia/`) — every course's exercises on one page (`cvicenia/<course>.mdx`, `kind: exercises`), grouped by chapter, each with a `<Duration min={N} />` time estimate. Chapters keep only a link to their section there.
 
 ## Local development
 
@@ -38,6 +43,8 @@ src/
       zaklady.mdx …        ← chapters
       tahak.mdx            ← cheat sheet
       zdroje.mdx           ← sources
+    tac/                   ← TAC exam prep: plan and one skeleton page per tool
+    cvicenia/              ← all exercises, one page per course (cvicenia/git.mdx …)
     en/python-basics/      ← English versions, same file names
   components/              ← KeyPoints, Question, Solution, course grid, chapter list…
   styles/custom.css        ← theme
@@ -117,7 +124,6 @@ sidebar:
 
 import KeyPoints from '../../../components/KeyPoints.astro';
 import Question from '../../../components/Question.astro';
-import Solution from '../../../components/Solution.astro';
 
 <KeyPoints>
 - The 3–5 things to remember.
@@ -135,7 +141,19 @@ Answer (Markdown allowed).
 
 ## Cvičenia
 
+Cvičenia k tejto kapitole sú spolu s ostatnými na stránke [Cvičenia → Kurz](/devops-notes/cvicenia/<course>/#3--krátky-názov): 2 cvičenia, spolu ~15 min.
+```
+
+The exercises themselves go on the course's page in `cvicenia/<course>.mdx`, under a `## 3 · Krátky názov` heading for the chapter:
+
+```mdx
+## 3 · Krátky názov
+
+<p class="exercise-source">Z kapitoly [Názov kapitoly](/devops-notes/<course>/<chapter>/) · 2 cvičenia · ~15 min</p>
+
 ### 3.1 · Exercise name
+
+<Duration min={10} />
 
 What to build.
 
@@ -149,6 +167,8 @@ Optional hint.
 Solution code and a short explanation.
 </Solution>
 ```
+
+`min` is how long the exercise should take someone who knows the material. The overview table on `cvicenia/` adds these up by itself; update the chapter's row in the table at the top of the course page and the count in its pointer by hand.
 
 Use single quotes for a `q` that contains double quotes: `<Question q='What does `print("a")` do?'>`.
 
