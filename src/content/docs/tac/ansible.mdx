@@ -63,18 +63,21 @@ ansible_user=ubuntu
 ansible_ssh_private_key_file=~/.ssh/id_ed25519
 ```
 
-```yaml title="inventory.yml (to isté v YAML)" wrap
+```yaml title="inventory.yml (to isté v YAML, stačí jeden z nich)" wrap
 all:
   vars:
     ansible_user: ubuntu
+    ansible_ssh_private_key_file: ~/.ssh/id_ed25519
   children:
-    web:
-      hosts:
-        web1: { ansible_host: <IP_WEB1> }
-        web2: { ansible_host: <IP_WEB2> }
-    db:
-      hosts:
-        db1: { ansible_host: <IP_DB1>, ansible_user: ec2-user }
+    servers:
+      children:
+        web:
+          hosts:
+            web1: { ansible_host: <IP_WEB1> }
+            web2: { ansible_host: <IP_WEB2> }
+        db:
+          hosts:
+            db1: { ansible_host: <IP_DB1>, ansible_user: ec2-user }
 ```
 
 ```bash title="Spojenie a fakty" wrap
@@ -88,6 +91,8 @@ ansible-doc apt                          # príklady na konci
 ```
 
 </div>
+
+INI aj YAML zápis inventára vysvetľuje kapitola [Inventár a ansible.cfg](/devops-notes/ansible/inventar/#inventár-v-yaml). Na skúšku stačí INI súbor `hosts`.
 
 ## Playbook
 

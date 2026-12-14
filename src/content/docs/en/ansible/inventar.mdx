@@ -1,6 +1,6 @@
 ---
 title: Inventory and Configuration
-description: The INI host inventory, the ansible_host, ansible_user, ansible_port, and key variables, the first ping, groups and the built-in all group, groups of groups with children, group variables with vars and their precedence, ansible.cfg, and the order Ansible searches for it.
+description: The host inventory in INI and YAML, the ansible_host, ansible_user, ansible_port, and key variables, the first ping, groups and the built-in all group, groups of groups with children, group variables with vars and their precedence, ansible.cfg, and the order Ansible searches for it.
 kind: chapter
 day: 1
 sidebar:
@@ -210,6 +210,68 @@ The resulting set of variables for a host is shown by:
 ansible-inventory --host ubuntu
 ```
 
+## The inventory in YAML
+
+On the course the inventory was in INI format. The same inventory can also be written in **YAML**, for example in a file called `inventory.yml`. Ansible recognises the format by itself, so `-i inventory.yml` or `inventory = inventory.yml` in `ansible.cfg` works the same as with INI. INI is enough for the course and for the [TAC skeleton](/devops-notes/en/tac/ansible/), but you may run into YAML in someone else's project.
+
+The same inventory in both formats, side by side:
+
+<div class="sheet-grid">
+
+```ini title="hosts (INI)"
+[web]
+web1 ansible_host=<IP_WEB1>
+web2 ansible_host=<IP_WEB2>
+
+[db]
+db1  ansible_host=<IP_DB1>  ansible_user=ec2-user
+
+[servers:children]
+web
+db
+
+[all:vars]
+ansible_user=ubuntu
+```
+
+```yaml title="inventory.yml (YAML)"
+all:
+  vars:
+    ansible_user: ubuntu
+  children:
+    servers:
+      children:
+        web:
+          hosts:
+            web1:
+              ansible_host: <IP_WEB1>
+            web2:
+              ansible_host: <IP_WEB2>
+        db:
+          hosts:
+            db1:
+              ansible_host: <IP_DB1>
+              ansible_user: ec2-user
+```
+
+</div>
+
+| INI | YAML |
+| --- | --- |
+| `[web]` with hosts below it | `web:` → `hosts:` → `web1:` |
+| `web1 ansible_host=…` | `ansible_host: …` under the host (a colon, not `=`) |
+| `[servers:children]` | `servers:` → `children:` → `web:`, `db:` |
+| `[all:vars]` | `all:` → `vars:` |
+
+The root is always the **`all`** group, with `vars`, `hosts` and `children` below it. Every group has the same three keys. `ansible-inventory --graph` prints the same tree for both files.
+
+Pitfalls:
+
+- **`hosts` is a mapping, not a list.** Write a host without variables as `web1:` (with a colon). Ansible rejects a list (`- web1`) with the error `Invalid "hosts" entry for "web" group, requires a dictionary`.
+- **Write variables with a colon.** In YAML, `ansible_host=10.0.0.11` is just a string and the inventory doesn't load.
+- **Indentation** — a group under `children` must be indented below `children:`. Otherwise it's a different group from the one you think. Check with `ansible-inventory --graph`.
+- When the inventory doesn't load, Ansible prints several `Failed to parse inventory with '…' plugin` warnings (it tries several formats in turn) and finally `No inventory was parsed`. The message that matters is the one from the `yaml` plugin.
+
 ## Configuration — `ansible.cfg`
 
 Typing `-i /tmp/hosts` every time is tedious. The default inventory (and many other settings) go into the configuration file `ansible.cfg`:
@@ -296,6 +358,18 @@ As `ubuntu` — the host variable is the most specific. Without it, the `dbserve
 
 <Question q="Why is it a bad idea to make the production inventory the default in a project's `ansible.cfg`?">
 Every command run in the project directory without `-i` would go to production. Make development the default and give production deliberately with `-i`.
+</Question>
+
+<Question q="How do you write a `web` group with a host `web1` at `10.0.0.11` in a YAML inventory?">
+```yaml
+all:
+  children:
+    web:
+      hosts:
+        web1:
+          ansible_host: 10.0.0.11
+```
+`hosts` is a mapping (a host with a colon), not a list, and variables are written with `:`, not `=`.
 </Question>
 
 ## Exercises

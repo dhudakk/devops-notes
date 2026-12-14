@@ -1,6 +1,6 @@
 ---
 title: Inventár a konfigurácia
-description: Inventár hostov v INI formáte, premenné ansible_host, ansible_user, ansible_port a kľúč, prvý ping, skupiny a vstavaná skupina all, skupiny skupín cez children, premenné skupín cez vars a ich priorita, ansible.cfg a poradie, v ktorom ho Ansible hľadá.
+description: Inventár hostov v INI formáte aj v YAML, premenné ansible_host, ansible_user, ansible_port a kľúč, prvý ping, skupiny a vstavaná skupina all, skupiny skupín cez children, premenné skupín cez vars a ich priorita, ansible.cfg a poradie, v ktorom ho Ansible hľadá.
 kind: chapter
 day: 1
 sidebar:
@@ -210,6 +210,68 @@ Výslednú sadu premenných pre host ukáže:
 ansible-inventory --host ubuntu
 ```
 
+## Inventár v YAML
+
+Na kurze bol inventár v INI formáte. Ten istý inventár sa dá zapísať aj v **YAML**, napríklad do súboru `inventory.yml`. Ansible formát spozná sám, takže `-i inventory.yml` alebo `inventory = inventory.yml` v `ansible.cfg` funguje rovnako ako pri INI. Na kurze aj v [kostre na TAC](/devops-notes/tac/ansible/) stačí INI, ale YAML sa ti môže objaviť v cudzom projekte.
+
+Vedľa seba rovnaký inventár v oboch formátoch:
+
+<div class="sheet-grid">
+
+```ini title="hosts (INI)"
+[web]
+web1 ansible_host=<IP_WEB1>
+web2 ansible_host=<IP_WEB2>
+
+[db]
+db1  ansible_host=<IP_DB1>  ansible_user=ec2-user
+
+[servers:children]
+web
+db
+
+[all:vars]
+ansible_user=ubuntu
+```
+
+```yaml title="inventory.yml (YAML)"
+all:
+  vars:
+    ansible_user: ubuntu
+  children:
+    servers:
+      children:
+        web:
+          hosts:
+            web1:
+              ansible_host: <IP_WEB1>
+            web2:
+              ansible_host: <IP_WEB2>
+        db:
+          hosts:
+            db1:
+              ansible_host: <IP_DB1>
+              ansible_user: ec2-user
+```
+
+</div>
+
+| INI | YAML |
+| --- | --- |
+| `[web]` a pod ním hosty | `web:` → `hosts:` → `web1:` |
+| `web1 ansible_host=…` | pod hostom `ansible_host: …` (dvojbodka, nie `=`) |
+| `[servers:children]` | `servers:` → `children:` → `web:`, `db:` |
+| `[all:vars]` | `all:` → `vars:` |
+
+Koreň je vždy skupina **`all`**, pod ňou `vars`, `hosts` a `children`. Každá skupina má tie isté tri kľúče. `ansible-inventory --graph` vypíše pre oba súbory rovnaký strom.
+
+Pasce:
+
+- **`hosts` je slovník, nie zoznam.** Host bez premenných zapíš `web1:` (s dvojbodkou). Zoznam (`- web1`) Ansible odmietne s chybou `Invalid "hosts" entry for "web" group, requires a dictionary`.
+- **Premenné píš s dvojbodkou.** `ansible_host=10.0.0.11` je v YAML iba reťazec a inventár sa nenačíta.
+- **Odsadenie** — skupina v `children` musí byť odsadená pod `children:`. Inak je to iná skupina, než si myslíš. Over to cez `ansible-inventory --graph`.
+- Keď sa inventár nenačíta, Ansible vypíše niekoľko upozornení `Failed to parse inventory with '…' plugin` (skúša postupne viac formátov) a nakoniec `No inventory was parsed`. Dôležitá je správa pri plugine `yaml`.
+
 ## Konfigurácia — `ansible.cfg`
 
 Písať zakaždým `-i /tmp/hosts` je otravné. Predvolený inventár (a veľa ďalších nastavení) dáš do konfiguračného súboru `ansible.cfg`:
@@ -296,6 +358,18 @@ Ako `ubuntu` — premenná pri hoste je najšpecifickejšia. Bez nej by vyhrala 
 
 <Question q="Prečo nie je dobré mať v `ansible.cfg` projektu predvolene produkčný inventár?">
 Každý príkaz spustený v priečinku projektu bez `-i` by išiel na produkciu. Predvolený nech je vývojový, produkciu zadávaj vedome cez `-i`.
+</Question>
+
+<Question q="Ako zapíšeš v YAML inventári skupinu `web` s hostom `web1` na adrese `10.0.0.11`?">
+```yaml
+all:
+  children:
+    web:
+      hosts:
+        web1:
+          ansible_host: 10.0.0.11
+```
+`hosts` je slovník (host s dvojbodkou), nie zoznam, a premenné sa píšu s `:`, nie s `=`.
 </Question>
 
 ## Cvičenia

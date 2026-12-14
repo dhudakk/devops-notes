@@ -63,18 +63,21 @@ ansible_user=ubuntu
 ansible_ssh_private_key_file=~/.ssh/id_ed25519
 ```
 
-```yaml title="inventory.yml (the same in YAML)" wrap
+```yaml title="inventory.yml (the same in YAML, use one of them)" wrap
 all:
   vars:
     ansible_user: ubuntu
+    ansible_ssh_private_key_file: ~/.ssh/id_ed25519
   children:
-    web:
-      hosts:
-        web1: { ansible_host: <IP_WEB1> }
-        web2: { ansible_host: <IP_WEB2> }
-    db:
-      hosts:
-        db1: { ansible_host: <IP_DB1>, ansible_user: ec2-user }
+    servers:
+      children:
+        web:
+          hosts:
+            web1: { ansible_host: <IP_WEB1> }
+            web2: { ansible_host: <IP_WEB2> }
+        db:
+          hosts:
+            db1: { ansible_host: <IP_DB1>, ansible_user: ec2-user }
 ```
 
 ```bash title="Connection and facts" wrap
@@ -88,6 +91,8 @@ ansible-doc apt                          # examples at the end
 ```
 
 </div>
+
+Both inventory formats are explained in the chapter [Inventory and ansible.cfg](/devops-notes/en/ansible/inventar/#the-inventory-in-yaml). The INI `hosts` file is enough for the exam.
 
 ## The playbook
 
